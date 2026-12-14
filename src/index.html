@@ -14535,11 +14535,6 @@ function pageSettings() {
       <div class="tip-line" style="margin-top:12px">切换为 FIFO 时，现有库存会按当前成本价生成期初成本层；历史单据和已结转成本不重算，只影响切换之后的出入库。</div>
       <div style="margin-top:14px;text-align:right"><button class="btn primary" data-act="saveCostMethod">${ic('check')}保存成本设置</button></div>
     </div></div>
-    <div class="card" style="margin-top:16px"><div class="card-head"><h3>功能激活</h3>${st.deviceCode ? `<span class="sub-t">设备码：<code>${esc(st.deviceCode)}</code></span>` : ''}</div><div class="card-body">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><span class="sub-t">已激活功能：</span>${(st.features || []).length ? st.features.map(f => { const fd = st.featureDetails && st.featureDetails[f]; const expTxt = fd && fd.expiresAt ? `（有效期至 ${fd.expiresAt.slice(0, 10)}）` : ''; return `<span class="badge green plain">${esc((FEAT_NAMES[f] || f) + expTxt)}</span>`; }).join('') : '<span class="sub-t">暂无</span>'}</div>
-      <div style="display:flex;gap:8px;max-width:460px"><input class="select" style="flex:1" id="sRedeemCode" placeholder="输入激活码（XP-... 或 PT-...）" autocomplete="off"><button class="btn primary" data-act="redeemCode" id="sRedeemBtn">激活</button></div>
-      <p class="sub-t" style="margin-top:8px">激活码一次有效并绑定本机，激活成功后可离线使用。收银台微信/支付宝直连收款提供 15 天免费试用，超期后需激活码激活（99 元/年）。</p>
-    </div></div>
     <div class="card" style="margin-top:16px"><div class="card-head"><h3>版本更新</h3></div><div class="card-body">
       <div class="setting-row"><div class="sr-group"><b>当前版本</b><small>v${esc(st.version || '-')} · ${esc(platLabel)}</small></div><button class="btn" data-act="updateCheck" id="updCheck">${ic('refresh')}检查更新</button></div>
       ${NATIVE ? `<div class="setting-row"><div class="sr-group"><b>安卓客户端</b><small>当前 v${esc(NATIVE.version ? NATIVE.version() : '')} · 下载后由系统确认安装</small></div><button class="btn" data-act="apkUpdate">${ic('download')}检查客户端更新</button></div>` : ''}
@@ -17032,17 +17027,6 @@ const A = {
     }
   }, { title: '下载更新包', danger: false, okText: '确认下载' }),
   saveCompany: () => mutate('PUT', '/api/settings', {company:$('#sCompany').value.trim()}, '公司名称已保存'),
-  redeemCode: async () => {
-    const code = ($('#sRedeemCode')?.value || '').trim().toUpperCase();
-    if (!code) return toast('请输入激活码', 'error');
-    const b = $('#sRedeemBtn'); if (b) b.disabled = true;
-    try {
-      const r = await api('POST', '/api/settings/redeem', { code });
-      await reload(); render();
-      toast(r.presetName ? `激活成功：专属套打模板「${r.presetName}」已解锁并导入打印模板` : '激活成功：' + (FEAT_NAMES[r.feature] || r.feature) + '已解锁');
-    } catch (e) { toast(e.message, 'error'); }
-    finally { if (b) b.disabled = false; }
-  },
   changePwd: () => formModal({title:'修改密码', okText:'确认修改', fields:[
     {n:'old', l:'当前密码', type:'password', req:1}, {n:'pwd', l:'新密码（至少 6 位）', type:'password', req:1}, {n:'pwd2', l:'确认新密码', type:'password', req:1}],
     onSubmit:async v => {
