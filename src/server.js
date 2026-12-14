@@ -8977,7 +8977,7 @@ function apiDataFor(ctx) {
   return entry;
 }
 const apiDataHead = ctx => ({
-  version: VERSION, settings: { ...publicSettings(ctx), modules: enabledModules(), feedbackUnread: fbUnread(), platform: PLAT },
+  version: VERSION, settings: { ...publicSettings(ctx), modules: enabledModules(), platform: PLAT },
   user: { ...publicUser(ctx.user), dept: userDept(ctx.user), perms: [...ctx.perms] },
   meta: { ecommerce: EC_SCHEMA, modules: MODULES, perms: PERMS, docTypes: DOC_TYPES, expCats: EXP_CATS, defaultWh: DEFAULT_WH, provinces: PROVINCES, regions: REGIONS, businessDate:today(), serverTime:new Date().toISOString(), timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone }
 });
@@ -9111,7 +9111,7 @@ route('POST', '/api/update/download', async ctx => {
   if ((p.kind || '') === 'docker') fail('Docker 版请拉取新镜像，不能下载安装包');
   const u = new URL(p.url), local = updateAllowLocal();
   if (u.protocol !== 'https:' && !(local && u.protocol === 'http:')) fail('安装包地址必须是 HTTPS');
-  if (!UPDATE_HOSTS.has(u.hostname) && !(local && ['127.0.0.1', 'localhost'].includes(u.hostname))) fail('安装包地址不在允许的域名内');
+  if (!u.href.startsWith(UPDATE_PKG_PREFIX) && !(local && ['127.0.0.1', 'localhost'].includes(u.hostname))) fail('安装包地址不在允许的域名内');
   const fileName = path.basename(p.file || decodeURIComponent(u.pathname)).replace(/[^\w.\-]/g, '_');
   if (!/\.(fpk|exe|apk|tar\.gz|zip)$/i.test(fileName)) fail('安装包文件名不正确');
   const dir = path.join(DATA_DIR, 'updates'), dest = path.join(dir, fileName);
@@ -12371,13 +12371,12 @@ async function deliverNotify(conf, text) {
   return out;
 }
 let notifyBusy = false;
-/* ---------- 问题反馈：用户留言发到作者官网，作者在官网后台回复，这里取回回复 ----------
- * 本机首次留言时随机生成 fbToken（只用来取回本机自己的留言和回复），留言在本地也存一份。
- * 留言带上版本号和系统类型；称呼、联系方式可不填，联系方式只有作者能看到。XERP_FEEDBACK_URL 可改地址，设为空字符串则关闭 */
 const PLAT = process.env.XERP_PLAT || (process.env.TRIM_PKGVAR ? 'fnos' : process.platform);  // Docker 是 docker，飞牛包是 fnos
 /* ---------- 在线更新：只检查版本、下载安装包；是否安装由用户自己在应用中心 / 安装程序里确认 ---------- */
-const UPDATE_URLS = [process.env.XERP_UPDATE_URL, 'https://www.zhaoyoucai.xyz/xerp/updates.json', 'https://raw.githubusercontent.com/Zyc009234/x.erp/main/updates.json'].filter(Boolean);
-const UPDATE_HOSTS = new Set(['www.zhaoyoucai.xyz', 'zhaoyoucai.xyz', 'github.com', 'objects.githubusercontent.com', 'raw.githubusercontent.com', 'gitee.com']);
+// This fork checks its own GitHub repository for updates; packages must be its own release assets.
+const UPDATE_REPO = (process.env.XERP_UPDATE_REPO || 'wartw/x.erp').replace(/[^\w.\-/]/g, '');
+const UPDATE_URLS = [process.env.XERP_UPDATE_URL, `https://raw.githubusercontent.com/${UPDATE_REPO}/main/updates.json`].filter(Boolean);
+const UPDATE_PKG_PREFIX = `https://github.com/${UPDATE_REPO}/releases/download/`;
 const UPDATE_CACHE_MS = 10 * 60e3;
 let updateCache = { at: 0, data: null };
 const cmpVer = (a, b) => {
@@ -12402,67 +12401,6 @@ async function fetchUpdates() {
   }
   throw lastErr || new Error('没有可用的更新地址');
 }
-const FEEDBACK_URL = process.env.XERP_FEEDBACK_URL ?? 'https://www.zhaoyoucai.xyz/xerp/api/feedback';
-function fbToken() {
-  let t = getMeta('fbToken', '');
-  if (!/^[0-9a-f]{32}$/.test(t)) { t = crypto.randomBytes(16).toString('hex'); setMeta('fbToken', t); }
-  return t;
-}
-const fbList = () => getMeta('feedback', []);
-const fbUnread = () => fbList().filter(f => f.replied && f.replied !== f.seen).length;
-async function fbPost(path, body) {
-  if (!FEEDBACK_URL) fail('留言功能已关闭');
-  let r;
-  try { r = await fetch(FEEDBACK_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }); }
-  catch (e) { fail('连不上作者的服务器，请确认这台设备能上网后再试', 502); }
-  if (r.status === 429) fail('留言太频繁了，请过一会儿再试', 429);
-  if (!r.ok) fail(`留言服务暂时不可用（${r.status}）`, 502);
-  return r.json();
-}
-// 取回服务器上的回复、公开状态并入本地记录；作者删掉的留言本地也去掉
-async function fbSync() {
-  const remote = await fbPost('/mine', { token: fbToken() }), byFid = new Map(remote.map(x => [x.fid, x]));
-  const list = fbList().filter(f => byFid.has(f.fid)).map(f => {
-    const x = byFid.get(f.fid);
-    const imgs = Array.isArray(x.images) && x.images.length ? x.images : (x.image ? [x.image] : []);
-    return { ...f, reply: x.reply, replied: x.replied, public: x.public, ...(imgs.length ? { images: imgs, image: imgs[0] } : {}) };
-  });
-  setMeta('feedback', list); setMeta('fbSynced', Date.now());
-  return list;
-}
-// 有近 60 天的留言时，每 6 小时取一次回复，侧栏「问题反馈」上显示未读回复数
-async function fbTick() {
-  const list = fbList(), recent = fmtDate(new Date(Date.now() - 60 * 864e5));
-  if (!FEEDBACK_URL || !list.some(f => f.at >= recent) || Date.now() - getMeta('fbSynced', 0) < 6 * 3600e3) return;
-  try { await fbSync(); } catch (e) {}
-}
-route('GET', '/api/feedback', async () => {
-  let list = fbList(), error = '';
-  if (list.length) try { list = await fbSync(); } catch (e) { error = e.message; }
-  if (list.some(f => f.replied && f.replied !== f.seen)) { list = list.map(f => ({ ...f, seen: f.replied || f.seen })); setMeta('feedback', list); }  // 打开页面就算看过回复
-  return { list: [...list].reverse(), error };
-}, { admin: true });
-route('POST', '/api/feedback', async ctx => {
-  const b = ctx.body, text = String(b.text ?? '').trim().slice(0, 2000), nick = str(b.nick, 30), contact = str(b.contact, 100), allowPublic = !!b.allowPublic;
-  const hasImagesArr = Array.isArray(b.images);
-  const rawImgs = hasImagesArr ? b.images.filter(Boolean) : (b.image ? [b.image] : []);
-  if (rawImgs.length > 4) fail('最多只能上传 4 张截图');
-  const images = rawImgs.map(x => String(x || ''));
-  let totalImgLen = 0;
-  for (const img of images) {
-    if (!/^data:image\/(jpeg|png|webp);base64,/i.test(img) || img.length > 1.2e6) fail('截图格式不正确或单张超过限制，请重新截图');
-    totalImgLen += img.length;
-  }
-  if (totalImgLen > 4e6) fail('截图总大小超过限制，请减少数量或压缩后再试');
-  const image = images[0] || '';
-  if (!text) fail('请填写留言内容');
-  const r = await fbPost('', { token: fbToken(), v: VERSION, plat: PLAT, nick, contact, text, allowPublic, ...(image ? { image } : {}), ...(hasImagesArr && images.length ? { images } : {}) });
-  const d = new Date(), list = fbList();
-  list.push({ fid: r.fid, at: today() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), by: ctx.user.name, nick, contact, text, ...(image ? { image } : {}), ...(images.length ? { images } : {}), allowPublic, reply: '', replied: '', public: false, seen: '' });
-  setMeta('feedback', list.slice(-200));
-  audit(ctx, '问题反馈', text.slice(0, 60));
-  return { fid: r.fid };
-}, { admin: true });
 
 async function notifyTick() {
   const n = notifyConf();
@@ -12493,7 +12431,7 @@ openApiTimer.unref();
 // ——这些会把别人锁在门外、往外发请求或打扰作者。数据重置靠部署侧（每小时重启并清空数据目录）。
 const DEMO_BLOCK = [/^POST \/api\/document-files\//,/^POST \/api\/projects\/[^/]+\/uploads(?:\/|$)/, /^POST \/api\/restore\/archive$/,/^POST \/api\/password$/, /^(POST|PUT|DELETE) \/api\/(users|roles)(\/|$)/, /^(PUT|POST) \/api\/settings\/(notify|kdn)(\/|$)/,
   /^(POST|PUT|DELETE) \/api\/integrations(\/|$)/,
-  /^POST \/api\/ship\/(eorder|track-all)$/, /^POST \/api\/shipments\/[^/]+\/(track|cancel-eorder)$/, /^POST \/api\/(restore|clear)$/, /^POST \/api\/feedback$/,
+  /^POST \/api\/ship\/(eorder|track-all)$/, /^POST \/api\/shipments\/[^/]+\/(track|cancel-eorder)$/, /^POST \/api\/(restore|clear)$/,
   /^(PUT|DELETE) \/api\/products\/[^/]+\/image$/, /^POST \/api\/expenses\/[^/]+\/images$/, /^\/api\/cloud\//];  // 商品图片：公开演示里不让传图，免得有人传不合适的图片给别的访客看
 // 在线演示跑在本机 Caddy 后面：只有来自本机的连接才信任 X-Forwarded-For，否则所有访客都是 127.0.0.1，一人输错密码会锁住所有人
 businessExtras=AGRI.create({route,get,list,put,del,tx,fail,uid,str,today,audit,gap,db,RAW,getMeta,setMeta,settings:()=>getMeta('settings',{}),visibleData,canSeeContract,canEditContract:(ctx,o)=>canSeeContract(o,ctx)&&(['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p))),canEditTemplates:ctx=>['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p)),canSeeCustomer,financeAccess:(ctx,o,write)=>financeAttachment({...ctx,params:{...ctx.params,id:o.id}},write),parseUpload:parseDocFileUpload,approveStockDoc,payGrainDoc,maskGrainDoc,unitQty,nextNo,orderTotal,saveContract,saveStockDoc,maskStockDoc,createFarmLog});
@@ -12947,8 +12885,6 @@ server.listen(config.port, listenHost, () => {
   setInterval(autoBackup, 3600e3);
   setInterval(notifyTick, 60e3);
   setInterval(trackTick, 5 * 60e3);
-  setTimeout(fbTick, 90e3);
-  setInterval(fbTick, 3600e3);
 });
 const shutdown = () => { log('服务端停止'); try { db.close(); } catch (e) {} process.exit(0); };
 process.on('SIGINT', shutdown);

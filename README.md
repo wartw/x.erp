@@ -5,10 +5,8 @@
 
 轻量级企业资源计划（ERP）系统，面向中小企业，可部署在 **飞牛 fnOS NAS**、**Docker**（群晖、威联通等任意 NAS）或任意装有 Node.js 22+ 的机器上，通过浏览器多人同时使用。进销存、财务、人事一站搞定，全部免费，完全离线可用，数据留在你自己手里。
 
-- **在线演示**：<https://demo.zhaoyoucai.xyz>（账号 `admin`，密码 `admin123`；所有人共用，数据每小时重置）
-- **官网与下载**：<https://www.zhaoyoucai.xyz/xerp/>（飞牛 fpk / Windows 安装包 / 安卓客户端）
-- **飞牛一键安装 / 自动更新**：装好 [FnDepot](https://github.com/EWEDLCM/FnDepot) 后添加应用源 `https://github.com/Zyc009234/x.erp`（连不上 GitHub 就填 `https://www.zhaoyoucai.xyz/xerp/fnpack.json`），搜索 x.erp 安装，有新版本会提示更新
-- **应用内检查更新**：系统设置 → 版本更新，手动检查新版本；确认后只下载安装包，不会自动安装，飞牛 / Windows 会显示保存路径和安装步骤
+- **本 fork（wartw/x.erp）**：在原作者版本上移除付费功能与遥测、新增繁体中文；安装包从本仓库的 [GitHub Releases](https://github.com/wartw/x.erp/releases) 下载。原作者的官网、在线演示与 FnDepot 应用源分发的是原版（含付费云端与遥测），不要混用
+- **应用内检查更新**：系统设置 → 版本更新，只检查本仓库（wartw/x.erp）的 `updates.json` 与 Release；确认后只下载安装包，不会自动安装，飞牛 / Windows 会显示保存路径和安装步骤
 
 > **English**: x.erp is a free, open-source (AGPL-3.0) self-hosted inventory / ERP for small businesses — products, purchase & sales orders, returns, payments, multi-warehouse stock, finance and reports. Runs on fnOS, Docker (Synology, QNAP, Unraid, CasaOS / ZimaOS) or any machine with Node.js 22+. The UI is in Simplified Chinese.
 
@@ -57,7 +55,6 @@
 - 库存提醒推送：每天定时把库存不足、临期 / 过期批次、待审核单据发到企业微信、钉钉、飞书群机器人或任意 Webhook
 - 盘点可按「2箱3」录入，开启「扫码累加」后每扫一次 +1（安卓客户端连续扫码）
 - 数据存于本地 SQLite，每日自动备份（保留 30 天），支持 JSON 备份导出 / 导入
-- 问题反馈支持文字、粘贴或上传截图，回复会显示在客户端的「问题反馈」里
 - 本 fork（wartw/x.erp）已移除上游的付費雲端服務（雲端備份上傳、遠端存取隧道、授權碼購買／續費），資料不經過任何第三方伺服器。異地備份請自行把本地備份同步到自己的儲存（如 S3）；外網存取建議用 Tailscale／WireGuard 等自己掌控的方式
 
 全部功能免费使用，基于 [AGPL-3.0](LICENSE) 协议开源。
@@ -168,24 +165,6 @@ powershell -ExecutionPolicy Bypass -File fnos\build-fnos.ps1
 参见 [官方上架文档](https://developer.fnnas.com/docs/quick-started/publish-application/)：目前通过飞牛官网的微信群联系社区主理人，加入“应用中心开发者先锋交流群”后提交 `.fpk`、图标、真实界面截图与测试材料。
 
 
-## 请作者喝杯咖啡
-x.erp 完全免费、核心功能不锁，也不会弹窗要打赏。如果你用它省了时间、省了钱，欢迎自愿支持一下，打赏用于优先修你提的 Bug、优先做你想要的功能。
-| 打赏 | 回报 |
-| --- | --- |
-| 8.88 元 | 请作者喝杯咖啡 |
-| 88 元 | 进交流群（打赏后加作者微信） |
-| 288 元 | 一对一帮你部署一次 |
-
-<table>
-  <tr>
-    <td align="center">微信<br><img src="docs/donate-wechat.png" width="200" alt="微信收款码"></td>
-    <td align="center">支付宝<br><img src="docs/donate-alipay.png" width="200" alt="支付宝收款码"></td>
-  </tr>
-</table>
-
-进交流群：打赏 88 元后，扫下方二维码加作者微信，拉你进交流群。
-<img src="docs/wechat-contact.jpg" width="200" alt="作者微信">
-
 ## 许可证
 
 Copyright (C) 2026 Zyc009234
@@ -196,4 +175,4 @@ x.erp 以 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）发布�
 - 如果分发修改后的版本，或者把修改后的版本做成在线服务给别人用，必须以同样的 AGPL-3.0 协议公开修改后的完整源码，并保留原作者的版权声明
 - 软件按“现状”提供，不附带任何担保
 
-如需不受 AGPL 约束的商业授权，请通过 [官网留言](https://www.zhaoyoucai.xyz/xerp/) 联系作者。
+本仓库是 [Zyc009234/x.erp](https://github.com/Zyc009234/x.erp) 的 fork，同样以 AGPL-3.0 发布。原作者另提供不受 AGPL 约束的商业授权，请到上游项目联系原作者；本 fork 不提供商业授权。

@@ -50,16 +50,6 @@ test('#151 登录页默认密码提示：全新空库为 true，录入商品后�
   assert.equal(p1.defaultPwd, false);
 });
 
-test('#145 问题反馈接口仅管理员可访问，普通账号返回 403', async () => {
-  const roles = (await ok(admin, 'GET', '/api/roles')).list;
-  const staff = roles.find(r => r.id === 'r_staff') || roles[0];
-  await ok(admin, 'POST', '/api/users', { username: 'normal1', name: '普通员', roleId: staff.id, password: 'user1234' });
-  const tok = (await ok(null, 'POST', '/api/login', { username: 'normal1', password: 'user1234' })).token;
-  assert.equal((await call(tok, 'GET', '/api/feedback')).http, 403);
-  assert.equal((await call(tok, 'POST', '/api/feedback', { text: '普通人测试' })).http, 403);
-  await ok(admin, 'GET', '/api/feedback');
-});
-
 test('#153 删除员工支持 ?delUser=1 同步删除关联登录账号并吊销会话', async () => {
   const roles = (await ok(admin, 'GET', '/api/roles')).list;
   const staff = roles.find(r => r.id === 'r_staff') || roles[0];

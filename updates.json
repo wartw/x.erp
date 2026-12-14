@@ -1,55 +1,10 @@
 {
   "schema": 1,
   "latest": "2.21.5",
-  "publishedAt": "2026-12-14T15:50:00+08:00",
+  "publishedAt": "2026-12-15T01:45:33+08:00",
   "notes": [
-    "新增独立「店铺订单分析报表」（统计报表 → 电商订单分析）：支持 BigSeller 59,240+ 行大表分片上传与手动列映射、空店铺列指定/现场建店、三层去重与安全批次撤销、店铺级角色授权隔离，完全不生成销售单、不扣库存、不影响应收与财务利润",
-    "内置 7 页多维分析（总览/平台店铺/时间趋势/商品TOP50/类目结构/地区分布/履约物流，含复购、加权折扣深度、发货/完成 P50 & P90 时效）、版本化归一字典、8 页安全 Excel 导出与 8 项数学闭环全量对账"
+    "wartw/x.erp fork：已移除原作者的付費雲端、啟用碼與遙測，並新增繁體中文。",
+    "本 fork 尚未發布自有安裝包；請勿安裝原作者的版本，否則會裝回付費功能與遙測。"
   ],
-  "packages": {
-    "fnos": {
-      "version": "2.21.5",
-      "url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.5/xerp-2.21.5.fpk",
-      "sha256": "78f9861d844688582fff6087d38f61e240c588ce844693bf6268c0ffa9dc2ab3",
-      "size": 1594517,
-      "file": "xerp-2.21.5.fpk",
-      "kind": "fpk"
-    },
-    "windows": {
-      "version": "2.21.5",
-      "url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.5/xerp-2.21.5-windows-x64-setup.exe",
-      "sha256": "cbdd33db9f116cd612d897b597fd7a3f3646d9bc69c6b055b8e804deb454bb03",
-      "size": 24442673,
-      "file": "xerp-2.21.5-windows-x64-setup.exe",
-      "kind": "exe"
-    },
-    "android": {
-      "version": "2.21.5",
-      "url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.5/xerp-2.21.5-android.apk",
-      "sha256": "8c4dd432f7de3ebb0982c3568c16ab6103fd8060efd3dc63dd8d243117ca92da",
-      "size": 283425,
-      "file": "xerp-2.21.5-android.apk",
-      "kind": "apk",
-      "versionCode": 22105
-    },
-    "scanner": {
-      "version": "2.21.5",
-      "url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.5/xerp-scanner-2.21.5-android.apk",
-      "sha256": "3020c082445800c718b37809bde5d148c257eaccc204c24b372bcb9d680b3315",
-      "size": 799592,
-      "file": "xerp-scanner-2.21.5-android.apk",
-      "kind": "apk",
-      "versionCode": 22105
-    },
-    "docker": {
-      "version": "2.21.5",
-      "kind": "docker",
-      "image": "ghcr.io/zyc009234/xerp:2.21.5",
-      "offline": [
-        "https://github.com/Zyc009234/x.erp/releases/download/v2.21.5/xerp-2.21.5-docker-amd64.tar.gz",
-        "https://github.com/Zyc009234/x.erp/releases/download/v2.21.5/xerp-2.21.5-docker-arm64.tar.gz"
-      ],
-      "note": "也可以下载离线包 docker load"
-    }
-  }
+  "packages": {}
 }
