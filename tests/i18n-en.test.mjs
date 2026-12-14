@@ -16,7 +16,7 @@ test('default Chinese makes no fetch; switching persists only the local language
  const reloaded=create({storage:st,catalog});await reloaded.init();assert.equal(reloaded.getLanguage(),'en');await reloaded.setLanguage('zh-CN');assert.equal(JSON.parse(st.getItem('erp_prefs')).language,'zh-CN');
 });
 test('a missing catalog does not overwrite a working language preference; no business text is sent to the loader',async()=>{
- const st=storage();let args;const api=create({storage:st,loadCatalog:async(...a)=>{args=a;throw Error('offline');}});api.setBusinessValues(['客户张三','私有备注']);await assert.rejects(()=>api.setLanguage('en'),/offline/);assert.equal(api.getLanguage(),'zh-CN');assert.equal(st.getItem('erp_prefs'),null);assert.deepEqual(args,[]);await assert.rejects(()=>api.setLanguage('fr'),/Unsupported/);
+ const st=storage();let args;const api=create({storage:st,loadCatalog:async(...a)=>{args=a;throw Error('offline');}});api.setBusinessValues(['客户张三','私有备注']);await assert.rejects(()=>api.setLanguage('en'),/offline/);assert.equal(api.getLanguage(),'zh-CN');assert.equal(st.getItem('erp_prefs'),null);assert.deepEqual(args,['en']);await assert.rejects(()=>api.setLanguage('fr'),/Unsupported/);
 });
 test('names, company, remarks and mixed messages are preserved while labels and errors translate safely',async()=>{
  const api=create({catalog});api.setBusinessValues(['张三','客户自定义备注','销售单']);await api.setLanguage('en');assert.equal(api.text('客户自定义备注'),'客户自定义备注');assert.equal(api.text('销售单'),'销售单');assert.match(api.text('客户：张三'),/Customer.*张三/);assert.equal(api.text('销售单',{protect:false}),'Sales invoice');assert.equal(api.text('<img src=x onerror=alert(1)>'),'<img src=x onerror=alert(1)>');

@@ -1,19 +1,39 @@
 /* x.erp local presentation translations. No business data or API values are translated. */
 (function(root,factory){
-  if(typeof module==='object'&&module.exports)module.exports=factory;
+  // Registry of translatable interface languages. zh-CN is the source language and
+  // is never translated. Each entry: catalog file, how translated word pieces are
+  // joined (space for alphabetic languages, nothing for CJK), and whether Chinese
+  // punctuation is rewritten to ASCII. Add a language by shipping its i18n-<code>.json
+  // and listing it here and in the Settings dropdown.
+  const LANGUAGES={
+    'en':{label:'English',file:'i18n-en.json',join:' ',punct:true},
+    'zh-TW':{label:'繁體中文',file:'i18n-zh-TW.json',join:'',punct:false}
+  };
+  if(typeof module==='object'&&module.exports){module.exports=factory;module.exports.LANGUAGES=LANGUAGES;}
   else {
-    const script=root.document.currentScript;
-    const url=new URL('i18n-en.json',script?.src||root.location.href).href;
-    root.XerpI18n=factory({document:root.document,storage:root.localStorage,
-      loadCatalog:async()=>{const r=await root.fetch(url,{cache:'no-cache'});if(!r.ok)throw Error('English translations could not be loaded.');return r.json();}});
+    const script=root.document.currentScript,base=script?.src||root.location.href;
+    root.XerpI18n=factory({document:root.document,storage:root.localStorage,languages:LANGUAGES,
+      loadCatalog:async(lang)=>{
+        const cfg=LANGUAGES[lang];if(!cfg)throw Error('Unknown language: '+lang);
+        const url=new URL(cfg.file,base).href,r=await root.fetch(url,{cache:'no-cache'});
+        if(!r.ok)throw Error(cfg.label+' translations could not be loaded.');return r.json();
+      }});
   }
 })(typeof globalThis==='object'?globalThis:this,function createI18n(options={}){
   const doc=options.document,storage=options.storage,records=new WeakMap(),attributes=new WeakMap();
   const attrs=['title','placeholder','aria-label','data-label','alt'];
-  let dictionary=options.catalog||null,trie,pendingLoad,observer,scheduled=false,business=new Set(),businessList=[];
-  let language='zh-CN';
-  try{language=JSON.parse(storage?.getItem('erp_prefs')||'{}').language==='en'?'en':'zh-CN';}catch{}
-  const hasHan=s=>/[\u4e00-\u9fff]/.test(s);
+  const SOURCE='zh-CN';
+  const LANGUAGES=options.languages||{'en':{join:' ',punct:true},'zh-TW':{join:'',punct:false}};
+  const catalogs={},pendingLoad={};
+  let dictionary=null,trie,observer,scheduled=false,business=new Set(),businessList=[];
+  let language=SOURCE,active=null;
+  const valid=next=>next===SOURCE||Object.hasOwn(LANGUAGES,next);
+  try{const stored=JSON.parse(storage?.getItem('erp_prefs')||'{}').language;if(valid(stored)&&stored!==SOURCE)language=stored;}catch{}
+  // A catalog passed directly (tests, or an inlined bundle) serves whichever language is activated.
+  if(options.catalog)for(const code of Object.keys(LANGUAGES))catalogs[code]=options.catalog;
+  function setDictionary(cat){dictionary=cat||null;trie=null;}
+  const hasHan=s=>/[一-鿿]/.test(s);
+  const joinWith=()=>active?.join??' ';
   function wordText(word){
     if(Object.hasOwn(dictionary,word))return dictionary[word];
     // Some UI labels are assembled from two Chinese constants. Match those pieces
@@ -23,51 +43,65 @@
     for(let i=0;i<word.length;){let branch=trie,best,end=i;for(let j=i;j<word.length&&branch[word[j]];j++){branch=branch[word[j]];if(branch.value){best=branch.value;end=j+1;}}
       if(best){if(unmatched){result.push(unmatched);unmatched='';}result.push(best);i=end;}else unmatched+=word[i++];
     }
-    if(unmatched)result.push(unmatched);return result.join(' ');
+    if(unmatched)result.push(unmatched);return result.join(joinWith());
   }
   function setBusinessValues(values){business=new Set((values||[]).filter(v=>typeof v==='string'&&v.length>1&&v.length<=20000));businessList=[...business].filter(v=>hasHan(v)).sort((a,b)=>b.length-a.length);}
   function text(value,{protect=true}={}){
-    const s=String(value??'');if(language!=='en'||!dictionary||!hasHan(s))return s;
+    const s=String(value??'');if(language===SOURCE||!dictionary||!hasHan(s))return s;
     const trim=s.trim();if(protect&&business.has(trim))return s;
     if(Object.hasOwn(dictionary,trim))return s.replace(trim,dictionary[trim]);
     // Placeholders keep names/remarks intact even when surrounded by translated labels.
     const kept=[];let input=s;
     if(protect)for(const value of businessList){if(input.includes(value)){
       input=input.replace(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'g'),(matched,index)=>{
-        const before=input.slice(0,index).match(/[\u4e00-\u9fff]+$/)?.[0]||'',after=input.slice(index+matched.length).match(/^[\u4e00-\u9fff]+/)?.[0]||'';
+        const before=input.slice(0,index).match(/[一-鿿]+$/)?.[0]||'',after=input.slice(index+matched.length).match(/^[一-鿿]+/)?.[0]||'';
         if((before||after)&&Object.hasOwn(dictionary,before+matched+after))return matched;
-        const key='\uE000'+kept.length+'\uE001';kept.push(matched);return key;
+        const key=''+kept.length+'';kept.push(matched);return key;
       });
     }}
-    input=input.replace(/[\u4e00-\u9fff]+/g,word=>' '+wordText(word)+' ')
-      .replace(/[ \t]{2,}/g,' ').replace(/ +([，。；：？！、])/g,'$1')
-      .replace(/，/g,', ').replace(/。/g,'. ').replace(/；/g,'; ').replace(/：/g,': ').replace(/？/g,'?').replace(/！/g,'!').replace(/、/g,', ');
-    return input.replace(/\uE000(\d+)\uE001/g,(_,i)=>kept[+i]).trim();
+    if(active?.punct){
+      const j=joinWith();
+      input=input.replace(/[一-鿿]+/g,word=>j+wordText(word)+j)
+        .replace(/[ \t]{2,}/g,' ').replace(/ +([，。；：？！、])/g,'$1')
+        .replace(/，/g,', ').replace(/。/g,'. ').replace(/；/g,'; ').replace(/：/g,': ').replace(/？/g,'?').replace(/！/g,'!').replace(/、/g,', ');
+    }else{
+      // CJK targets (e.g. Traditional Chinese): convert in place, keep original punctuation.
+      input=input.replace(/[一-鿿]+/g,word=>wordText(word));
+    }
+    return input.replace(/(\d+)/g,(_,i)=>kept[+i]).trim();
   }
   function ignore(el,attr=false){return !!el?.closest?.((attr?'script,style,code,pre,[data-i18n-user],[translate="no"]':'script,style,textarea,input,code,pre,#avatar,.avatar,[data-i18n-user],[translate="no"],[contenteditable="true"]'));}
   function translateNode(node){
     if(ignore(node.parentElement))return;
-    const now=node.nodeValue||'',old=records.get(node);
-    if(language!=='en'){
+    let now=node.nodeValue||'';const old=records.get(node);
+    if(language===SOURCE){
       if(old&&now===old.translated)node.nodeValue=old.original;
       records.delete(node);return;
     }
-    if(old&&now===old.translated)return;
+    if(old){
+      if(old.lang===language&&now===old.translated)return;      // already shown in this language
+      if(now===old.translated)node.nodeValue=now=old.original;   // shown in another language: start from the source text
+      records.delete(node);
+    }
     const uiOnly=node.parentElement?.closest?.('button,th,.nav-label,.nav-group,.field>span,.page-head h1,.card-head h3,.dd-head');
     const translated=text(now,{protect:!uiOnly});if(now===translated)return;
     const parent=node.parentElement;
     // An option without value takes its value from its text: preserve its API code first.
     if(parent?.tagName==='OPTION'&&!parent.hasAttribute('value'))parent.setAttribute('value',parent.value??now);
-    records.set(node,{original:now,translated});node.nodeValue=translated;
+    records.set(node,{original:now,translated,lang:language});node.nodeValue=translated;
   }
   function translateAttributes(el){
     if(ignore(el,true))return;
     let map=attributes.get(el);if(!map){map={};attributes.set(el,map);}
     for(const name of attrs){
-      const current=el.getAttribute(name),old=map[name];if(current==null)continue;
-      if(language!=='en'){if(old&&current===old.translated)el.setAttribute(name,old.original);delete map[name];continue;}
-      if(old&&current===old.translated)continue;
-      const translated=text(current);if(current!==translated){map[name]={original:current,translated};el.setAttribute(name,translated);}
+      let current=el.getAttribute(name);const old=map[name];if(current==null)continue;
+      if(language===SOURCE){if(old&&current===old.translated)el.setAttribute(name,old.original);delete map[name];continue;}
+      if(old){
+        if(old.lang===language&&current===old.translated)continue;
+        if(current===old.translated){el.setAttribute(name,current=old.original);}
+        delete map[name];
+      }
+      const translated=text(current);if(current!==translated){map[name]={original:current,translated,lang:language};el.setAttribute(name,translated);}
     }
   }
   function translateRoot(root=doc?.body){
@@ -76,7 +110,7 @@
     translateAttributes(root);
     for(const el of root.querySelectorAll?.('*')||[])translateAttributes(el);
     const walker=doc.createTreeWalker(root,4);for(let node=walker.nextNode();node;node=walker.nextNode())translateNode(node);
-    if(doc.documentElement)doc.documentElement.lang=language==='en'?'en':'zh-CN';
+    if(doc.documentElement)doc.documentElement.lang=language;
   }
   const queued=new Set();
   function schedule(root){
@@ -87,7 +121,7 @@
     const Observer=options.MutationObserver||globalThis.MutationObserver;
     if(observer||!doc?.body||!Observer)return;
     observer=new Observer(changes=>{
-      if(language!=='en')return;
+      if(language===SOURCE)return;
       for(const change of changes){
         if(change.type==='childList')for(const node of change.addedNodes)schedule(node);
         else schedule(change.target);
@@ -95,20 +129,21 @@
     });
     observer.observe(doc.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:attrs});
   }
-  async function load(){
-    if(dictionary)return dictionary;
-    if(!pendingLoad)pendingLoad=Promise.resolve().then(()=>options.loadCatalog()).then(v=>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Invalid English translation catalog.');dictionary=v;return v;}).catch(e=>{pendingLoad=null;throw e;});
-    return pendingLoad;
+  async function load(lang){
+    if(catalogs[lang])return catalogs[lang];
+    if(!pendingLoad[lang])pendingLoad[lang]=Promise.resolve().then(()=>options.loadCatalog(lang)).then(v=>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Invalid translation catalog.');catalogs[lang]=v;return v;}).catch(e=>{delete pendingLoad[lang];throw e;});
+    return pendingLoad[lang];
   }
   async function setLanguage(next,{persist=true}={}){
-    if(!['zh-CN','en'].includes(next))throw Error('Unsupported language');
-    if(next==='en')await load(); // A failed load must not save an unusable preference.
-    language=next;
+    if(!valid(next))throw Error('Unsupported language');
+    let cat=null;
+    if(next!==SOURCE)cat=await load(next); // A failed load must not save an unusable preference.
+    language=next;active=next===SOURCE?null:LANGUAGES[next];setDictionary(cat);
     if(persist)try{const prefs=JSON.parse(storage?.getItem('erp_prefs')||'{}');prefs.language=language;storage?.setItem('erp_prefs',JSON.stringify(prefs));}catch{}
     translateRoot();observe();return language;
   }
   function translateHTML(html){
-    if(language!=='en'||!dictionary)return html;
+    if(language===SOURCE||!dictionary)return html;
     const Parser=options.DOMParser||globalThis.DOMParser;if(!Parser)return html;
     const parsed=new Parser().parseFromString(html,'text/html');
     // Use a local tree walker for the detached print document; source data stays untouched.
@@ -117,10 +152,10 @@
     }
     const walker=parsed.createTreeWalker(parsed.documentElement,4);
     for(let node=walker.nextNode();node;node=walker.nextNode())if(!ignore(node.parentElement))node.nodeValue=text(node.nodeValue);
-    parsed.documentElement.lang='en';return '<!doctype html>'+parsed.documentElement.outerHTML;
+    parsed.documentElement.lang=language;return '<!doctype html>'+parsed.documentElement.outerHTML;
   }
   function translateChart(cfg){
-    if(language!=='en')return cfg;
+    if(language===SOURCE)return cfg;
     for(const d of cfg.data?.datasets||[])if(d.label)d.label=text(d.label,{protect:false});
     if(cfg.data?.labels)cfg.data.labels=cfg.data.labels.map(v=>text(v));
     return cfg;
@@ -134,5 +169,6 @@
     return (n<0?'minus ':'')+words(Math.floor(cents/100))+' yuan'+(cents%100?' and '+words(cents%100)+' cent(s)':' only');
   }
   return {text,translateRoot,translateHTML,translateChart,amountWords,setLanguage,setBusinessValues,getLanguage:()=>language,
+    languages:()=>({'zh-CN':{label:'简体中文'},...LANGUAGES}),
     async init(){await setLanguage(language,{persist:false});return language;},disconnect(){observer?.disconnect();observer=null;}};
 });
