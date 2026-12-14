@@ -898,17 +898,17 @@ const fmtPrice = v => { const r = Math.round((+v || 0) * 1e4) / 1e4; return Math
 function savePrefs() { prefs.theme = db.settings.theme; prefs.pageSize = db.settings.pageSize; LS.set('prefs', prefs); }
 function busy(on) { pending += on ? 1 : -1; $('#lbar').classList.toggle('on', pending > 0); }
 function setConn(ok) { const c = $('#conn'); c.classList.toggle('bad', !ok); c.querySelector('span').textContent = ok ? '已连接' : '连接中断'; }
-async function api(method, path, body) {
+async function api(method, path, body, opts = {}) {
   busy(true);
   try {
     let res;
-    const headers = {'Content-Type':'application/json'}, token = LS.get('token');
+    const headers = {'Content-Type':'application/json', ...(opts.headers || {})}, token = LS.get('token');
     if (typeof PORTAL_COMPANY!=='undefined' && PORTAL_COMPANY?.code && !path.startsWith('/api/portal/')) headers['X-Xerp-Company']=encodeURIComponent(PORTAL_COMPANY.code);
     if (token) headers.Authorization = 'Bearer ' + token;
     try { res = await fetch(path, {method, headers, body:body === undefined ? undefined : JSON.stringify(body)}); }
     catch (e) { setConn(false); throw new Error('无法连接到服务器，请检查网络'); }
     let data = {};
-    try { data = await res.json(); }
+    try { const text = await res.text(); data = JSON.parse(text); if (opts.onText) opts.onText(text); }
     catch (e) {throw new Error('未收到完整响应，请刷新核对结果后再操作（HTTP '+res.status+'）');}
     if(data==null)throw new Error('未收到完整响应，请刷新核对结果后再操作');
     setConn(res.status !== 502);
@@ -918,11 +918,18 @@ async function api(method, path, body) {
     return data;
   } finally { busy(false); }
 }
+// /api/data holds every visible document. Send the hash of what we hold; when the server says the data
+// is unchanged, re-parse the last response text (a pristine copy, since pages may decorate db objects)
+// instead of downloading it again.
+let lastDataText = null, lastDataHash = '';
 async function reload() {
-  const d = await api('GET', '/api/data');
+  let text = null;
+  let d = await api('GET', '/api/data', undefined, {headers: lastDataHash && lastDataText ? {'X-Data-Hash': lastDataHash} : {}, onText: t => { text = t; }});
+  if (d.dataUnchanged && lastDataText) d = {...d, data: JSON.parse(lastDataText).data};
+  else if (d.dataHash) { lastDataText = text; lastDataHash = d.dataHash; }
   comboCache = null;
   ME = d.user; META = d.meta || META;syncBusinessClock(d.meta);
-  const sig = JSON.stringify(d.data) + JSON.stringify(d.settings) + JSON.stringify(ME.perms);
+  const sig = (d.dataHash || JSON.stringify(d.data)) + JSON.stringify(d.settings) + JSON.stringify(ME.perms);
   const changed = sig !== dataSig; dataSig = sig;
   db = {warehouses:[], transferDocs:[], batches:[], serials:[], carriers:[], shipments:[], shipBills:[], deliveries:[], expenses:[], advances:[], partyPayments:[], projects:[], contracts:[], contractTpls:[], attendance:[], leaves:[], payrolls:[], fixedAssets:[], engJobs:[], repairOrders:[], fieldPlots:[], farmLogs:[], grainVehicles:[], grainTransports:[], grainReturns:[], grainConfirmations:[], dryingSettlements:[], grainSettlements:[], outsourceOrders:[], ...d.data, settings:{...d.settings, version:d.version, theme:db.settings.theme, pageSize:db.settings.pageSize, user:ME.name}};
   refreshI18nBusiness();

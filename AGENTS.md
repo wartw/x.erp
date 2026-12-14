@@ -43,6 +43,9 @@ This file governs every AI assistant working on this fork. Read it before making
 | 語言資源白名單 | `src/server.js` 的 `VENDOR` 陣列 |
 | 設定頁語言選單 | `src/index.html`（`#sLanguage`，由註冊表動態產生） |
 | 多語系測試 | `tests/i18n-zh-tw.test.mjs`、`tests/i18n-en.test.mjs` |
+| 回應壓縮（gzip／brotli） | `src/server.js` 的 `sendBody`、`COMPRESSIBLE` |
+| `/api/data` 資料雜湊與快取（沒變就不重傳） | `src/server.js` 的 `apiDataFor`、`dbRevision`、`apiDataHead`；`src/index.html` 的 `reload()`、`api()` 的 `opts` |
+| 資料量擴充測試 | `tests/db-scaling.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
