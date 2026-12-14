@@ -14538,11 +14538,7 @@ function pageSettings() {
       ${NATIVE ? `<div class="setting-row"><div class="sr-group"><b>安卓客户端</b><small>当前 v${esc(NATIVE.version ? NATIVE.version() : '')} · 下载后由系统确认安装</small></div><button class="btn" data-act="apkUpdate">${ic('download')}检查客户端更新</button></div>` : ''}
       <div id="updBox"><p class="sub-t">只检查版本、下载安装包，不会自动安装。下载前会再次向你确认，安装仍由你在应用中心或安装程序里完成。</p></div>
     </div></div>
-    <div class="card" style="margin-top:16px"><div class="card-head"><h3>匿名使用统计</h3></div><div class="card-body">
-      <p class="sub-t" style="margin-bottom:10px">每天向 x.erp 作者的服务器报一次：随机生成的安装编号、软件版本号、系统类型（Windows / Linux），用来了解有多少人在用、该维护哪些版本。不包含公司名、账号、商品、单据等任何业务数据。统计服务不保存 IP 原文：只用它识别大致所在城市，并做不可逆加密后用来把同一网络下的多台设备合并计数。连不上外网时自动跳过，不影响使用。</p>
-      <label class="chk"><input type="checkbox" id="statsOn" ${st.stats !== false ? 'checked' : ''}>参与匿名使用统计</label>
-    </div></div>` : ''}`;
-    if ($('#statsOn')) $('#statsOn').onchange = e => A.saveStats(e.target.checked);
+    ` : ''}`;
   } else if (ui.setTab === 'approval') {
     body.innerHTML = `${isAdmin() ? `<div class="card"><div class="card-head"><h3>采购单审核会签流程</h3><span class="sub-t">配置新建采购单的默认多级签字节点（单张采购单新建时仍可自由切换或调整）</span></div><div class="card-body" id="poFlowCardBody"><div class="empty">加载成员中…</div></div></div>` : ''}
     ${isAdmin() || can('exp.flow') ? `<div class="card" style="${isAdmin() ? 'margin-top:16px' : ''}"><div class="card-head"><h3>报销审批流程</h3><span class="sub-t">统一指定所有报销单由谁审批、固定抄送给谁</span></div><div class="card-body" id="expFlowCardBody"><div class="empty">加载成员中…</div></div></div>` : ''}`;
@@ -17008,7 +17004,6 @@ const A = {
     ? exportCSV('个人月度业绩报表', ['月份', '订单数', '销售额', '退货额', '净销售额', '已收款', '待收款'], ui.rptStats.map(s => [s.mk, s.count, s.sales.toFixed(2), s.ret.toFixed(2), s.netSales.toFixed(2), s.recv.toFixed(2), s.unpaid.toFixed(2)]))
     : exportCSV('月度经营报表', ['月份', '订单数', '销售额', '销售成本', '毛利', '毛利率%', '采购额', '运营费用', '净利润'], ui.rptStats.map(s => [s.mk, s.count, s.sales.toFixed(2), s.cost.toFixed(2), s.gp.toFixed(2), s.rate.toFixed(1), s.purchase.toFixed(2), s.exp.toFixed(2), s.net.toFixed(2)])),
   savePrefs: async () => { try { await setInterfaceLanguage($('#sLanguage').value); } catch(e) { return toast(e.message,'error'); } db.settings.theme = $('#sTheme').value; prefs.side = $('#sSide').value; db.settings.pageSize = +$('#sPs').value; savePrefs(); applyTheme(); toast('偏好已保存'); render(); },
-  saveStats: on => mutate('PUT', '/api/settings', {stats:on}, on ? '已开启匿名使用统计' : '已关闭匿名使用统计'),
   saveApprove: () => mutate('PUT', '/api/settings', {docApprove:{in:$('#apIn').checked, out:$('#apOut').checked}, orderApprove:{purchase:!!($('#apPurchase') && $('#apPurchase').checked), sales:!!($('#apSales') && $('#apSales').checked)}, salesApproval:!!($('#apSales') && $('#apSales').checked)}, '审核设置已保存'),
   saveDefaultUnit: () => mutate('PUT', '/api/settings', {defaultUnit:($('#sDefaultUnit').value || '').trim() || '个'}, '商品默认单位已保存'),
   basicDictManage: () => basicDictManage(),

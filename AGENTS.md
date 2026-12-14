@@ -60,6 +60,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - `config.cloud` 設定、啟動時的 `cloudAutoTick`／`cloudTunnelStart` 計時器。
 - 前端「雲服務」頁（`pageCloud`、`cloudLoad`、`cloudDraw`、`data-act="cloud*"` 處理器、導覽列 `id:'cloud'`）。
 - 整個 `cloud/` 目錄（中繼伺服器）及其測試（`audit-v2180-cloud`、`audit-v2182-tunnel`）。
+- 匿名使用統計／遙測（`statsTick`、`STATS_URL`、設定頁「匿名使用统计」、`tools/stats-server/`）。`tests/api.test.mjs` 有一支測試確認啟動後**不會**送出遙測，不可刪除或改回。
 
 若 upstream 修改上述任何部分：**丟棄**那部分變更，只吸收其他修正。若 upstream 新功能依賴雲端，先回報使用者。
 

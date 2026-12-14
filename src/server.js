@@ -9158,7 +9158,6 @@ route('PUT', '/api/settings', ctx => {
     s.basicDicts = next;
     changes.push('更新基础资料常用信息字典');
   }
-  if ('stats' in b) { s.stats = !!b.stats; changes.push('匿名使用统计：' + (s.stats ? '开启' : '关闭')); }
   let rebuild = false;
   if ('costMethod' in b) {
     const m = b.costMethod === 'fifo' ? 'fifo' : 'avg', old = s.costMethod || 'avg';
@@ -12547,18 +12546,6 @@ route('POST', '/api/feedback', async ctx => {
   return { fid: r.fid };
 }, { admin: true });
 
-/* ---------- 匿名使用统计：每天报一次 安装 ID（首次启动随机生成）、版本号、系统类型，不含任何业务数据和个人信息 ----------
- * 默认开启，系统设置里可关闭；连不上外网就静默跳过，不影响使用。环境变量 XERP_STATS_URL 可改地址，设为空字符串则完全不发 */
-const STATS_URL = process.env.XERP_STATS_URL ?? 'http://101.201.141.121/xerp/api/ping';
-async function statsTick() {
-  if (!STATS_URL || getMeta('settings', {}).stats === false || getMeta('statsLast', '') === today()) return;
-  let id = getMeta('installId', '');
-  if (!/^[0-9a-f]{32}$/.test(id)) { id = crypto.randomBytes(16).toString('hex'); setMeta('installId', id); }
-  try {
-    const r = await fetch(STATS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, v: VERSION, plat: PLAT }), signal: AbortSignal.timeout(10000) });
-    if (r.ok) setMeta('statsLast', today());
-  } catch (e) {}
-}
 async function notifyTick() {
   const n = notifyConf();
   if (notifyBusy || !n.enabled || hhmm() < n.time || getMeta('notifyLast', '') === today()) return;
@@ -13022,8 +13009,6 @@ server.listen(config.port, listenHost, () => {
   setInterval(autoBackup, 3600e3);
   setInterval(notifyTick, 60e3);
   setInterval(trackTick, 5 * 60e3);
-  setTimeout(statsTick, Number(process.env.XERP_STATS_DELAY) || 60e3);
-  setInterval(statsTick, 3600e3);
   setTimeout(fbTick, 90e3);
   setInterval(fbTick, 3600e3);
 });
