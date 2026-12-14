@@ -1,10 +1,10 @@
 {
   "schema_version": "2",
   "source_info": {
-    "name": "x.erp 官方源",
-    "author": "Zyc009234",
-    "homepage": "https://www.zhaoyoucai.xyz/xerp/",
-    "description": "x.erp 免费开源进销存的官方发布源，每次发版自动更新。"
+    "name": "x.erp（wartw fork）",
+    "author": "wartw",
+    "homepage": "https://github.com/wartw/x.erp",
+    "description": "wartw/x.erp fork 的发布源：移除原版付费功能与遥测、新增繁体中文；安装包只从 GitHub Release 下载。"
   },
   "apps": {
     "xerp": {
@@ -17,145 +17,23 @@
         "生活服务",
         "系统工具"
       ],
-      "icon_url": "https://raw.githubusercontent.com/Zyc009234/x.erp/main/docs/icon.png",
+      "icon_url": "https://raw.githubusercontent.com/wartw/x.erp/main/docs/icon.png",
       "preview_urls": [
-        "https://raw.githubusercontent.com/Zyc009234/x.erp/main/docs/screenshots/dashboard.png",
-        "https://raw.githubusercontent.com/Zyc009234/x.erp/main/docs/screenshots/sales.png",
-        "https://raw.githubusercontent.com/Zyc009234/x.erp/main/docs/screenshots/inventory.png",
-        "https://raw.githubusercontent.com/Zyc009234/x.erp/main/docs/screenshots/payments.png",
-        "https://raw.githubusercontent.com/Zyc009234/x.erp/main/docs/screenshots/mobile.png"
+        "https://raw.githubusercontent.com/wartw/x.erp/main/docs/screenshots/dashboard.png",
+        "https://raw.githubusercontent.com/wartw/x.erp/main/docs/screenshots/sales.png",
+        "https://raw.githubusercontent.com/wartw/x.erp/main/docs/screenshots/inventory.png",
+        "https://raw.githubusercontent.com/wartw/x.erp/main/docs/screenshots/payments.png",
+        "https://raw.githubusercontent.com/wartw/x.erp/main/docs/screenshots/mobile.png"
       ],
-      "readme_url": "https://raw.githubusercontent.com/Zyc009234/x.erp/main/README.md",
-      "bug_report_url": "https://www.zhaoyoucai.xyz/xerp/",
-      "maintainer": "Zyc009234",
-      "maintainer_url": "https://github.com/Zyc009234/x.erp",
+      "readme_url": "https://raw.githubusercontent.com/wartw/x.erp/main/README.md",
+      "bug_report_url": "https://github.com/wartw/x.erp/issues",
+      "maintainer": "wartw",
+      "maintainer_url": "https://github.com/wartw/x.erp",
       "run_as": "package",
       "install_type": "",
       "is_docker": false,
       "service_port": "8686",
-      "releases": {
-        "2.20.7": {
-          "changelog": "分类维护不再被无关历史坏名称阻塞，支持直接修正坏名称并明确报错对象；商品批量删除遇到引用或网络失败后继续，逐项展示结果并仅重试失败项；快递发货支持仅填单号，不依赖物流模块、快递报价、省份或重量；轻量单号关联本次出库，支持分批、待审核、幂等重试与详情补登记；销售可查看有权访问订单的最小发货摘要，不额外开放库存、成本或运费权限；销售缺货可生成采购申请草稿，服务端重算缺口并防重复，复用审批及转采购流程。",
-          "updated_at": "2026-12-11T19:41:16+00:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.20.7/xerp-2.20.7.fpk",
-              "sha256": "1c676a4a8eb650748feeebb4a189074b7f7c58ba34dffe83e81a7ad7a4ba0c40",
-              "size": 1467412
-            }
-          }
-        },
-        "2.20.4": {
-          "changelog": "销售订单外部单号不再绕过审核，保留重试去重；单据导入拒绝同名商品歧义，要求唯一编码或条码；保存导入来源和内容指纹，重试不重复增减库存；销售定金保存真实币种并正确折合人民币；未发货定金计入预收账款，随实际分批发货转销；资金账单按人民币等值勾对并保留流水原币显示；销售定金支持收款记录查询、修改、删除和打印；信用额度检查扣除新单同步登记的定金；客户兼供应商采购正确带出账期和到期日；客户兼供应商支持采购导入、合并付款和采购分析；单据导入支持商品允许的小数数量及辅助单位；单据文件先预览、确认后导入，防止误选即入账；混合支付和找零按订单真实币种显示；手机财务流水改用带字段标签的卡片布局；手机销售单收货地址区域支持换行并避免标签挤压；通用下拉点选后正确收起并支持键盘及输入法操作。",
-          "updated_at": "2026-12-11T12:58:24+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://www.zhaoyoucai.xyz/downloads/xerp-2.20.4.fpk",
-              "sha256": "c18d4d7df6704aa34053ac0c881ef92ed4fb06c0559c663edd9baf61aa2dd919",
-              "size": 1444762
-            }
-          }
-        },
-        "2.20.2": {
-          "changelog": "修复采购单往来方下拉中「客户」徽标行内对齐；修复英文界面仓库筛选表头子串误译及批量修正 140+ 条英文机翻词条；优化 1440px 桌面端订单/商品表格与顶栏/页签排版；订单详情内往来款核销行新增独立打印按钮；小票打印预览纸张尺寸徽标随 58/80mm 实时更新；同步更新静态侧栏初始版本号。",
-          "updated_at": "2026-12-10T04:28:00+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://www.zhaoyoucai.xyz/downloads/xerp-2.20.2.fpk",
-              "sha256": "17fd63ca3ecec8f58580f969d9b08196cf93db78e40c2145a5c1dc8cd1768dd5",
-              "size": 1424727
-            }
-          }
-        },
-        "2.20.8": {
-          "changelog": "商品分类自动分组排序、商品默认单位设置、热敏标签二维码放大/只打型号/勾选打印、打印备注栏常驻、入库/采购单自动建档、往来对账加规格型号列、销售单登记发票关联订单、粮食结算联动与掺混批量扣减、维修流程优化 5 与打印模板修复、Windows 安装密码 BOM 修复。",
-          "updated_at": "2026-12-13T07:18:54+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.20.8/xerp-2.20.8.fpk",
-              "sha256": "8f56c4d6935db5f822b4ca5c60058122da683a72363cbf90bf1a57e430946523",
-              "size": 1474247
-            }
-          }
-        },
-        "2.20.9": {
-          "changelog": "全面审计八批 101 项稳定性与业务一致性修复（粮食结算/运输/烘干/掺混、外协成本与库存、销售采购审批与权限分离、备份恢复、会计总账/合同/工资/报表、扫码端与收款助手加固、离线历史数据核对工具）。",
-          "updated_at": "2026-12-12T20:16:31+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.20.9/xerp-2.20.9.fpk",
-              "sha256": "01e4c5ec38f79d2efbf5c2f9b653d8243303d172d7ea7b0981492bb8f5fb6ff5",
-              "size": 1489983
-            }
-          }
-        },
-        "2.21.0": {
-          "changelog": "人事批量考勤打卡与工资表显示身份证号；财务记一笔支持人民币/菲律宾比索；系统设置新增允许销售过期批次开关；单据附件支持在线重命名；修复商品列表勾选打印标签不生效；维修领料自动刷新并支持编码规格搜索；粮食未确认销售不计入收入、对账去车牌按公司汇总并整合汇总结算、过磅/运输单幂等防连点、已作废粮食单支持删除。",
-          "updated_at": "2026-12-13T00:37:21+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.0/xerp-2.21.0.fpk",
-              "sha256": "eb5e8c0fe0e668c7f0bc2ac89d2ec116a3c19128a96c393b4b6c9d0b0332544f",
-              "size": 1500357
-            }
-          }
-        },
-        "2.21.1": {
-          "changelog": "选商品与往来单位选择器升级为桌面端/移动端自定义搜索选择器，修复手机端开单选商品搜索与点选问题；保留扫码辅助单位与单据级扫码行为，修复重绘及草稿恢复时待建档商品丢失；拒绝歧义自动建档，未选往来单位保留默认单价。",
-          "updated_at": "2026-12-13T05:56:01+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.1/xerp-2.21.1.fpk",
-              "sha256": "af62f63c74526c184aad99bb340d45e50e7479c2592d1c127ada22bba1573c23",
-              "size": 1508178
-            }
-          }
-        },
-        "2.21.2": {
-          "changelog": "修复商品单位问题（P1-01，编辑/复制/草稿恢复/重开出入库不再误补默认「个」）及复制草稿弹窗标题 undefined；完成全面检查清单 106 项调整（草稿冲突保留、多公司账套切换隔离、对账/粮食余额/发票/合同对齐、扫码端与盘点/在途批次保护、完整备份校验、移动端选品与 Android 导出打印优化）；暂未纳入 3 项待定需求（粮食自动核算、序列号逐件盘点、远程大文件分片）。",
-          "updated_at": "2026-12-13T21:35:32+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.2/xerp-2.21.2.fpk",
-              "sha256": "f707841a88c4e649e194c059cbba816ccf33b9310ab2df56dbd1aa61dc8b5a6d",
-              "size": 1518124
-            }
-          }
-        },
-        "2.21.3": {
-          "changelog": "销售单、采购单、退货单及出入库单详情页统一新增商品规格型号列（空值显示横线），移动端窄屏自动切换为商品名下方小字显示且订单明细表支持横向滚动，打印模板输出不受影响。",
-          "updated_at": "2026-12-13T22:03:33+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.3/xerp-2.21.3.fpk",
-              "sha256": "cca89ee4ee61848bccb3c3fd082f265d02fe25a6024a425053b9ca85db051875",
-              "size": 1518789
-            }
-          }
-        },
-        "2.21.4": {
-          "changelog": "新增 BigSeller 导出文件导入并完善 Shopee 菲律宾比索（PHP）字段映射与导入总额校验；强化电商导入店铺、币种、收款与 SKU 选品保护；支持按 SKU 从电商订单链接自动导入商品图片并汇总报告失败项。",
-          "updated_at": "2026-12-14T10:36:12+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.4/xerp-2.21.4.fpk",
-              "sha256": "474025847d7a39407fa086232912a1fafbf318cb24f265d064555f01954327e3",
-              "size": 1534734
-            }
-          }
-        },
-        "2.21.5": {
-          "changelog": "新增独立「店铺订单分析报表」（一二三期全量交付）：支持 59,240+ 行大表分片上传、空店铺列指定/建店、三层去重与安全批次撤销、店铺级角色权限隔离、7 页多维分析（含复购、加权折扣深度、发货/完成 P50 & P90 时效）、归一字典、8 页安全 Excel 导出与全量闭环对账；与正式销售单、库存、应收和财务利润严格隔离。",
-          "updated_at": "2026-12-14T15:50:00+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/Zyc009234/x.erp/releases/download/v2.21.5/xerp-2.21.5.fpk",
-              "sha256": "78f9861d844688582fff6087d38f61e240c588ce844693bf6268c0ffa9dc2ab3",
-              "size": 1594517
-            }
-          }
-        }
-      }
+      "releases": {}
     }
   }
 }

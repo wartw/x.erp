@@ -2,7 +2,7 @@
 # 首次登录账号 admin，密码见 XERP_ADMIN_PASSWORD（不设置则为 admin123，登录后请及时修改）
 services:
   xerp:
-    image: ghcr.io/zyc009234/xerp:latest
+    image: ghcr.io/wartw/xerp:latest
     container_name: xerp
     restart: unless-stopped
     ports:

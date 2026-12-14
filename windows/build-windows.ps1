@@ -61,7 +61,7 @@ x.erp 以后台服务运行（任务计划程序里名为「x.erp」的任务，
 端口被占用：重新运行安装包，在「服务设置」里换一个端口。
 忘记管理员密码：用另一个管理员账号在 系统设置 → 用户管理 里重置。
 
-反馈与更新：http://101.201.141.121/xerp/
+问题与更新：https://github.com/wartw/x.erp （Issues 与 Releases）
 "@
 [IO.File]::WriteAllText((Join-Path $App '使用说明.txt'), ($readme -replace "`r?`n", "`r`n"), $Utf8Bom)
 
