@@ -371,9 +371,4 @@ test('前端 #18-#29 + Android #31-#35 + Cloud #36-#37 静态与逻辑校验', (
   assert.ok(stockMoveJava.indexOf('cart.clear();') < stockMoveJava.indexOf('act.refreshData(null);'), '#33 提交成功后先清购物车再刷新');
   const apiClientJava = fs.readFileSync(path.join(ROOT, 'android-scanner/src/com/xerp/scanner/ApiClient.java'), 'utf8');
   assert.ok(apiClientJava.includes('32 * 1024 * 1024') && apiClientJava.includes('throw new ResponseTooLargeException'), '#35 响应流超限抛明确异常而非静默截断');
-
-  const cloudSrv = fs.readFileSync(path.join(ROOT, 'cloud/server.js'), 'utf8');
-  assert.ok(cloudSrv.includes('inflightByAccount') && cloudSrv.includes('inflightTotal'), '#36 云备份并发上传预留配额');
-  const cloudTun = fs.readFileSync(path.join(ROOT, 'cloud/tunnel.js'), 'utf8');
-  assert.ok(cloudTun.includes('SLUG_CACHE_MAX') && cloudTun.includes('slugCache.delete(oldest)'), '#37 隧道 slugCache 上限与淘汰');
 });

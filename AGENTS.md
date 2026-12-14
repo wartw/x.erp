@@ -50,6 +50,23 @@ This file governs every AI assistant working on this fork. Read it before making
   - 繁中：重跑 `node tools/gen-i18n-zh-tw.mjs <OpenCC/data/dictionary>` 重新產生 `i18n-zh-TW.json`。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
 
+## 3a. 不保留付費雲端功能 / No paid cloud features
+
+本 fork 已**移除上游的付費雲端服務**，因其會把資料或流量交給第三方伺服器，屬資安風險。同步 upstream 時**不得重新引入**：
+
+- 雲端備份上傳／下載／還原到作者伺服器（`/api/cloud/*` 路由、`cloudReq`、`cloudBackupNow`、`cloudDownload`、`cloudRestore`、`cloudAutoTick`、`cloudEncrypt`／`cloudDecrypt`、`CLOUD_MAGIC`）。
+- 遠端存取隧道（`cloudTunnelStart`／`cloudTunnelStop`／`tunnelForward`／`cloudTunnelState`，連往 `*.zhaoyoucai.xyz` 的 WebSocket）。
+- 授權碼購買／續費／兌換、套餐、自訂遠端地址（slug）。
+- `config.cloud` 設定、啟動時的 `cloudAutoTick`／`cloudTunnelStart` 計時器。
+- 前端「雲服務」頁（`pageCloud`、`cloudLoad`、`cloudDraw`、`data-act="cloud*"` 處理器、導覽列 `id:'cloud'`）。
+- 整個 `cloud/` 目錄（中繼伺服器）及其測試（`audit-v2180-cloud`、`audit-v2182-tunnel`）。
+
+若 upstream 修改上述任何部分：**丟棄**那部分變更，只吸收其他修正。若 upstream 新功能依賴雲端，先回報使用者。
+
+> **注意，名字有 cloud 但必須保留**（它們是本地備份／完整歸檔的共用程式，移除會弄壞本地還原）：
+> `CLOUD_TABLES`（還原資料表清單）、`pmCloudRestoreFiles`（歸檔圖紙還原）、`pmRestoreDatabase`（本地歸檔還原）、`cloudSnapshot`／`completeSnapshot`（快照引擎，本地每日備份與歸檔匯出都用）。
+> 刪任何 cloud 相關程式碼前，先用 `grep` 確認它沒有被本地備份／還原路徑呼叫，並跑 `audit-v2182-restore`、`projects`、`ux-v2188-exchange-backup` 測試。
+
 ## 4. 修改 index.html 等介面檔的規則 / Editing UI files
 
 - 介面上任何新增或修改的**固定中文字串**都會被 `i18n.js` 執行期自動翻譯；但要確認新字串有對應詞條（跑 `tests/i18n-en.test.mjs`、`tests/i18n-zh-tw.test.mjs` 會檢查有無遺漏）。
