@@ -1020,11 +1020,15 @@ function authUser(req) {
   return u ? Object.assign(u, { token: m[1] }) : null;
 }
 const loginFails = new Map();
+const DEFAULT_ADMIN_PWD = 'admin123';
+const isLoopbackIp = ip => /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(String(ip || '').trim());
 function login(ctx, body) {
   const f = loginFails.get(ctx.ip) || { n: 0, t: 0 };
   if (f.n >= 10 && Date.now() - f.t < 10 * 60e3) fail('登录失败次数过多，请 10 分钟后再试', 429);
   const u = S.userByName.get(str(body.username, 32));
   if (!u || !checkPwd(u, body.password)) { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); fail('用户名或密码错误，请核对账号与大小写，仍无法登录请联系管理员重置密码', 401); }
+  // Fork hardening: the public default password works only from the server itself (see AGENTS.md).
+  if (!DEMO && String(body.password) === DEFAULT_ADMIN_PWD && !isLoopbackIp(ctx.ip)) fail('默认密码 admin123 只能在服务器本机登录。请在本机登录后修改密码，或在数据目录放入 admin-password.txt（内容为新密码）后重启服务', 403);
   loginFails.delete(ctx.ip);
   const token = crypto.randomBytes(32).toString('hex');
   db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
