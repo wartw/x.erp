@@ -13,6 +13,7 @@ ENV NODE_ENV=production \
     XERP_PLAT=docker \
     XERP_BACKUP_DIR=/backup \
     XERP_BASE_CURRENCY=TWD \
+    XERP_DATA_LOCALE=zh-TW \
     TZ=Asia/Shanghai
 
 # 用 root 运行：NAS 上挂载的共享文件夹属主各不相同，用普通用户经常写不进去

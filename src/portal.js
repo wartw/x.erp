@@ -52,6 +52,9 @@ const userByName = name => reg.prepare('SELECT * FROM users WHERE username = ?')
 // Sign-in factors (fork addition, see src/auth-factors.js): kept for portal users in registry.db.
 // Fork: --base-currency (e.g. TWD) reaches the company servers through the environment they inherit.
 if (process.argv.includes('--base-currency')) process.env.XERP_BASE_CURRENCY = process.argv[process.argv.indexOf('--base-currency') + 1] || '';
+// Fork: --data-locale zh-TW (Traditional names for system-written data) reaches the company servers the same way.
+if (process.argv.includes('--data-locale')) process.env.XERP_DATA_LOCALE = process.argv[process.argv.indexOf('--data-locale') + 1] || '';
+const ADMIN_ROLE_NAME = process.env.XERP_DATA_LOCALE === 'zh-TW' ? '\u7ba1\u7406\u54e1' : '\u7ba1\u7406\u5458';
 const AUTHF = require('./auth-factors');
 const factors = AUTHF.createAuthFactors({ db: reg, verifyPassword: (id, pw) => {
   const u = reg.prepare('SELECT * FROM users WHERE id = ?').get(id); if (!u) return false;
@@ -110,7 +113,7 @@ function companyRolesAndUsers(c) {
         name: u.name,
         role: u.role,
         roleId: u.role === 'admin' ? '__admin__' : (u.role_id || ''),
-        roleName: u.role === 'admin' ? '管理员' : (roleMap[u.role_id] || '普通用户'),
+        roleName: u.role === 'admin' ? ADMIN_ROLE_NAME : (roleMap[u.role_id] || '普通用户'),
       };
     }
     return { roles, usersByName };
@@ -689,7 +692,7 @@ const server = http.createServer(async (req, res) => {
           for (const [code, r] of Object.entries(companies)) {
             const cu = (companyUsersMap[code] || {})[u.username];
             companyRoleIds[code] = cu ? cu.roleId : (r === 'admin' ? '__admin__' : '');
-            companyRoleNames[code] = cu ? cu.roleName : (r === 'admin' ? '管理员' : '普通用户');
+            companyRoleNames[code] = cu ? cu.roleName : (r === 'admin' ? ADMIN_ROLE_NAME : '普通用户');
           }
           return { username: u.username, name: u.name || u.username, admin: !!u.admin, companies, companyRoleIds, companyRoleNames };
         }),
@@ -784,7 +787,7 @@ const server = http.createServer(async (req, res) => {
           name: (cu && cu.name) || r.name || r.username,
           role: r.role,
           roleId: cu ? cu.roleId : (r.role === 'admin' ? '__admin__' : ''),
-          roleName: cu ? cu.roleName : (r.role === 'admin' ? '管理员' : '普通用户'),
+          roleName: cu ? cu.roleName : (r.role === 'admin' ? ADMIN_ROLE_NAME : '普通用户'),
         };
       });
       return json(res, 200, { members: enriched, roles: info.roles });
