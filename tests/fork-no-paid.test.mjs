@@ -41,6 +41,19 @@ test('no upstream author endpoints: feedback, donation and update source point o
   assert.equal(fs.existsSync(new URL('../payrelay', import.meta.url)), false, 'paid-cloud payment relay app removed');
 });
 
+test('distribution stays on this fork\'s GitHub: GHCR only, own releases, own FnDepot source', () => {
+  const root = new URL('../', import.meta.url), readRoot = f => fs.readFileSync(new URL(f, root), 'utf8');
+  for (const f of ['.github/workflows/docker.yml', '.github/workflows/windows.yml', '.github/workflows/android.yml', '.github/workflows/android-scanner.yml',
+    'docker-compose.yml', 'Dockerfile', 'unraid/xerp.xml', 'windows/xerp.iss', 'windows/build-windows.ps1', 'tools/fnpack.mjs', 'tools/updates.mjs', 'fnpack.json', 'updates.json'])
+    assert.doesNotMatch(readRoot(f), /zhaoyoucai\.xyz|zyc009234|101\.201\.141\.121/i, f + ' must not point at the upstream author');
+  const docker = readRoot('.github/workflows/docker.yml');
+  assert.match(docker, /IMAGE: ghcr\.io\/wartw\/xerp/);
+  assert.doesNotMatch(docker, /docker\.io|HUB_IMAGE|DOCKERHUB/, 'images are not pushed to Docker Hub');
+  const src = JSON.parse(readRoot('fnpack.json'));
+  assert.equal(src.apps.xerp.maintainer_url, 'https://github.com/wartw/x.erp');
+  for (const r of Object.values(src.apps.xerp.releases)) assert.ok(r.packages.all.download_url.startsWith('https://github.com/wartw/x.erp/releases/download/'));
+});
+
 test('paid endpoints are gone at runtime and pre-printed templates are refused', async t => {
   const h = await start(); t.after(() => h.close());
   for (const [m, u] of [['GET', '/api/cloud/status'], ['POST', '/api/cloud/activate'], ['POST', '/api/settings/redeem']])

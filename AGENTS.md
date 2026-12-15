@@ -75,6 +75,14 @@ This file governs every AI assistant working on this fork. Read it before making
 - 伺服器只從 `https://raw.githubusercontent.com/wartw/x.erp/main/updates.json` 讀版本清單（可用 `XERP_UPDATE_REPO` 覆蓋），安裝包網址必須以 `https://github.com/wartw/x.erp/releases/download/` 開頭（`UPDATE_PKG_PREFIX`）；Android 客戶端 `MainActivity.java` 同樣規則。
 - 根目錄 `updates.json` 只能列本 fork 自己發布的安裝包。**同步 upstream 時不要採用原作者的 `updates.json`**，否則使用者會被引導安裝含付費功能與遙測的原版。發布新版時用 `node tools/updates.mjs` 產生。
 
+### 發布與版本控制全部在本 fork 的 GitHub
+
+- **Docker**：只推到 `ghcr.io/wartw/xerp`（`.github/workflows/docker.yml`），離線映像包附在本 repo 的 Release。**不推 Docker Hub**、不提交任何 NAS 官方應用商店。
+- **飛牛 fnOS**：fpk 放本 repo 的 Release；FnDepot 應用源是本 repo 根目錄的 `fnpack.json`（`tools/fnpack.mjs` 產生，只保留本 repo 發布的版本）。**不上架飛牛官方應用中心**。
+- **Windows／Android**：安裝包只上傳到本 repo 的 Release（CI 透過 `tools/upload-release.mjs` 與 `GITHUB_REPOSITORY`）。
+- Unraid 範本、`docker-compose.yml`、`Dockerfile`、Windows 安裝程式的網址都指向本 fork。
+- **同步 upstream 時不要採用原作者的 `fnpack.json`、`updates.json`、`docker.yml` 映像名稱與 Docker Hub 設定**，那些會把使用者導回原版。
+
 `tests/fork-no-paid.test.mjs` 會檢查上述程式碼、網址與路由都不存在；同步後這支測試失敗，代表有付費功能被帶回來，必須先移除再合併。
 
 若 upstream 修改上述任何部分：**丟棄**那部分變更，只吸收其他修正。若 upstream 新功能依賴雲端或啟用碼，先回報使用者。若 upstream 新增**其他**付費機制，同樣移除，並補進本節與 `fork-no-paid` 測試。

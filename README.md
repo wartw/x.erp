@@ -1,7 +1,7 @@
 # x.erp
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Zyc009234/x.erp)](https://github.com/Zyc009234/x.erp/releases/latest)
+[![Release](https://img.shields.io/github/v/release/wartw/x.erp)](https://github.com/wartw/x.erp/releases/latest)
 
 轻量级企业资源计划（ERP）系统，面向中小企业，可部署在 **飞牛 fnOS NAS**、**Docker**（群晖、威联通等任意 NAS）或任意装有 Node.js 22+ 的机器上，通过浏览器多人同时使用。进销存、财务、人事一站搞定，全部免费，完全离线可用，数据留在你自己手里。
 
@@ -84,22 +84,22 @@ node src/portal.js --data ./data --port 8686
 
 ## Docker 部署（群晖 / 威联通 / Unraid / 绿联 / 极空间等）
 
-镜像 `ghcr.io/zyc009234/xerp`，Docker Hub 上同步一份 `zyc009234xerp/xerp`（群晖 Container Manager、威联通 Container Station、绿联、极空间的镜像仓库里搜 `xerp` 就能找到），支持 amd64 和 arm64。数据全部在容器的 `/data` 目录（数据库、每日自动备份、日志），挂载出来后升级镜像不丢数据。
+镜像只发布在本仓库的 GitHub 容器仓库 `ghcr.io/wartw/xerp`（不上传 Docker Hub），支持 amd64 和 arm64。在 NAS 的 Docker 界面里请手动填写这个镜像地址。数据全部在容器的 `/data` 目录（数据库、每日自动备份、日志），挂载出来后升级镜像不丢数据。
 
 ```bash
 docker run -d --name xerp --restart unless-stopped \
   -p 8686:8686 -v ./xerp-data:/data \
   -e XERP_ADMIN_PASSWORD=你的初始密码 \
-  ghcr.io/zyc009234/xerp:latest
+  ghcr.io/wartw/xerp:latest
 ```
 
 或者用仓库里的 [`docker-compose.yml`](docker-compose.yml)：`docker compose up -d`。浏览器打开 `http://NAS地址:8686`，账号 `admin`，密码是 `XERP_ADMIN_PASSWORD`（不设置则为 `admin123`，登录后请及时修改；这个变量只在第一次启动时生效）。
 
-- **升级**：`docker pull ghcr.io/zyc009234/xerp:latest` 后重建容器（compose：`docker compose pull && docker compose up -d`）
-- **国内拉不动 ghcr.io**：到 [Releases](https://github.com/Zyc009234/x.erp/releases/latest) 或官网下载离线镜像包 `xerp-<版本>-docker-amd64.tar.gz`（ARM 设备用 `arm64`），执行 `docker load -i xerp-<版本>-docker-amd64.tar.gz` 导入，之后同上
-- **环境变量**：`XERP_ADMIN_PASSWORD` 首次启动的管理员密码；`XERP_STATS_URL=`（留空）关闭匿名使用统计，也可以在 系统设置 里关；`TZ` 默认 `Asia/Shanghai`
-- **Unraid**：Docker 页面底部的 Template Repositories 里加上 `https://github.com/Zyc009234/x.erp` 并保存，然后 Add Container → Template 选 x.erp；模板见 [`unraid/xerp.xml`](unraid/xerp.xml)
-- **CasaOS / ZimaOS**：已提交到官方应用商店，上架后在应用商店搜索 x.erp 即可安装
+- **升级**：`docker pull ghcr.io/wartw/xerp:latest` 后重建容器（compose：`docker compose pull && docker compose up -d`）
+- **国内拉不动 ghcr.io**：到 [Releases](https://github.com/wartw/x.erp/releases/latest) 下载离线镜像包 `xerp-<版本>-docker-amd64.tar.gz`（ARM 设备用 `arm64`），执行 `docker load -i xerp-<版本>-docker-amd64.tar.gz` 导入，之后同上
+- **环境变量**：`XERP_ADMIN_PASSWORD` 首次启动的管理员密码（本 fork 已移除匿名使用统计）；`TZ` 默认 `Asia/Shanghai`
+- **Unraid**：Docker 页面底部的 Template Repositories 里加上 `https://github.com/wartw/x.erp` 并保存，然后 Add Container → Template 选 x.erp；模板见 [`unraid/xerp.xml`](unraid/xerp.xml)
+- **CasaOS / ZimaOS / 各 NAS 应用商店**：本 fork 不提交到任何官方应用商店；商店里的 x.erp 是原作者版本（含付费功能与遥测）
 - 镜像由 [GitHub Actions](.github/workflows/docker.yml) 在每次发版时自动构建
 
 ## 测试
@@ -118,7 +118,7 @@ node --test tests/api.test.mjs
 
 ## Windows 安装版
 
-从 [Releases](https://github.com/Zyc009234/x.erp/releases) 下载 `xerp-<版本>-windows-x64-setup.exe`（Windows 10 / 11 64 位），双击安装：
+从 [Releases](https://github.com/wartw/x.erp/releases) 下载 `xerp-<版本>-windows-x64-setup.exe`（Windows 10 / 11 64 位），双击安装：
 
 - 安装向导里设置端口（默认 8686）和管理员密码；自带 Node.js，不用另装任何东西
 - 以后台服务运行（任务计划程序「x.erp」，SYSTEM 身份开机自启，崩溃自动重启），不用登录 Windows
@@ -160,9 +160,12 @@ powershell -ExecutionPolicy Bypass -File fnos\build-fnos.ps1
 
 发布新版本时修改 `fnos/pkg/manifest` 中的 `version` 与 `changelog`。
 
-### 上架飞牛应用中心
+### 本 fork 的飞牛发布方式（独立发布，不上架官方应用中心）
 
-参见 [官方上架文档](https://developer.fnnas.com/docs/quick-started/publish-application/)：目前通过飞牛官网的微信群联系社区主理人，加入“应用中心开发者先锋交流群”后提交 `.fpk`、图标、真实界面截图与测试材料。
+- **手动安装**：到本仓库 [Releases](https://github.com/wartw/x.erp/releases) 下载 `xerp-<版本>.fpk`，在飞牛 Web 界面 → 应用中心 → 手动安装。
+- **FnDepot 应用源（可选，自动提示更新）**：装好 [FnDepot](https://github.com/EWEDLCM/FnDepot) 后添加应用源 `https://github.com/wartw/x.erp`，它读取本仓库根目录的 `fnpack.json`，安装包同样来自本仓库 Release。
+- 应用 ID 与原版相同（`xerp`）。只用一个来源：如果同时开着原作者的应用源或官方应用中心的 x.erp，它们的更新会把本 fork 覆盖回原版（含付费功能与遥测）。
+- 发版流程：修改 `fnos/pkg/manifest` 的版本 → 打包 → 上传 fpk 到 GitHub Release（标签 `v<版本>`）→ 运行 `node tools/fnpack.mjs` 和 `node tools/updates.mjs` → 提交 `fnpack.json`、`updates.json` 到 main。
 
 
 ## 许可证
