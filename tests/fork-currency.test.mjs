@@ -36,3 +36,19 @@ test('FinMind rows: newest day, spot middle rate, cash when spot is missing (-99
   assert.deepEqual(FX.finmindRate([{ date: '2026-12-14', spot_buy: 31.4, spot_sell: 31.5 }, { date: '2026-12-15', spot_buy: -99, spot_sell: -99, cash_buy: 31.1, cash_sell: 31.8 }]), { rate: 31.45, date: '2026-12-15' });
   assert.equal(FX.finmindRate([]), null);
 });
+
+test('server with a TWD base: USD cash records convert into the TWD account balance', async t => {
+  const { start } = await import('./helpers/open-api.mjs');
+  const h = await start(); t.after(() => h.close());
+  await h.ok('PUT', '/api/settings', { modules: Object.keys((await h.ok('GET', '/api/data')).meta.modules) });
+  const set = await h.admin('PUT', '/api/settings', { currency: { base: 'TWD', sales: 'TWD', rates: { USD: '31.5' } } });
+  assert.equal(set.status, 200, JSON.stringify(set.data));
+  const d = (await h.ok('GET', '/api/data'));
+  assert.equal(d.settings.currency.base, 'TWD');
+  const acct = d.data.accounts[0].id;
+  const usd = await h.admin('POST', '/api/finance', { type: 'income', category: '其他收入', amount: 100, currency: 'USD', account: acct, date: '2026-12-01' });
+  assert.equal(usd.status, 200, JSON.stringify(usd.data));
+  assert.equal((await h.admin('POST', '/api/finance', { type: 'income', category: '其他收入', amount: 1, currency: 'EUR', account: acct, date: '2026-12-01' })).status, 400, 'no EUR rate yet');
+  const twd = await h.admin('POST', '/api/finance', { type: 'expense', category: '办公费', amount: 150, account: acct, date: '2026-12-01' });
+  assert.equal(twd.status, 200); assert.equal(twd.data.currency, 'TWD', 'records default to the base currency');
+});

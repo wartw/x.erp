@@ -4,6 +4,7 @@ exports.createAccounting = function(d) {
   const {route, get, list, put, uid, fail, str, audit, today, isDate, nextNo, request, checkVersion, hash} = d;
   const m = require('./tax-money'),fx=require('./currency');
   const settings=()=>d.getMeta('settings',{});
+  const BASE=()=>fx.base(settings());  // fork: configurable base currency (src/currency.js)
   const converted=(cents,from,to)=>fx.convertCents(cents,from,to,settings());
   const kinds=['stockDocs','stockLogs','productionOrders','finance','expenses','partyPayments','acctTransfers'];
   const defaults={cash:['1001','库存现金'],bank:['1002','银行存款'],receivable:['1122','应收账款'],prepay:['1123','预付账款'],advance:['1221','备用金'],inventory:['1405','库存商品'],accumDep:['1602','累计折旧'],payable:['2202','应付账款'],preReceipt:['2203','预收账款'],otherPayable:['2241','其他应付款'],inputTax:['222101','进项税额'],outputTax:['222102','销项税额'],equity:['4001','期初权益'],wip:['5001','生产成本'],revenue:['6001','销售收入'],cogs:['6401','销售成本'],expense:['6602','管理费用']};
@@ -48,7 +49,7 @@ exports.createAccounting = function(d) {
   route('POST','/api/accounting/books',ctx=>request(ctx,'gl-book',()=>{
     const b=ctx.body,code=str(b.code,30),name=str(b.name,80);if(!/^[A-Za-z0-9_-]{1,30}$/.test(code)||!name||list('glBooks').some(x=>x.code===code))fail('账簿编码重复或名称不正确');
     if(b.currency&&!fx.currencies[b.currency])fail('账簿币种不支持');
-    const book={id:uid(),code,name,currency:b.currency||'CNY',startDate:date(b.startDate||today()),independentReview:b.independentReview!==false,legacyPolicy:b.legacyPolicy==='grossAsNet'?'grossAsNet':'review',enabled:true,version:1,rules:Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,v[0]])),categoryMap:{},accountMap:{}};
+    const book={id:uid(),code,name,currency:b.currency||BASE(),startDate:date(b.startDate||today()),independentReview:b.independentReview!==false,legacyPolicy:b.legacyPolicy==='grossAsNet'?'grossAsNet':'review',enabled:true,version:1,rules:Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,v[0]])),categoryMap:{},accountMap:{}};
     put('glBooks',book);backfillSources();for(const [role,[code,name]] of Object.entries(defaults))put('glSubjects',{id:uid(),bookId:book.id,code,name,role,enabled:true,parentCode:'',requiredAux:[],version:1});audit(ctx,'建立核算账簿',name);return book;
   }),{perm:perm('edit')});
   route('PUT','/api/accounting/books/:id',ctx=>request(ctx,'gl-book-edit:'+ctx.params.id,()=>{
@@ -137,7 +138,7 @@ exports.createAccounting = function(d) {
     if(col==='stockDocs')return {depositAppliedCents:depositApplication(o),col,id:o.id,no:o.no,date:o.date,active:o.status==='正常',dir:o.dir,type:o.type,srcOrderKind:o.srcOrderKind||'',srcOrderId:o.srcOrderId||'',projectId:o.projectId||'',wh:o.wh,productionOrderId:o.productionOrderId||'',items:o.items.map((i,k)=>({productId:i.productId,qty:i.qty,price:i.price,sale:i.sale??(o.srcOrderKind==='salesReturn'?legacyReturnSale(o,i,k):undefined),sourceLine:i.sourceLine,tax:i.tax||null})),sourceParty:(()=>{const col={sales:'sales',purchase:'purchases',salesReturn:'salesReturns',purchaseReturn:'purchaseReturns'}[o.srcOrderKind];const source=col?get(col,o.srcOrderId):null;return source?{customerId:source.customerId,supplierId:source.supplierId}:{};})(),legacyFreight:legacyFreight(o),order:o.srcOrderKind==='sales'?get('sales',o.srcOrderId):null};
     if(col==='finance')return {currency:fx.finance(settings(),o),col,id:o.id,date:o.date,active:o.amount>0,nonCash:!!o.nonCash,amount:o.amount,type:o.type,category:o.category,account:o.account,method:o.method,ref:o.partyType?'':o.ref,partyType:o.partyType||'',partyId:o.partyId||'',exp:o.exp||'',advanceId:o.exp?get('expenses',o.exp)?.advanceId||'':'',sourceParty:(()=>{for(const [col,category,key]of [['sales','销售定金','customerId'],['sales','销售收款','customerId'],['salesReturns','销售退款','customerId'],['purchases','采购付款','supplierId'],['purchaseReturns','采购退款','supplierId']])if(o.category===category&&o.ref){const source=list(col).find(x=>x.no===o.ref);if(source)return {[key]:source[key]};}return {};})()};
     if(col==='expenses')return {col,id:o.id,no:o.no,date:o.date,active:['已批准','部分付款','已付款'].includes(o.status),amount:o.amount,lines:o.lines};
-    if(col==='partyPayments')return {currency:o.currency||(o.partyType==='customer'?fx.sales(settings()):'CNY'),col,id:o.id,date:o.date,active:true,partyType:o.partyType,partyId:o.partyId,amount:(o.appliedOrders|| (o.appliedOrderId?[{amount:o.amount}]:[])).reduce((a,x)=>a+x.amount,0)};
+    if(col==='partyPayments')return {currency:o.currency||(o.partyType==='customer'?fx.sales(settings()):BASE()),col,id:o.id,date:o.date,active:true,partyType:o.partyType,partyId:o.partyId,amount:(o.appliedOrders|| (o.appliedOrderId?[{amount:o.amount}]:[])).reduce((a,x)=>a+x.amount,0)};
     if(col==='acctTransfers')return {col,id:o.id,date:o.date,active:true,from:o.from,to:o.to,amount:o.amount};
   }
   function capture(col,o,latest){
@@ -151,8 +152,10 @@ exports.createAccounting = function(d) {
     // Lock currency and rate at the business event, outside the revision hash.
     const parent=col==='stockDocs'&&o.srcOrderKind==='salesReturn'?get('salesReturns',o.srcOrderId):s.order;
     const salesDoc=col==='stockDocs'&&['sales','salesReturn'].includes(o.srcOrderKind);
-    s.eventCurrency=parent?.currency||s.currency||(salesDoc?fx.sales(settings()):'CNY');
+    s.eventCurrency=parent?.currency||s.currency||(salesDoc?fx.sales(settings()):BASE());
     s.eventRate=o.exchangeRate??parent?.exchangeRate??settings().currency?.cnyToPhp??null;
+    // fork: with a configured base, lock the whole rate table at the event
+    if(settings().currency?.base){s.eventBase=settings().currency.base;s.eventRates={...(settings().currency.rates||{})};}
     if(salesDoc&&!parent?.currency&&settings().currency&&!settings().legacySalesPHP)s.reviewCurrency=true;
     if(col==='stockDocs'&&o.srcOrderKind==='outsource'&&o.dir==='in')s.feeCents=m.cents(get('outsourceOrders',o.srcOrderId)?.totalFee||0);
     put('glEvents',{id:uid(),sourceKey,revision:(prior?.revision||0)+1,hash:digest,date:s.date,snapshot:s,at:new Date().toISOString()});
@@ -169,9 +172,10 @@ exports.createAccounting = function(d) {
     if(s.reviewCurrency&&!settings().legacySalesPHP)fail('历史销售未标币种，请先在系统设置核对');
     if(!s.eventCurrency&&settings().currency&&s.col==='stockDocs'&&['sales','salesReturn'].includes(s.srcOrderKind)&&!s.order?.currency)
       fail('历史出入库事件缺少币种快照，请人工复核后处理');
-    const converted=(cents,from,to)=>fx.convertCents(cents,from,to,s.eventRate?{currency:{purchase:'CNY',sales:'PHP',cnyToPhp:s.eventRate}}:settings());
+    const converted=(cents,from,to)=>fx.convertCents(cents,from,to,s.eventBase?{currency:{base:s.eventBase,rates:s.eventRates||{}}}:s.eventRate?{currency:{purchase:'CNY',sales:'PHP',cnyToPhp:s.eventRate}}:settings());
+    const B=s.eventBase||BASE();
     const out=[],aux={...s.sourceParty,...(s.projectId?{projectId:s.projectId}:{}),...(s.wh?{warehouseId:s.wh}:{}),...(s.order?.customerId?{customerId:s.order.customerId}:{}),...(s.partyType==='customer'?{customerId:s.partyId}:s.partyType==='supplier'?{supplierId:s.partyId}:{})};
-    const row=(role,debit,credit,a=aux,code,currency='CNY')=>{debit=converted(debit,currency,book.currency);credit=converted(credit,currency,book.currency);if(!debit&&!credit)return;out.push({subjectCode:code||book.rules[role]||fail('未配置核算科目：'+role),debitCents:debit,creditCents:credit,aux:a,summary:s.no||s.category||s.col});};
+    const row=(role,debit,credit,a=aux,code,currency=B)=>{debit=converted(debit,currency,book.currency);credit=converted(credit,currency,book.currency);if(!debit&&!credit)return;out.push({subjectCode:code||book.rules[role]||fail('未配置核算科目：'+role),debitCents:debit,creditCents:credit,aux:a,summary:s.no||s.category||s.col});};
     const bank=(id)=>book.accountMap[id]||book.rules[get('accounts',id)?.kind==='现金'?'cash':'bank'];
     if(s.col==='productionOrders'){
       const capitalized=s.expenseAllocatedCents||0;if(capitalized>s.extraCents)fail('生产费用资本化金额超过额外成本');
@@ -186,15 +190,15 @@ exports.createAccounting = function(d) {
         if(sale||purchase){
           if(!tax&&book.legacyPolicy!=='grossAsNet'||tax?.netCents==null&&tax&&book.legacyPolicy!=='grossAsNet')fail('来源税务口径未明确，需核对税价或明确历史核算策略');
           const line=s.order?.items[i.sourceLine],gross=tax?.grossCents??(sale?m.amount(i.qty,i.sale??line?.price??0):cost),net=tax?.netCents??gross,taxAmt=gross-net;
-          if(sale){const currency=s.order?.currency||s.eventCurrency||'CNY',cg=converted(gross,currency,book.currency),cn=converted(net,currency,book.currency),cc=converted(cost,'CNY',book.currency);const emit=(r,dr,cr)=>row(r,reverse?cr:dr,reverse?dr:cr,aux,undefined,book.currency);emit('receivable',cg,0);emit('revenue',0,cn);emit('outputTax',0,cg-cn);emit('cogs',cc,0);emit('inventory',0,cc);if(!reverse&&tax?.freightGrossCents){const fg=converted(tax.freightGrossCents,currency,book.currency),fn=converted(tax.freightNetCents??(book.legacyPolicy==='grossAsNet'?tax.freightGrossCents:fail('运费税务口径未明确')),currency,book.currency);emit('receivable',fg,0);emit('revenue',0,fn);emit('outputTax',0,fg-fn);}}
-          else{const deductible=converted(tax?.deductibleCents||0,'CNY',book.currency),cg=converted(gross,'CNY',book.currency),inventory=cg-deductible;const emit=(r,dr,cr)=>row(r,reverse?cr:dr,reverse?dr:cr,aux,undefined,book.currency);emit('inventory',inventory,0);emit('inputTax',deductible,0);emit('payable',0,cg);}
+          if(sale){const currency=s.order?.currency||s.eventCurrency||B,cg=converted(gross,currency,book.currency),cn=converted(net,currency,book.currency),cc=converted(cost,B,book.currency);const emit=(r,dr,cr)=>row(r,reverse?cr:dr,reverse?dr:cr,aux,undefined,book.currency);emit('receivable',cg,0);emit('revenue',0,cn);emit('outputTax',0,cg-cn);emit('cogs',cc,0);emit('inventory',0,cc);if(!reverse&&tax?.freightGrossCents){const fg=converted(tax.freightGrossCents,currency,book.currency),fn=converted(tax.freightNetCents??(book.legacyPolicy==='grossAsNet'?tax.freightGrossCents:fail('运费税务口径未明确')),currency,book.currency);emit('receivable',fg,0);emit('revenue',0,fn);emit('outputTax',0,fg-fn);}}
+          else{const deductible=converted(tax?.deductibleCents||0,B,book.currency),cg=converted(gross,B,book.currency),inventory=cg-deductible;const emit=(r,dr,cr)=>row(r,reverse?cr:dr,reverse?dr:cr,aux,undefined,book.currency);emit('inventory',inventory,0);emit('inputTax',deductible,0);emit('payable',0,cg);}
          }else if(s.srcOrderKind==='repair'){
           row('cogs',cost,0);row('inventory',0,cost);
         }else if(s.srcOrderKind==='outsource'||['外协发料','外协入库'].includes(s.type)){
           if(s.dir==='out'){row('wip',cost,0);row('inventory',0,cost);}
           else{
             if(s.feeCents==null)fail('历史外协缺少加工费快照，请人工核对');
-            const total=converted(cost,'CNY',book.currency),fee=converted(s.feeCents,'CNY',book.currency);
+            const total=converted(cost,B,book.currency),fee=converted(s.feeCents,B,book.currency);
             row('inventory',total,0,aux,null,book.currency);row('wip',0,total-fee,aux,null,book.currency);row('payable',0,fee,aux,null,book.currency);
           }
         }else if(s.srcOrderKind==='grain'&&s.dir==='in'){
@@ -204,10 +208,10 @@ exports.createAccounting = function(d) {
       }
       if(s.srcOrderKind==='sales'&&s.order?.shippingFee&&!s.items.every(i=>i.tax)){
         const gross=s.legacyFreight?.gross??0,net=s.legacyFreight?.net??(book.legacyPolicy==='grossAsNet'?gross:fail('运费税务口径未明确'));
-        const currency=s.order?.currency||s.eventCurrency||'CNY',cg=converted(gross,currency,book.currency),cn=converted(net,currency,book.currency);row('receivable',cg,0,aux,undefined,book.currency);row('revenue',0,cn,aux,undefined,book.currency);row('outputTax',0,cg-cn,aux,undefined,book.currency);
+        const currency=s.order?.currency||s.eventCurrency||B,cg=converted(gross,currency,book.currency),cn=converted(net,currency,book.currency);row('receivable',cg,0,aux,undefined,book.currency);row('revenue',0,cn,aux,undefined,book.currency);row('outputTax',0,cg-cn,aux,undefined,book.currency);
       }
       if (s.depositAppliedCents) {
-        const currency = s.order?.currency||s.eventCurrency||'CNY';
+        const currency = s.order?.currency||s.eventCurrency||B;
         row('preReceipt', s.depositAppliedCents, 0, aux, undefined, currency);
         row('receivable', 0, s.depositAppliedCents, aux, undefined, currency);
       }
@@ -227,7 +231,7 @@ exports.createAccounting = function(d) {
     }else if(s.col==='expenses'){
       const amount=m.cents(s.amount);row('expense',amount,0);row('otherPayable',0,amount);
     }else if(s.col==='partyPayments'){
-      const amount=m.cents(s.amount),currency=s.currency||(s.partyType==='customer'?fx.sales(settings()):'CNY');row(s.partyType==='supplier'?'payable':'preReceipt',amount,0,aux,undefined,currency);row(s.partyType==='supplier'?'prepay':'receivable',0,amount,aux,undefined,currency);
+      const amount=m.cents(s.amount),currency=s.currency||(s.partyType==='customer'?fx.sales(settings()):B);row(s.partyType==='supplier'?'payable':'preReceipt',amount,0,aux,undefined,currency);row(s.partyType==='supplier'?'prepay':'receivable',0,amount,aux,undefined,currency);
     }else if(s.col==='acctTransfers'){
       const amount=m.cents(s.amount);row('bank',amount,0,{accountId:s.to},bank(s.to));row('bank',0,amount,{accountId:s.from},bank(s.from));
     }
@@ -240,7 +244,7 @@ exports.createAccounting = function(d) {
   route('GET','/api/accounting/books/:id/exceptions',ctx=>list('glMappings').filter(x=>x.bookId===bookOf(ctx.params.id).id&&x.status==='error'),{perm:perm('view')});
   route('POST','/api/accounting/books/:id/generate',ctx=>request(ctx,'gl-generate:'+ctx.params.id,()=>{
     const book=bookOf(ctx.params.id);
-    if(!['CNY','PHP'].includes(book.currency))fail('此账簿币种仅支持手工凭证，自动核算请选择 CNY 或 PHP 账簿');
+    if(settings().currency?.base?!fx.currencies[book.currency]:!['CNY','PHP'].includes(book.currency))fail('此账簿币种仅支持手工凭证，自动核算请选择 CNY 或 PHP 账簿');  // fork: any currency with a base configured
     backfillSources();
     const events=list('glEvents').filter(e=>e.date>=book.startDate).sort((a,b)=>a.at.localeCompare(b.at)||a.revision-b.revision),result={created:0,skipped:0,errors:[]};
     const latest=new Map(),bySource=new Map();

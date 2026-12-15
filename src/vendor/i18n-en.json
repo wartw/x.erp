@@ -208,6 +208,8 @@
   "不支持的销售币种": "Unsupported sales currency",
   "请先填写销售币种": "Enter the rate of the sales currency",
   "的汇率": "exchange rate",
+  "请先在系统设置中填写": "Enter in system settings first: ",
+  "已设置汇率的币种都支持自动业务核算": "every currency with a rate supports automatic business accounting",
   "请重新加载": "please reload",
   "数据已变化": "Data has changed",
   "数据已变化，请重新加载": "Data has changed, please reload",

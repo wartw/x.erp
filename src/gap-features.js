@@ -295,7 +295,7 @@ exports.createGapFeatures = function (d) {
     const o=salesRecord(ctx,id);if(o.status==='已作废')fail('作废订单不能生成合同');
     const customer=get('customers',o.customerId)||fail('客户不存在'),tpl=ctx.body.tplId?get('contractTpls',ctx.body.tplId)||fail('模板不存在'):null;
     if(tpl && !['销售合同','通用合同'].includes(tpl.kind))fail('请选择销售或通用模板');
-    const currency=o.currency||'CNY',label=currency==='CNY'?'元':currency;
+    const base=require('./currency').base(getMeta('settings',{})),currency=o.currency||base,label=currency===base?'元':currency;
     const snapshot={currency,company:getMeta('settings',{}).company||'',customer:{id:customer.id,name:customer.name,contact:customer.contact||'',phone:customer.phone||'',address:customer.address||'',invoiceTitle:customer.invoiceTitle||''},orderId:o.id,orderNo:o.no,orderVersion:o.version||0,date:o.date,address:o.address||customer.address||'',discount:o.discount||0,shippingFee:o.shippingFee||0,amount:d.orderTotal(o),taxSummary:o.taxSummary||null,
       items:o.items.map(i=>{const p=maskCustom(ctx,get('products',i.productId)||{});return {lineId:i.lineId,productId:i.productId,name:p.name||'',spec:p.spec||'',unit:i.unit||p.unit||'',qty:i.uqty||i.qty,price:i.uprice??i.price,lineDiscount:i.lineDiscount||0,tax:i.tax||null,customValues:p.customValues,customFieldLabels:Object.fromEntries(fields().filter(f=>allowed(ctx,f.readPerm)).map(f=>[f.id,f.name]))};})};
     const itemsTable = [`| 序号 | 商品名称 | 规格 | 数量 | 单位 | 单价(${label}) | 小计(${label}) |`, '| --- | --- | --- | --- | --- | --- | --- |', ...snapshot.items.map((i, idx) => `| ${idx + 1} | ${i.name} | ${i.spec || '-'} | ${i.qty} | ${i.unit} | ${Number(i.price || 0).toFixed(2)} | ${(Number(i.qty || 0) * Number(i.price || 0) - Number(i.lineDiscount || 0)).toFixed(2)} |`)].join('\n');
