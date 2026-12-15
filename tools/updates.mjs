@@ -32,7 +32,8 @@ const out = {
 };
 // Platforms without a built package in dist/ are left out (e.g. no APK when Android signing is not set up).
 const apk = pkg(`xerp-${ver}-android.apk`, 'apk');
-const found = { fnos: pkg(`xerp-${ver}.fpk`, 'fpk'), windows: pkg(`xerp-${ver}-windows-x64-setup.exe`, 'exe'), android: apk && { ...apk, versionCode } };
+const scanner = pkg(`xerp-scanner-${ver}-android.apk`, 'apk');
+const found = { fnos: pkg(`xerp-${ver}.fpk`, 'fpk'), windows: pkg(`xerp-${ver}-windows-x64-setup.exe`, 'exe'), android: apk && { ...apk, versionCode }, scanner: scanner && { ...scanner, versionCode } };
 for (const [k, v] of Object.entries(found)) if (v) out.packages[k] = v;
 const tars = ['amd64', 'arm64'].map(a => `xerp-${ver}-docker-${a}.tar.gz`).filter(f => fs.existsSync(path.join(ROOT, 'dist', f)));
 if (tars.length) out.packages.docker = { version: ver, kind: 'docker', image: `${dockerImage}:${ver}`, offline: tars.map(f => base + f), note: '也可以下载离线包 docker load' };
