@@ -260,6 +260,8 @@
   "金额尾数": "Amount rounding",
   "四舍五入到整数": "Round to whole units",
   "无条件进位到整数": "Round up to whole units",
+  "归档单据改名失败": "Renaming archived documents failed",
+  "系统预设名称改为繁体": "System default names changed to Traditional Chinese",
   "请重新加载": "please reload",
   "数据已变化": "Data has changed",
   "数据已变化，请重新加载": "Data has changed, please reload",
