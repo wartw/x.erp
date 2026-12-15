@@ -1,13 +1,29 @@
 {
   "schema": 1,
   "latest": "2.21.7.1",
-  "publishedAt": "2026-12-15T16:59:06+08:00",
+  "publishedAt": "2026-12-15T16:59:31+08:00",
   "notes": [
     "本位幣改為新台幣（舊資料改標 NT$，數字不換算，改前自動備份），新增匯率設定與 FinMind 臺灣銀行牌告自動匯率，總帳自動核算支援所有幣別，同一張訂單可用不同幣別付款",
     "預設帳套名稱改為預設公司",
     "管理員名稱與列印簽名欄跟著介面語言顯示"
   ],
   "packages": {
+    "fnos": {
+      "version": "2.21.7.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1.fpk",
+      "sha256": "4d56baf969a8703501daa0ab3527e687d3044e0451711b383ce6f1347cbcca56",
+      "size": 1721046,
+      "file": "xerp-2.21.7.1.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "2.21.7.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1-windows-x64-setup.exe",
+      "sha256": "bc9a2d59d2990e0dc3c33f1a917755907099b67baf172bb5433a719088647f6d",
+      "size": 24506204,
+      "file": "xerp-2.21.7.1-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "2.21.7.1",
       "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1-android.apk",
@@ -25,6 +41,16 @@
       "file": "xerp-scanner-2.21.7.1-android.apk",
       "kind": "apk",
       "versionCode": 2210701
+    },
+    "docker": {
+      "version": "2.21.7.1",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:2.21.7.1",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
     }
   }
 }
