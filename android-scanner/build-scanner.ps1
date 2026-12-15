@@ -20,7 +20,8 @@ if (-not (Test-Path $Zxing)) { throw "Missing $Zxing" }
 
 $Version = [regex]::Match((Get-Content (Join-Path $Root 'src\server.js') -Raw), "const VERSION = '([\d.]+)'").Groups[1].Value
 $v = $Version.Split('.') | ForEach-Object { [int]$_ }
-$VersionCode = $v[0] * 10000 + $v[1] * 100 + $v[2]
+# 四段版本（本 fork 修订版，如 2.21.5.1）：a*1000000 + b*10000 + c*100 + d；2.21.5 → 2210500，2.21.5.1 → 2210501
+$VersionCode = $v[0] * 1000000 + $v[1] * 10000 + $v[2] * 100 + $(if ($v.Count -gt 3) { $v[3] } else { 0 })
 
 Step "Building x.erp Scanner Android $Version ($VersionCode)"
 Remove-Item $B -Recurse -Force -ErrorAction SilentlyContinue

@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.21.5';
+const VERSION = '2.21.5.1';
 const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
@@ -12381,7 +12381,7 @@ const UPDATE_CACHE_MS = 10 * 60e3;
 let updateCache = { at: 0, data: null };
 const cmpVer = (a, b) => {
   const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
-  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  for (let i = 0; i < Math.max(x.length, y.length, 3); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
   return 0;
 };
 const updateKey = () => PLAT === 'fnos' ? 'fnos' : PLAT === 'win32' ? 'windows' : PLAT === 'docker' ? 'docker' : null;

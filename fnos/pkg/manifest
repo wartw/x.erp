@@ -1,5 +1,5 @@
 appname               = xerp
-version               = 2.21.5
+version               = 2.21.5.1
 display_name          = x.erp
 desc                  = 轻量级企业资源计划（ERP）系统：商品与库存、销售、采购、客户/供应商往来、财务收支、人事与经营报表，多账号权限与操作日志，数据保存在 NAS 本地并每日自动备份。
 platform              = all
@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 修复历史坏分类名称阻塞分类维护、商品批量删除遇引用中止；新增无需物流模块的轻量快递单号登记、销售最小发货摘要及销售缺货生成采购申请草稿，复用现有审批与转采购流程。
+changelog             = 介面預設改為繁體中文，未主動選過語言者一律繁體；介面與說明用詞改為台灣說法（伺服器端、用戶端、相機、閘道、區域網路、帳）；README 改為繁體中文；版本號改用四段以區分本 fork 的修訂版

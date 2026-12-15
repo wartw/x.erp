@@ -81,6 +81,12 @@ This file governs every AI assistant working on this fork. Read it before making
 - 伺服器只從 `https://raw.githubusercontent.com/wartw/x.erp/main/updates.json` 讀版本清單（可用 `XERP_UPDATE_REPO` 覆蓋），安裝包網址必須以 `https://github.com/wartw/x.erp/releases/download/` 開頭（`UPDATE_PKG_PREFIX`）；Android 客戶端 `MainActivity.java` 同樣規則。
 - 根目錄 `updates.json` 只能列本 fork 自己發布的安裝包。**同步 upstream 時不要採用原作者的 `updates.json`**，否則使用者會被引導安裝含付費功能與遙測的原版。發布新版時用 `node tools/updates.mjs` 產生。
 
+### 版本號規則（四段）
+
+- 本 fork 的版本號是 `原作者版本.修訂號`，例如以原作者 2.21.5 為基礎的第一個修訂版是 `2.21.5.1`。同步到原作者新版（例如 2.21.6）時，直接用三段的 `2.21.6`；之後 fork 自己再改，就是 `2.21.6.1`、`2.21.6.2`。
+- 版本要同時改：`src/server.js` 的 `VERSION`、`src/index.html` 的 `sideVer`、`fnos/pkg/manifest` 的 `version`、兩個 `AndroidManifest.xml` 的 `versionName`／`versionCode`。發版標籤是 `v<版本>`。
+- Android versionCode 公式：`a*1000000 + b*10000 + c*100 + d`（`android/build-android.ps1`、`android-scanner/build-scanner.ps1`、`tools/updates.mjs` 一致）。版本比較支援四段：`src/server.js` 的 `cmpVer`、`tools/fnpack.mjs`、Android `MainActivity.compareVersion`。**同步 upstream 時不可改回三段公式**，否則手機收不到修訂版更新。
+
 ### 發布與版本控制全部在本 fork 的 GitHub
 
 - **Docker**：只推到 `ghcr.io/wartw/xerp`（`.github/workflows/docker.yml`），離線映像包附在本 repo 的 Release。**不推 Docker Hub**、不提交任何 NAS 官方應用商店。
