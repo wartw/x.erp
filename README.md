@@ -55,7 +55,7 @@
 - 庫存提醒推送：每天定時把庫存不足、臨期 / 過期批次、待審核單據發到企業微信、釘釘、飛書群機器人或任意 Webhook
 - 盤點可按「2箱3」錄入，開啟「掃碼累加」後每掃一次 +1（Android用戶端連續掃碼）
 - 資料存於本地 SQLite，每日自動備份（保留 30 天），支援 JSON 備份匯出 / 匯入
-- 本 fork（wartw/x.erp）已移除上游的付費雲端服務（雲端備份上傳、遠端存取隧道、授權碼購買／續費），資料不經過任何第三方伺服器。異地備份請自行把本地備份同步到自己的儲存（如 S3）；外網存取建議用 Tailscale／WireGuard 等自己掌控的方式
+- 本 fork（wartw/x.erp）已移除上游的付費雲端服務（雲端備份上傳、遠端存取隧道、授權碼購買／續費），資料不經過任何第三方伺服器。異地備份可在「系統設定 → 資料 → 異地備份」設定外部資料夾或自己的 S3 相容儲存（加密上傳、可還原，見 [docs/backup.md](docs/backup.md)）；外網存取建議用 Tailscale／WireGuard 等自己掌控的方式
 
 全部功能免費使用，基於 [AGPL-3.0](LICENSE) 協議開源。
 
@@ -84,7 +84,7 @@ node src/portal.js --data ./data --port 8686
 
 ## Docker 部署（群暉 / 威聯通 / Unraid / 綠聯 / 極空間等）
 
-映像只發布在本儲存庫的 GitHub 容器映像庫（GitHub Container Registry） `ghcr.io/wartw/xerp`（不上傳 Docker Hub），支援 amd64 和 arm64。在 NAS 的 Docker 介面裡請手動填寫這個映像地址。資料全部在容器的 `/data` 目錄（資料庫、每日自動備份、日誌），掛載出來後升級映像不丟資料。
+映像只發布在本儲存庫的 GitHub 容器映像庫（GitHub Container Registry） `ghcr.io/wartw/xerp`（不上傳 Docker Hub），支援 amd64 和 arm64。在 NAS 的 Docker 介面裡請手動填寫這個映像地址。資料全部在容器的 `/data` 目錄（資料庫、每日自動備份、日誌），掛載出來後升級映像不丟資料。另外掛載 `/backup` 可啟用每日外部備份（見 [docs/backup.md](docs/backup.md)）。
 
 ```bash
 docker run -d --name xerp --restart unless-stopped \

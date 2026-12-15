@@ -24,6 +24,7 @@ const VERSION = '2.21.5.1';
 const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
+const OFFSITE=require('./backup-offsite');
 const fxSettings=()=>getMeta('settings',{});
 const fxConvert=(amount,from,to)=>FX.convert(amount,from,to,fxSettings());
 const argv = process.argv.slice(2);
@@ -6083,6 +6084,8 @@ async function completeSnapshot(target,maxBytes=0){
     return target;
   }finally{for(const ext of ['','-wal','-shm','-journal'])fs.rmSync(file+ext,{force:true});}
 }
+// Off-site copies (external folder / S3) of the daily snapshot; see src/backup-offsite.js (fork addition).
+const offsite=OFFSITE.createOffsite({dataDir:DATA_DIR,getMeta,setMeta,log,snapshot:f=>completeSnapshot(f),defaultExtDir:process.env.XERP_BACKUP_DIR||'',docker:process.env.XERP_PLAT==='docker'});
 let dailyBackup;
 async function autoBackup(manual=false) {
   try {
@@ -6093,6 +6096,7 @@ async function autoBackup(manual=false) {
       await dailyBackup;
       log('自动备份完成：'+f);
     }
+    try{await offsite.tick(f);}catch(e){log('异地备份失败：'+e.message);}
     fs.readdirSync(BACKUP_DIR).filter(n=>/^erp-\d{8}\.db$/.test(n)).sort().slice(0,-30).forEach(n=>fs.unlinkSync(path.join(BACKUP_DIR,n)));
   }catch(e){log('自动备份失败：'+e.message);if(manual)throw e;}
 }
@@ -8902,6 +8906,7 @@ function pmCloudRestoreFiles(src) {
 
 function pmRestoreDatabase(tmp,ctx) {
   let src;
+  const keepOffsite = getMeta('offsiteBackup', null);  // a restored (older) backup must not change where backups go
   try {
     try{src = new DatabaseSync(tmp);}catch{fail('数据库归档格式不正确',400);}
     const ok = src.prepare('PRAGMA integrity_check').get();
@@ -8909,6 +8914,7 @@ function pmRestoreDatabase(tmp,ctx) {
     const has = t => src.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
     if (!has('docs') || !has('users')) fail('这个备份不是 x.erp 数据库，无法恢复');
     pmCloudRestoreFiles(src);
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });  // a fresh install restoring from off-site has no backups folder yet
     const pre = path.join(BACKUP_DIR, `pre-restore-${Date.now()}.db`);
     db.prepare('VACUUM INTO ?').run(pre); pmSnapshotFiles(pre);
     db.prepare('ATTACH DATABASE ? AS cloudrestore').run(tmp);
@@ -8935,6 +8941,7 @@ function pmRestoreDatabase(tmp,ctx) {
       }
       gap?.accounting?.validateRestore();
       db.exec('DELETE FROM sessions');
+      if (keepOffsite) setMeta('offsiteBackup', keepOffsite);
       db.exec('COMMIT');
     } catch (e) {
       try { db.exec('ROLLBACK'); } catch (x) {}
@@ -12597,7 +12604,7 @@ openApiTimer.unref();
 const DEMO_BLOCK = [/^POST \/api\/document-files\//,/^POST \/api\/projects\/[^/]+\/uploads(?:\/|$)/, /^POST \/api\/restore\/archive$/,/^POST \/api\/password$/, /^(POST|PUT|DELETE) \/api\/(users|roles)(\/|$)/, /^(PUT|POST) \/api\/settings\/(notify|kdn)(\/|$)/,
   /^(POST|PUT|DELETE) \/api\/integrations(\/|$)/,
   /^POST \/api\/ship\/(eorder|track-all)$/, /^POST \/api\/shipments\/[^/]+\/(track|cancel-eorder)$/, /^POST \/api\/(restore|clear)$/,
-  /^(PUT|DELETE) \/api\/products\/[^/]+\/image$/, /^POST \/api\/expenses\/[^/]+\/images$/, /^\/api\/cloud\//];  // 商品图片：公开演示里不让传图，免得有人传不合适的图片给别的访客看
+  /^(PUT|DELETE) \/api\/products\/[^/]+\/image$/, /^POST \/api\/expenses\/[^/]+\/images$/, /^\/api\/cloud\//, /^(POST|PUT) \/api\/offsite-backups(\/|$)/];  // 商品图片：公开演示里不让传图，免得有人传不合适的图片给别的访客看
 // 在线演示跑在本机 Caddy 后面：只有来自本机的连接才信任 X-Forwarded-For，否则所有访客都是 127.0.0.1，一人输错密码会锁住所有人
 businessExtras=AGRI.create({route,get,list,put,del,tx,fail,uid,str,today,audit,gap,db,RAW,getMeta,setMeta,settings:()=>getMeta('settings',{}),visibleData,canSeeContract,canEditContract:(ctx,o)=>canSeeContract(o,ctx)&&(['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p))),canEditTemplates:ctx=>['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p)),canSeeCustomer,financeAccess:(ctx,o,write)=>financeAttachment({...ctx,params:{...ctx.params,id:o.id}},write),parseUpload:parseDocFileUpload,approveStockDoc,payGrainDoc,maskGrainDoc,unitQty,nextNo,orderTotal,saveContract,saveStockDoc,maskStockDoc,createFarmLog});
 ecommerceAnalytics = EA.create({ db, route, tx, fail, uid, str, audit, getMeta, setMeta, settings: () => getMeta('settings', {}) });
@@ -12918,6 +12925,18 @@ route('POST','/api/local-backups',async()=>{await autoBackup(true);return uxBack
 route('GET','/api/local-backups/:name/download',ctx=>({[RAW]:{type:'application/octet-stream',file:uxBackupFile(ctx.params.name),headers:{'Cache-Control':'no-store','Content-Length':fs.statSync(uxBackupFile(ctx.params.name)).size}}}),{admin:true});
 route('POST','/api/local-backups/:name/restore',ctx=>{
  const from=uxBackupFile(ctx.params.name);if(ctx.body.confirm!==ctx.params.name)fail('请填写备份文件名确认覆盖恢复');const tmp=path.join(DATA_DIR,'local-restore-'+uid()+'.db');fs.copyFileSync(from,tmp);return pmRestoreDatabase(tmp,ctx);
+},{admin:true});
+// Off-site backups (fork addition): external folder and S3-compatible storage, list and restore.
+route('GET','/api/offsite-backups/config',()=>offsite.view(),{admin:true});
+route('PUT','/api/offsite-backups/config',ctx=>{const r=offsite.save(ctx.body);audit(ctx,'修改异地备份设置',`外部文件夹 ${r.ext.enabled?'开':'关'}，S3 ${r.s3.enabled?'开':'关'}`);return r;},{admin:true});
+route('POST','/api/offsite-backups/test-s3',ctx=>offsite.testS3(ctx.body),{admin:true});
+route('POST','/api/offsite-backups/run',async ctx=>{const r=await offsite.runNow();audit(ctx,'立即异地备份',JSON.stringify(r));return r;},{admin:true});
+route('GET','/api/offsite-backups',()=>offsite.list(),{admin:true});
+route('POST','/api/offsite-backups/restore',async ctx=>{
+ const b=ctx.body,name=String(b.name||'');if(b.confirm!==name)fail('请填写备份文件名确认覆盖恢复');
+ const tmp=await offsite.fetchForRestore(b.source,name,b.passphrase);
+ try{const r=pmRestoreDatabase(tmp,ctx);audit(ctx,'异地备份恢复',(b.source==='s3'?'S3':'外部文件夹')+' '+name);return r;}
+ finally{for(const x of ['','-wal','-shm'])fs.rmSync(tmp+x,{force:true});}
 },{admin:true});
 function uxLandedCost(ctx,kind,items,old,src){
  const b=ctx.body;if(kind!=='purchase')return gap.priceOrder(ctx,kind,items,old,src);

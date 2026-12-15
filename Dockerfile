@@ -1,15 +1,17 @@
 # x.erp Docker 镜像：群晖、威联通、Unraid、绿联、极空间等任何能跑 Docker 的机器都能用
 #   docker run -d --name xerp -p 8686:8686 -v ./xerp-data:/data --restart unless-stopped ghcr.io/wartw/xerp
 # 数据全部在 /data（数据库、每日自动备份、日志），升级镜像不丢数据。
+# 外部备份：另外挂载 -v ./xerp-backup:/backup，再到 系统设置 → 数据 → 异地备份 开启。
 FROM node:22-alpine
 
 WORKDIR /app
-COPY src/server.js src/portal.js src/open-api.js src/gap-features.js src/tax-money.js src/currency.js src/accounting.js src/agri-grain.js src/ecommerce-analytics.js src/index.html ./
+COPY src/server.js src/portal.js src/open-api.js src/gap-features.js src/tax-money.js src/currency.js src/accounting.js src/agri-grain.js src/ecommerce-analytics.js src/backup-offsite.js src/index.html ./
 COPY src/vendor ./vendor
 
-# XERP_PLAT：匿名统计里标记为 Docker 安装；TZ：单据日期、每日备份按北京时间
+# XERP_PLAT：标记为 Docker 安装；XERP_BACKUP_DIR：外部备份文件夹（需另外挂载，见 docker-compose.yml）；TZ：单据日期、每日备份按北京时间
 ENV NODE_ENV=production \
     XERP_PLAT=docker \
+    XERP_BACKUP_DIR=/backup \
     TZ=Asia/Shanghai
 
 # 用 root 运行：NAS 上挂载的共享文件夹属主各不相同，用普通用户经常写不进去

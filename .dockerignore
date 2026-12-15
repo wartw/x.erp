@@ -8,5 +8,6 @@
 !src/accounting.js
 !src/agri-grain.js
 !src/ecommerce-analytics.js
+!src/backup-offsite.js
 !src/index.html
 !src/vendor/
