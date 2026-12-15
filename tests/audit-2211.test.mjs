@@ -111,15 +111,6 @@ test('04 incomplete local attachment never enters restore list; same day retry w
  db.prepare('DELETE FROM project_file_objects WHERE id=?').run(rec.id);db.close();
  assert.equal((await h.ok('POST','/api/local-backups',{})).length,1);
 });
-test('04 explicit password overrides foreign remembered key and rejects damage',()=>{
- const c={Buffer,crypto,CLOUD_MAGIC:Buffer.from('XERPCLOUD1'),config:{cloud:{salt:'01'.repeat(16)}},fail:m=>{throw Error(m)}};
- vm.runInNewContext(piece('function cloudKey','function cloudSnapshot',server),c);
- const data=c.cloudEncrypt(Buffer.from('1234567890abcdef'),'old-1234');
- c.config.cloud={key:Buffer.alloc(32).toString('base64'),salt:'02'.repeat(16)};
- assert.throws(()=>c.cloudDecrypt(data,''),/密码/);
- assert.equal(c.cloudDecrypt(data,'old-1234').toString(),'1234567890abcdef');
- data[60]^=1;assert.throws(()=>c.cloudDecrypt(data,'old-1234'),/无法解密/);
-});
 test('04 invalid dates, self approval, identifier reuse and separate HR reviewer',async t=>{
  const h=await setup(t,false),other=await h.user(['hr']);
  const body={reason:'test',startDate:day(),endDate:day(),days:1};

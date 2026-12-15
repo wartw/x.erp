@@ -1,5 +1,5 @@
 # Docker 镜像：推到 main 时只构建 + 冒烟测试；发版（推送 v* 标签）时构建 amd64 / arm64，
-# 推到 ghcr.io/zyc009234/xerp 和 Docker Hub zyc009234xerp/xerp，并把离线镜像包（docker load 用）附到对应的 GitHub Release。
+# 只推到本仓库的 GitHub 容器仓库 ghcr.io/wartw/xerp（不推 Docker Hub），并把离线镜像包（docker load 用）附到对应的 GitHub Release。
 # 手动运行时填上版本标签（如 v2.0.13），可以给已发布的版本重新生成镜像和离线包。
 name: docker
 
@@ -19,9 +19,7 @@ permissions:
   packages: write   # 推镜像到 ghcr.io
 
 env:
-  IMAGE: ghcr.io/zyc009234/xerp
-  HUB_USER: zyc009234xerp
-  HUB_IMAGE: docker.io/zyc009234xerp/xerp
+  IMAGE: ghcr.io/wartw/xerp
   # 要发布的版本标签：手动填的优先，其次是推送的 v* 标签；为空表示只测试不发布
   TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
 
@@ -36,7 +34,7 @@ jobs:
       - name: 冒烟测试：构建本机架构镜像并跑起来
         run: |
           docker build -t xerp:test .
-          docker run -d --name xerp-ci -p 8686:8686 -e XERP_STATS_URL= -e XERP_FEEDBACK_URL= -e XERP_ADMIN_PASSWORD=ci-pass-123 xerp:test
+          docker run -d --name xerp-ci -p 8686:8686 -e XERP_ADMIN_PASSWORD=ci-pass-123 xerp:test
           for i in $(seq 30); do curl -sf http://127.0.0.1:8686/api/ping && break; sleep 1; done
           curl -sf http://127.0.0.1:8686/api/ping | grep -q '"app":"XERP"'
           curl -sfL http://127.0.0.1:8686/ | grep -q '<title>'
@@ -65,14 +63,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Docker Hub：群晖 / 威联通 / 绿联 / 极空间的 Docker 界面搜索的都是 Docker Hub，推一份过去才搜得到
-      - uses: docker/login-action@v3
-        if: env.TAG != ''
-        with:
-          username: ${{ env.HUB_USER }}
-          password: ${{ secrets.DOCKERHUB_TOKEN || secrets.ZYC009234XERP }}
-
-      - name: 推送多架构镜像到 ghcr.io 和 Docker Hub
+      - name: 推送多架构镜像到 ghcr.io
         if: env.TAG != ''
         uses: docker/build-push-action@v6
         with:
@@ -82,10 +73,8 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ steps.v.outputs.ver }}
             ${{ env.IMAGE }}:latest
-            ${{ env.HUB_IMAGE }}:${{ steps.v.outputs.ver }}
-            ${{ env.HUB_IMAGE }}:latest
           labels: |
-            org.opencontainers.image.source=https://github.com/Zyc009234/x.erp
+            org.opencontainers.image.source=https://github.com/wartw/x.erp
             org.opencontainers.image.description=x.erp 轻量 ERP：进销存、财务、人事，数据留在自己的 NAS 里
             org.opencontainers.image.licenses=AGPL-3.0
 
@@ -106,7 +95,7 @@ jobs:
           # 检查离线包真能用：导入 amd64 包，跑起来能访问
           docker rmi -f "$IMAGE:$VER" "$IMAGE:latest" 2>/dev/null || true
           docker load -i "xerp-$VER-docker-amd64.tar.gz"
-          docker run -d --name xerp-load -p 8687:8686 -e XERP_STATS_URL= -e XERP_FEEDBACK_URL= "$IMAGE:latest"
+          docker run -d --name xerp-load -p 8687:8686 "$IMAGE:latest"
           for i in $(seq 30); do curl -sf http://127.0.0.1:8687/api/ping && break; sleep 1; done
           curl -sf http://127.0.0.1:8687/api/ping | grep -q "\"version\":\"$VER\""
           docker rm -f xerp-load

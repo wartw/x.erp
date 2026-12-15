@@ -799,41 +799,17 @@ test('订单分批执行：销售分批发货、采购分批入库，库存只�
   assert.equal(d.stockDocs.filter(x => x.srcOrderId === po.id && x.status === '正常').length, 3);
 });
 
-test('匿名使用统计：启动后报一次安装编号、版本、平台，不带业务数据；管理员可关闭', async () => {
-  for (let i = 0; i < 50 && !statsReqs.length; i++) await new Promise(r => setTimeout(r, 100));
-  assert.equal(statsReqs.length, 1, '同一天只报一次');
-  assert.deepEqual(Object.keys(statsReqs[0]).sort(), ['id', 'plat', 'v']);
-  assert.match(statsReqs[0].id, /^[0-9a-f]{32}$/);
-  assert.equal(statsReqs[0].v, (await ok(null, 'GET', '/api/ping')).version);
-  await ok(admin, 'PUT', '/api/settings', { stats: false });
-  assert.equal((await ok(admin, 'GET', '/api/data')).settings.stats, false);
-  await ok(admin, 'PUT', '/api/settings', { stats: true });
+test('本 fork 已移除匿名使用统计：启动后不向任何统计地址发送数据', async () => {
+  await new Promise(r => setTimeout(r, 1500));  // 原本的统计会在启动后很快发出（XERP_STATS_DELAY）
+  assert.equal(statsReqs.length, 0, '不应发送任何匿名统计');
 });
 
-test('问题反馈：留言转发给作者服务器（带版本号、不带业务数据），取回作者回复', async () => {
-  assert.equal((await call(admin, 'POST', '/api/feedback', { text: '  ' })).http, 400, '内容不能为空');
-  const shot = 'data:image/png;base64,iVBORw0KGgo=';
-  await ok(admin, 'POST', '/api/feedback', { text: '导入时报错\n第二行', nick: '老王', contact: 'wx:abc', allowPublic: true, image: shot });
-  assert.equal(fbStore.length, 1);
-  const sent = fbStore[0];
-  assert.match(sent.token, /^[0-9a-f]{32}$/);
-  assert.deepEqual(Object.keys(sent).filter(k => !['fid', 'reply', 'replied', 'public'].includes(k)).sort(), ['allowPublic', 'contact', 'image', 'nick', 'plat', 'text', 'token', 'v']);
-  assert.equal(sent.text, '导入时报错\n第二行', '保留换行');
-  assert.equal(sent.image, shot, '截图随留言发送');
-  let r = await ok(admin, 'GET', '/api/feedback');
-  assert.equal(r.list.length, 1); assert.equal(r.list[0].reply, ''); assert.equal(r.list[0].image, shot); assert.equal(r.error, '');
-  // 作者回复后：未读 1，打开反馈页后清零
-  Object.assign(fbStore[0], { reply: '已修复', replied: '2026-11-01 10:00', public: true });
-  r = await ok(admin, 'GET', '/api/feedback');
-  assert.equal(r.list[0].reply, '已修复'); assert.equal(r.list[0].public, true);
-  assert.equal((await ok(admin, 'GET', '/api/data')).settings.feedbackUnread, 0, '看过就不算未读');
-  Object.assign(fbStore[0], { reply: '补充说明', replied: '2026-11-01 11:00' });
-  // 后台没同步前本地还是旧回复；打开页面同步后有新回复
-  r = await ok(admin, 'GET', '/api/feedback');
-  assert.equal(r.list[0].reply, '补充说明');
-  // 作者删掉的留言，本地也去掉
-  fbStore.length = 0;
-  assert.equal((await ok(admin, 'GET', '/api/feedback')).list.length, 0);
+test('本 fork 已移除问题反馈：留言接口不存在，也不会向留言服务发送任何内容', async () => {
+  const before = fbStore.length;
+  assert.equal((await call(admin, 'POST', '/api/feedback', { text: 'hi' })).http, 404);
+  assert.equal((await call(admin, 'GET', '/api/feedback')).http, 404);
+  assert.equal('feedbackUnread' in (await ok(admin, 'GET', '/api/data')).settings, false);
+  assert.equal(fbStore.length, before, '不应有任何留言发出');
 });
 
 test('序列号商品：采购入库、销售发货、销售退货都能逐件登记序列号', async () => {
