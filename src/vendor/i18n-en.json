@@ -191,6 +191,8 @@
   "两步验证码不正确": "Wrong two-step code",
   "账号安全": "Account security",
   "通行金钥登录": "Passkey sign-in",
+  "預設公司": "Default company",
+  "默认公司改名失败": "Renaming the default company failed",
   "请重新加载": "please reload",
   "数据已变化": "Data has changed",
   "数据已变化，请重新加载": "Data has changed, please reload",

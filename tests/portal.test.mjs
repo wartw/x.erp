@@ -73,7 +73,7 @@ test('网关登录：安装密码生效，密码文件读取后删除', async ()
   const token = await login('admin', 'welcome123');
   const d = await ok(token, 'GET', '/api/data');
   assert.equal(d.user.username, 'admin');
-  assert.equal(d.settings.company, '默认公司');
+  assert.equal(d.settings.company, '預設公司'  /* fork: Traditional default name */);
 });
 
 test('新建公司：自动初始化空账套，端口按 base-port 分配', async () => {
@@ -104,8 +104,8 @@ test('公司数据隔离：改一个公司的名称不影响另一个公司', as
   await ok(admin, 'PUT', '/api/settings', { company: '分公司改名' });
   assert.equal((await ok(admin, 'GET', '/api/data')).settings.company, '分公司改名');
   const sw = await ok(admin, 'POST', '/api/portal/switch', { company: 'default' });
-  assert.equal(sw.company.name, '默认公司');
-  assert.equal((await ok(admin, 'GET', '/api/data')).settings.company, '默认公司');
+  assert.equal(sw.company.name, '預設公司'  /* fork: Traditional default name */);
+  assert.equal((await ok(admin, 'GET', '/api/data')).settings.company, '預設公司'  /* fork: Traditional default name */);
 });
 
 test('成员：新账号可登录指定公司，普通成员不能管理公司', async () => {
