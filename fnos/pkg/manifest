@@ -1,5 +1,5 @@
 appname               = xerp
-version               = 2.21.7.1
+version               = 2.21.7.2
 display_name          = x.erp
 desc                  = 轻量级企业资源计划（ERP）系统：商品与库存、销售、采购、客户/供应商往来、财务收支、人事与经营报表，多账号权限与操作日志，数据保存在 NAS 本地并每日自动备份。
 platform              = all
@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 本位幣改為新台幣（舊資料改標 NT$，數字不換算，改前自動備份），新增匯率設定與 FinMind 臺灣銀行牌告自動匯率，總帳自動核算支援所有幣別，同一張訂單可用不同幣別付款；預設帳套名稱改為預設公司；管理員名稱與列印簽名欄跟著介面語言顯示
+changelog             = 修正匯率自動更新失敗（HTTP 404），改用 FinMind v4 API，可選用 XERP_FINMIND_TOKEN 金鑰
