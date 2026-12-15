@@ -1,56 +1,28 @@
 {
   "schema": 1,
-  "latest": "2.21.7.1",
-  "publishedAt": "2026-12-15T16:59:43+08:00",
+  "latest": "2.21.7.2",
+  "publishedAt": "2026-12-15T17:14:37+08:00",
   "notes": [
-    "本位幣改為新台幣（舊資料改標 NT$，數字不換算，改前自動備份），新增匯率設定與 FinMind 臺灣銀行牌告自動匯率，總帳自動核算支援所有幣別，同一張訂單可用不同幣別付款",
-    "預設帳套名稱改為預設公司",
-    "管理員名稱與列印簽名欄跟著介面語言顯示"
+    "修正匯率自動更新失敗（HTTP 404），改用 FinMind v4 API，可選用 XERP_FINMIND_TOKEN 金鑰"
   ],
   "packages": {
-    "fnos": {
-      "version": "2.21.7.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1.fpk",
-      "sha256": "4d56baf969a8703501daa0ab3527e687d3044e0451711b383ce6f1347cbcca56",
-      "size": 1721046,
-      "file": "xerp-2.21.7.1.fpk",
-      "kind": "fpk"
-    },
-    "windows": {
-      "version": "2.21.7.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1-windows-x64-setup.exe",
-      "sha256": "bc9a2d59d2990e0dc3c33f1a917755907099b67baf172bb5433a719088647f6d",
-      "size": 24506204,
-      "file": "xerp-2.21.7.1-windows-x64-setup.exe",
-      "kind": "exe"
-    },
     "android": {
-      "version": "2.21.7.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1-android.apk",
-      "sha256": "deb01e1c6b56e836dab89b089ba9caf6e89c14de70ef4f7eceb0b8ae3fc6a1b5",
+      "version": "2.21.7.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.2/xerp-2.21.7.2-android.apk",
+      "sha256": "1aa844bd94adf9252527a18325ea15d2db44021630015945775ad445852ab40f",
       "size": 287521,
-      "file": "xerp-2.21.7.1-android.apk",
+      "file": "xerp-2.21.7.2-android.apk",
       "kind": "apk",
-      "versionCode": 2210701
+      "versionCode": 2210702
     },
     "scanner": {
-      "version": "2.21.7.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-scanner-2.21.7.1-android.apk",
-      "sha256": "19ee2e5ea6cd5a4f3f08205c7d7eecd5d11bfa4a2a39f17f30f20b71a507a741",
+      "version": "2.21.7.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.2/xerp-scanner-2.21.7.2-android.apk",
+      "sha256": "64d47fd274ca150532425e3dfa39e11492e4c986e122ca3b3689b5001cfc4fd7",
       "size": 799592,
-      "file": "xerp-scanner-2.21.7.1-android.apk",
+      "file": "xerp-scanner-2.21.7.2-android.apk",
       "kind": "apk",
-      "versionCode": 2210701
-    },
-    "docker": {
-      "version": "2.21.7.1",
-      "kind": "docker",
-      "image": "ghcr.io/wartw/xerp:2.21.7.1",
-      "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1-docker-amd64.tar.gz",
-        "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1-docker-arm64.tar.gz"
-      ],
-      "note": "也可以下载离线包 docker load"
+      "versionCode": 2210702
     }
   }
 }
