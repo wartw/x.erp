@@ -1,53 +1,35 @@
 {
   "schema": 1,
-  "latest": "2.21.7.4",
-  "publishedAt": "2026-12-15T17:56:30+08:00",
+  "latest": "2.21.7.5",
+  "publishedAt": "2026-12-15T17:58:41+08:00",
   "notes": [
-    "系統預設資料改為繁體（管理員、內建角色、主倉庫、預設帳戶、預設單位、採購審核節點），舊安裝自動改名並先備份",
-    "訊息通知新增 Telegram（自動設定）與 LINE"
+    "維護版本，內容同 v2.21.7.4（系統預設資料改為繁體、訊息通知新增 Telegram 與 LINE），可用來確認應用內檢查更新"
   ],
   "packages": {
-    "fnos": {
-      "version": "2.21.7.4",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4.fpk",
-      "sha256": "d70caf211827fef2f9a69e385987e5a971c00bfd4a2065d8731c45e47e8199cc",
-      "size": 1729151,
-      "file": "xerp-2.21.7.4.fpk",
-      "kind": "fpk"
-    },
-    "windows": {
-      "version": "2.21.7.4",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4-windows-x64-setup.exe",
-      "sha256": "a3b715bda70833f23582353f07710665e9351f2a2e2850cf0086367c81e33771",
-      "size": 24514122,
-      "file": "xerp-2.21.7.4-windows-x64-setup.exe",
-      "kind": "exe"
-    },
     "android": {
-      "version": "2.21.7.4",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4-android.apk",
-      "sha256": "2c2b2ca2b63d5d7a2711af1241f68550c95f705396ba9ff00229a15d87eba02e",
+      "version": "2.21.7.5",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.5/xerp-2.21.7.5-android.apk",
+      "sha256": "45fcbb15dfd061328f5cec5027f16811565c6bd9f72a56c317144f0fca89d9b6",
       "size": 287521,
-      "file": "xerp-2.21.7.4-android.apk",
+      "file": "xerp-2.21.7.5-android.apk",
       "kind": "apk",
-      "versionCode": 2210704
+      "versionCode": 2210705
     },
     "scanner": {
-      "version": "2.21.7.4",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-scanner-2.21.7.4-android.apk",
-      "sha256": "476c1e5d6e4cf178a7de963db39057c73da9ccd36320653e6cd35acbb1acd824",
+      "version": "2.21.7.5",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.5/xerp-scanner-2.21.7.5-android.apk",
+      "sha256": "9979ad2814a707cf402ee05ca610b61e37f3e7be8c5f24e17624cbfc3f7a8bee",
       "size": 799592,
-      "file": "xerp-scanner-2.21.7.4-android.apk",
+      "file": "xerp-scanner-2.21.7.5-android.apk",
       "kind": "apk",
-      "versionCode": 2210704
+      "versionCode": 2210705
     },
     "docker": {
-      "version": "2.21.7.4",
+      "version": "2.21.7.5",
       "kind": "docker",
-      "image": "ghcr.io/wartw/xerp:2.21.7.4",
+      "image": "ghcr.io/wartw/xerp:2.21.7.5",
       "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4-docker-amd64.tar.gz",
-        "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4-docker-arm64.tar.gz"
+        "https://github.com/wartw/x.erp/releases/download/v2.21.7.5/xerp-2.21.7.5-docker-amd64.tar.gz"
       ],
       "note": "也可以下载离线包 docker load"
     }
