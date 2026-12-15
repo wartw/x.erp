@@ -37,3 +37,14 @@ test('update comparison handles the fourth part (server, fnpack, Android)', () =
   assert.match(read('tools/fnpack.mjs'), /i < Math\.max\(x\.length, y\.length, 3\)/);
   assert.match(read('android/src/com/xerp/client/MainActivity.java'), /i < Math\.max\(Math\.max\(x\.length, y\.length\), 3\)/);
 });
+
+test('update check accepts the four-part versions of this fork', async t => {
+  const http = await import('node:http');
+  const srv = http.createServer((req, res) => res.end(JSON.stringify({ schema: 1, latest: '99.0.0.1', publishedAt: '2026-12-15T17:15:24+08:00', notes: ['n'],
+    packages: { docker: { version: '99.0.0.1', kind: 'docker', image: 'ghcr.io/wartw/xerp:99.0.0.1' } } })));
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); t.after(() => srv.close());
+  const { start } = await import('./helpers/open-api.mjs');
+  const h = await start('server', { env: { XERP_UPDATE_URL: 'http://127.0.0.1:' + srv.address().port + '/updates.json', XERP_PLAT: 'docker' } }); t.after(() => h.close());
+  const r = await h.ok('GET', '/api/update/check');
+  assert.equal(r.ok, true, r.error); assert.equal(r.latest, '99.0.0.1'); assert.equal(r.hasUpdate, true);
+});
