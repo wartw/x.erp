@@ -13190,7 +13190,26 @@ function sendBody(res, status, body, headers) {
   if (enc === 'br') zlib.brotliCompress(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length } }, done);
   else zlib.gzip(buf, { level: 6 }, done);
 }
+// Fork: error messages in Traditional Chinese for clients that ask for it (the Android apps send
+// X-Xerp-Lang: zh-TW; the web page translates on its own). Uses the web catalog, longest match first.
+let zhTwTrie = null;
+function zhTwText(text) {
+  if (!zhTwTrie) {
+    zhTwTrie = {};
+    try { for (const [k, v] of Object.entries(JSON.parse(vendorFile('/vendor/i18n-zh-TW.json') || '{}'))) { let b = zhTwTrie; for (const c of k) b = b[c] || (b[c] = {}); b.$ = v; } } catch {}
+  }
+  return String(text).replace(/[\u4e00-\u9fff]+/g, run => {
+    let out = '';
+    for (let i = 0; i < run.length;) {
+      let b = zhTwTrie, best = null, end = i;
+      for (let j = i; j < run.length && b[run[j]]; j++) { b = b[run[j]]; if (b.$ !== undefined) { best = b.$; end = j + 1; } }
+      if (best !== null) { out += best; i = end; } else out += run[i++];
+    }
+    return out;
+  });
+}
 function send(res, status, obj) {
+  if (status >= 400 && obj && typeof obj.error === 'string' && String(res.req?.headers?.['x-xerp-lang'] || '') === 'zh-TW') obj = { ...obj, error: zhTwText(obj.error) };
   sendBody(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
 }
 function readBody(req) {

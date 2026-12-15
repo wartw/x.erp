@@ -268,6 +268,7 @@ public final class ApiClient {
             c.setConnectTimeout(10000);
             c.setReadTimeout(25000);
             c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("X-Xerp-Lang", "zh-TW");  // fork: server error messages in Traditional Chinese
             if (token != null && !token.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + token);
             if (body != null) {
                 byte[] bytes = body.toString().getBytes("UTF-8");
