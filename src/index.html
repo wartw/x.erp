@@ -1353,8 +1353,11 @@ function refreshI18nBusiness(force=false){
   const fields=new Set(['name','title','party','partyName','farmerName','contact','phone','address','remark','note','reason','description','content','body','spec','brand','sku','barcode','batchNo','no','deviceName','deviceModel','faultDesc','diagnosis']);
   const walk=(value,key='',depth=0)=>{if(depth>10||value==null)return;if(typeof value==='string'){if(fields.has(key))values.push(value);return;}if(Array.isArray(value)){for(const row of value)walk(row,key,depth+1);}else if(typeof value==='object')for(const [k,v] of Object.entries(value))walk(v,k,depth+1);};
   for(const [key,value]of Object.entries(db))if(key!=='settings')walk(value);
-  globalThis.XerpI18n?.setBusinessValues(values);
+  // Fork: names the system creates itself (the first admin account) are interface text, not business data,
+  // so they follow the interface language wherever they appear (operator, approver, printouts).
+  globalThis.XerpI18n?.setBusinessValues(values.filter(v=>!I18N_SYSTEM_NAMES.has(v)));
 }
+const I18N_SYSTEM_NAMES=new Set(['\u7ba1\u7406\u5458']);
 async function setInterfaceLanguage(value){
   if(!globalThis.XerpI18n)throw new Error('Language resources are unavailable. Please refresh.');
   const next=Object.hasOwn(globalThis.XerpI18n.languages(),value)?value:'zh-CN';
@@ -4028,7 +4031,7 @@ function salesPrintPage(o, { showMoney, tpl, items, offset = 0, page = 1, pages 
     <div class="sales-receipt"><span>收款账户：${showMoney ? esc(accounts) : '—'}</span><span>本单实收：${moneyText(Math.max(0,(full.received||0)-(full.offset||0)))}</span></div>
     ${showMoney&&full.offset?'<div class="sales-receipt">非现金冲抵：'+moneyText(full.offset)+'</div>':''}
     <div class="sales-notes">备注：${esc(d.remark || '—')}</div><div class="sales-contact"><span>店铺地址：${esc(tpl.shopAddress || '—')}</span><span>店铺电话：${esc(tpl.shopPhone || '—')}</span></div>
-    ${signs.length ? `<div class="s-sign">${signs.map(s => `<span>${esc(s)}：${(s.includes('签') || s.includes('收')) && full.signature ? `<img src="${esc(full.signature)}" style="height:28px;vertical-align:middle;margin-left:4px">` : esc(signValues[s] || '')}</span>`).join('')}</div>` : ''}${tpl.footer ? `<div class="s-foot">${esc(tpl.footer)}</div>` : ''}
+    ${signs.length ? `<div class="s-sign">${signs.map(s => `<span>${esc(s)}：${((s.includes('签') || s.includes('\u7c3d')) || s.includes('收')) && full.signature ? `<img src="${esc(full.signature)}" style="height:28px;vertical-align:middle;margin-left:4px">` : esc(signValues[s] || '')}</span>`).join('')}</div>` : ''}${tpl.footer ? `<div class="s-foot">${esc(tpl.footer)}</div>` : ''}
     <div class="foot sales-brand"><span>x.erp</span><span>第${page}页/共${pages}页</span><span>打印时间：${esc(printedAt || fmtTime(new Date()))}</span></div></div>`;
 }
 function salesPrintPages(o, { showMoney, tpl, paper = 'a4' } = {}) {
@@ -4149,6 +4152,7 @@ function slipRender(kind, o, {showMoney, minRows = 0, tpl = slipTpl(kind), paper
     return x ? `<span${ppAttr('meta.' + k, l)}><span class="pp-lbl">${esc(l)}：</span>${k === 'no' ? `<b>${esc(x)}</b>` : esc(x)}</span>` : '';
   }).join('');
   const auto = {'制单':d.creator, '制单人':d.creator, '经手':d.handler, '经手人':d.handler, '审核':d.approver || '', '审核人':d.approver || '', '审批':d.approver || '', '报销人':d.applicant || d.creator, '财务':d.payer || ''};
+  for (const [k, v] of Object.entries(typeof SIGN_TW !== 'undefined' ? SIGN_TW : {})) if (!(k in auto) && v in auto) auto[k] = auto[v];  // fork: Traditional labels typed by the user
   const signs = String(tpl.signs || '').split(/[,，、]+/).map(x => x.trim()).filter(Boolean);
   const lines = t => String(t || '').split('\n').filter(x => x.trim()).map(x => `<div>${esc(x)}</div>`).join('');
   const headText = `<h1>${esc(db.settings.company)}</h1>${tpl.header ? `<div class="s-head">${lines(tpl.header)}</div>` : ''}<h2>${esc(tpl.title || K.name)}</h2>`;
@@ -4295,6 +4299,12 @@ function printStyle(paperKey, tpl) {
   img{max-width:100%;height:auto}`;
   return { css, contentW, pageH: {a4:297,a4l:210,full:280,half:140,a5:148}[paperKey] || 297, marginY: isPin ? 6 : 8 };
 }
+// Fork: default values shown in inputs follow the interface language; an untouched default is saved as the
+// original text, which the printouts use as keys (auto-filled names, signature image).
+const uiDefault = v => (globalThis.XerpI18n && v ? globalThis.XerpI18n.text(String(v)) : v);
+const fromUiDefault = v => { for (const K of Object.values(typeof SLIP_KINDS !== 'undefined' ? SLIP_KINDS : {})) if (K.signs && v === uiDefault(K.signs)) return K.signs; return v; };
+// Traditional forms of the auto-filled signature labels (escaped: they are keys, not interface text).
+const SIGN_TW = {'\u88fd\u55ae':'制单', '\u88fd\u55ae\u4eba':'制单人', '\u7d93\u624b':'经手', '\u7d93\u624b\u4eba':'经手人', '\u5be9\u6838':'审核', '\u5be9\u6838\u4eba':'审核人', '\u5be9\u6279':'审批', '\u5831\u92b7\u4eba':'报销人', '\u8ca1\u52d9':'财务'};
 function printFrame(title, body, paperKey, tpl) {
   const { css } = printStyle(paperKey, tpl);
   // 打印文档不要 viewport：让它按纸张宽度排版，手机浏览器只负责缩放预览
@@ -14781,7 +14791,7 @@ function printTplPage(body) {
     <div class="field"><span>表头项目</span><div style="display:flex;flex-wrap:wrap;gap:4px 16px">${K.meta.map(k => `<label class="chk"><input type="checkbox" data-meta="${k}" ${t.meta[k] ? 'checked' : ''}>${k === 'party' ? K.party : SLIP_META[k]}</label>`).join('')}</div></div>
     <div class="field"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px"><span>明细列：勾选要打印的列，可以改列名、用箭头调顺序</span><button class="btn sm" id="tpAddCol" type="button">${ic('plus')}添加自定义列</button></div><div id="tpCols"></div></div>
     <p class="sub-t" style="margin:-4px 0 8px">列宽单位 mm，留空自动；A4 纵向内容宽度约 190 mm，一等分 / 二等分默认按实际可用 215 mm 排版。空白表头字段和整列都为空的可选明细列不会打印。</p>
-    <label class="field"><span>签字栏（逗号分隔；「制单」「经手」会自动填上名字）</span><input id="tpSigns" maxlength="100" value="${esc(t.signs)}"></label>
+    <label class="field"><span>签字栏（逗号分隔；「制单」「经手」会自动填上名字）</span><input id="tpSigns" maxlength="100" value="${esc(uiDefault(t.signs))}"></label>
     <label class="field"><span>底部说明（可多行）</span><textarea id="tpFooter" rows="2" maxlength="300" placeholder="例如：货物当面点清，质量问题请于 3 日内联系">${esc(t.footer)}</textarea></label>
     <div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center"><label class="chk">字号 <select id="tpFs" class="select" style="margin-left:6px">${[10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24].map(n => `<option ${n === +t.fontSize ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="chk"><input type="checkbox" id="tpUpper" ${t.upper ? 'checked' : ''}>打印金额大写</label><label class="chk"><input type="checkbox" id="tpPrinter" ${t.printer ? 'checked' : ''}>页脚打印人和时间</label></div>
@@ -14871,7 +14881,7 @@ function printTplPage(body) {
     }
   };
   const readM = sel => { const v = $(sel)?.value; return v !== '' && v != null && Number.isFinite(+v) && +v >= 0 && +v <= 60 ? Math.round(+v * 10) / 10 : null; };
-  const read = () => ({shopAddress:$('#tpShopAddress')?.value.trim() || '', shopPhone:$('#tpShopPhone')?.value.trim() || '', title:$('#tpTitle').value.trim(), header:$('#tpHeader').value.trim(), footer:$('#tpFooter').value.trim(), signs:$('#tpSigns').value.trim(), fontSize:+$('#tpFs').value, paper:$('#tpPaper').value, paperW:isPinPaper($('#tpPaper').value) ? Math.max(120, Math.min(300, Math.round(+$('#tpPaperW').value || 215))) : 0, marginTop:readM('#tpMT'), marginRight:readM('#tpMR'), marginBottom:readM('#tpMB'), marginLeft:readM('#tpML'), font:$('#tpFont').value, logo:logoSrc, logoPos:$('#tpLogoPos').value,
+  const read = () => ({shopAddress:$('#tpShopAddress')?.value.trim() || '', shopPhone:$('#tpShopPhone')?.value.trim() || '', title:$('#tpTitle').value.trim(), header:$('#tpHeader').value.trim(), footer:$('#tpFooter').value.trim(), signs:fromUiDefault($('#tpSigns').value.trim()), fontSize:+$('#tpFs').value, paper:$('#tpPaper').value, paperW:isPinPaper($('#tpPaper').value) ? Math.max(120, Math.min(300, Math.round(+$('#tpPaperW').value || 215))) : 0, marginTop:readM('#tpMT'), marginRight:readM('#tpMR'), marginBottom:readM('#tpMB'), marginLeft:readM('#tpML'), font:$('#tpFont').value, logo:logoSrc, logoPos:$('#tpLogoPos').value,
     preprint:canPreprint && !!$('#tpPreprint')?.checked, hideTable:canPreprint && !!$('#tpPreprint')?.checked && !!$('#tpHideTbl')?.checked, hideTableTotal:canPreprint && !!$('#tpPreprint')?.checked && !!$('#tpHideTblTotal')?.checked, pageRows:canPreprint && !!$('#tpPreprint')?.checked && (+(($('#tpPageRows') || {}).value || 0)) >= 1 ? Math.min(50, Math.round(+(($('#tpPageRows') || {}).value || 0))) : 0, offsetX:canPreprint ? Math.max(-30, Math.min(80, Math.round((+(($('#tpOffX') || {}).value || 0)) * 10) / 10)) : 0, offsetY:canPreprint ? Math.max(-30, Math.min(120, Math.round((+(($('#tpOffY') || {}).value || 0)) * 10) / 10)) : 0, rowH:canPreprint && (+(($('#tpRowH') || {}).value || 0)) >= 4 ? Math.min(40, Math.round((+(($('#tpRowH') || {}).value || 0)) * 10) / 10) : 0, tableW:canPreprint && (+(($('#tpTableW') || {}).value || 0)) >= 40 ? Math.min(300, Math.round((+(($('#tpTableW') || {}).value || 0)) * 10) / 10) : 0, preprintBg:canPreprint ? bgSrc : '', pos:canPreprint ? cleanPos(ppPos) : {}, boxes:canPreprint && !!$('#tpPreprint')?.checked ? cleanBoxes(ppBoxes) : [],
     upper:$('#tpUpper').checked, printer:$('#tpPrinter').checked, meta:Object.fromEntries([...body.querySelectorAll('[data-meta]')].map(x => [x.dataset.meta, x.checked])), cols});
   const drawBoxEditor = () => {
