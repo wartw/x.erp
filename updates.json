@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "2.21.7",
-  "publishedAt": "2026-12-15T15:27:58+08:00",
+  "publishedAt": "2026-12-15T15:28:18+08:00",
   "notes": [
     "同步原作者 2.21.6、2.21.7（Windows 首次安裝管理員密碼、公司名稱同步、對帳單關聯單號與排序、訂單編輯衝突提示、採購明細匯出）",
     "存檔後只傳變更並加上單據讀取快取，大幅降低延遲",
@@ -11,6 +11,22 @@
     "預設密碼 admin123 只能在伺服器本機登入"
   ],
   "packages": {
+    "fnos": {
+      "version": "2.21.7",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7/xerp-2.21.7.fpk",
+      "sha256": "37a682055eea0c9dc890d437de12fd2048ad84e7a41ecae8c97f365528bd0613",
+      "size": 1708136,
+      "file": "xerp-2.21.7.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "2.21.7",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7/xerp-2.21.7-windows-x64-setup.exe",
+      "sha256": "e71e1c5f0f454352ea5874c23b57a23e756ed403666cd0e52061b6ecdb7c9e46",
+      "size": 24491455,
+      "file": "xerp-2.21.7-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "2.21.7",
       "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7/xerp-2.21.7-android.apk",
