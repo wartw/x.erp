@@ -72,10 +72,10 @@ test('an existing install is relabelled CNY -> TWD once, with a backup; nothing 
 
 test('FinMind refresh updates the rates of the currencies in use', async t => {
   const http = await import('node:http');
-  const fm = http.createServer((req, res) => { const id = new URL(req.url, 'http://x').searchParams.get('data_id'); res.end(JSON.stringify({ data: id === 'USD' ? [{ date: '2026-12-14', currency: 'USD', cash_buy: 31, cash_sell: 32, spot_buy: 31.4, spot_sell: 31.5 }] : [] })); });
+  const fm = http.createServer((req, res) => { const q = new URL(req.url, 'http://x'); if (q.pathname !== '/api/v4/data' || !/^\d{4}-\d{2}-\d{2}$/.test(q.searchParams.get('start_date') || '')) { res.statusCode = 404; return res.end(JSON.stringify({ msg: 'Not Found', status: 404 })); } const id = q.searchParams.get('data_id'); res.end(JSON.stringify({ data: id === 'USD' ? [{ date: '2026-12-14', currency: 'USD', cash_buy: 31, cash_sell: 32, spot_buy: 31.4, spot_sell: 31.5 }] : [] })); });
   await new Promise(r => fm.listen(0, '127.0.0.1', r)); t.after(() => fm.close());
   const { start } = await import('./helpers/open-api.mjs');
-  const h = await start('server', { env: { XERP_BASE_CURRENCY: 'TWD', XERP_FINMIND_URL: 'http://127.0.0.1:' + fm.address().port + '/api/v3/data' } }); t.after(() => h.close());
+  const h = await start('server', { env: { XERP_BASE_CURRENCY: 'TWD', XERP_FINMIND_URL: 'http://127.0.0.1:' + fm.address().port + '/api/v4/data' } }); t.after(() => h.close());
   assert.equal((await h.admin('POST', '/api/currency/refresh', {})).status, 400, 'nothing to update yet');
   await h.ok('PUT', '/api/settings', { currency: { base: 'TWD', sales: 'TWD', rates: { USD: '30', JPY: '0.2' }, auto: { enabled: true } } });
   const r = await h.ok('POST', '/api/currency/refresh', {});
