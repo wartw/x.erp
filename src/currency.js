@@ -18,6 +18,18 @@ const currencies = Object.freeze({
   VND: ['越南盾', '₫', 'vi-VN'], ZAR: ['南非兰特', 'R ', 'en-ZA']
 });
 const RATE_SCALE = 1000000n;
+// Fork: decimal places of amounts per currency. TWD, JPY, KRW, VND and IDR are settled in whole units,
+// so their amounts (line amounts, totals, tax, payments, conversions) are rounded half away from zero.
+// Unit prices keep their decimals. Other currencies keep two places, as upstream.
+const PLACES = Object.freeze({ TWD: 0, JPY: 0, KRW: 0, VND: 0, IDR: 0 });
+const places = code => PLACES[code] ?? 2;
+const stepCents = code => 10 ** (2 - places(code));
+function roundCents(cents, code) {
+  const step = typeof code === 'number' ? code : stepCents(code), c = Math.round(Number(cents) || 0);
+  if (step <= 1) return c;
+  return (c < 0 ? -1 : 1) * Math.floor((Math.abs(c) + step / 2) / step) * step;
+}
+const roundAmount = (amount, code) => roundCents(Math.round((Number(amount) || 0) * 100), code) / 100;
 const isLegacy = c => !!c && !c.base && c.purchase === 'CNY' && c.sales === 'PHP';
 function cleanRate(value, label) {
   const v = String(value ?? '').trim();
@@ -85,12 +97,12 @@ function convertCents(cents, from, to, settings) {
   if (!Number.isSafeInteger(result)) throw new Error('换算金额超出精确范围');
   return result;
 }
-const convert = (amount, from, to, settings) => convertCents(money.cents(Number(amount).toFixed(6)), from, to, settings) / 100;
+const convert = (amount, from, to, settings) => roundCents(convertCents(money.cents(Number(amount).toFixed(6)), from, to, settings), to) / 100;
 const unit = (amount, from, to, settings) => convertCents(Math.round(Number(amount)*10000),from,to,settings)/10000;
 function format(amount, code = 'CNY') {
   const c = currencies[code]; if (!c) throw new Error('不支持的币种');
   const n = Number(amount) || 0;
-  return (n < 0 ? '-' : '') + c[1] + Math.abs(n).toLocaleString(c[2], {minimumFractionDigits:2,maximumFractionDigits:2});
+  return (n < 0 ? '-' : '') + c[1] + Math.abs(n).toLocaleString(c[2], {minimumFractionDigits:places(code),maximumFractionDigits:2});
 }
 // FinMind (Bank of Taiwan) rows -> base units per 1 foreign unit, for a TWD base. Uses the middle of the
 // spot buy/sell rates, or of the cash rates when spot is missing (FinMind marks missing values -99).
@@ -103,4 +115,4 @@ function finmindRate(rows) {
   return null;
 }
 const FINMIND_CODES = ['AUD','CAD','CHF','CNY','EUR','GBP','HKD','IDR','JPY','KRW','MYR','NZD','PHP','SEK','SGD','THB','USD','VND','ZAR'];
-module.exports = { currencies, clean, base, sales, kind, finance, convertCents, convert, unit, format, finmindRate, FINMIND_CODES, isLegacy };
+module.exports = { PLACES, places, stepCents, roundCents, roundAmount, currencies, clean, base, sales, kind, finance, convertCents, convert, unit, format, finmindRate, FINMIND_CODES, isLegacy };

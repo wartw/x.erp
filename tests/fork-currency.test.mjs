@@ -21,7 +21,8 @@ test('TWD base: any currency converts through the rate table, rounding half away
   assert.equal(FX.convertCents(10000, 'USD', 'JPY', s), 1496437, 'cross rate through TWD');
   assert.equal(FX.convertCents(-10000, 'USD', 'TWD', s), -315000);
   assert.throws(() => FX.convertCents(100, 'EUR', 'TWD', s), /未配置 EUR/);
-  assert.equal(FX.format(1234.5, 'TWD'), 'NT$1,234.50');
+  assert.equal(FX.format(1234, 'TWD'), 'NT$1,234', 'TWD amounts are whole units');
+  assert.equal(FX.format(1234.5, 'USD'), 'US$1,234.50');
 });
 
 test('settings validation', () => {

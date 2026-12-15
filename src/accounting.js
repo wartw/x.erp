@@ -172,7 +172,8 @@ exports.createAccounting = function(d) {
     if(s.reviewCurrency&&!settings().legacySalesPHP)fail('历史销售未标币种，请先在系统设置核对');
     if(!s.eventCurrency&&settings().currency&&s.col==='stockDocs'&&['sales','salesReturn'].includes(s.srcOrderKind)&&!s.order?.currency)
       fail('历史出入库事件缺少币种快照，请人工复核后处理');
-    const converted=(cents,from,to)=>fx.convertCents(cents,from,to,s.eventBase?{currency:{base:s.eventBase,rates:s.eventRates||{}}}:s.eventRate?{currency:{purchase:'CNY',sales:'PHP',cnyToPhp:s.eventRate}}:settings());
+    // Fork: a converted amount is rounded to the book currency's places (whole units for TWD).
+    const converted=(cents,from,to)=>from===to?cents:fx.roundCents(fx.convertCents(cents,from,to,s.eventBase?{currency:{base:s.eventBase,rates:s.eventRates||{}}}:s.eventRate?{currency:{purchase:'CNY',sales:'PHP',cnyToPhp:s.eventRate}}:settings()),to);
     const B=s.eventBase||BASE();
     const out=[],aux={...s.sourceParty,...(s.projectId?{projectId:s.projectId}:{}),...(s.wh?{warehouseId:s.wh}:{}),...(s.order?.customerId?{customerId:s.order.customerId}:{}),...(s.partyType==='customer'?{customerId:s.partyId}:s.partyType==='supplier'?{supplierId:s.partyId}:{})};
     const row=(role,debit,credit,a=aux,code,currency=B)=>{debit=converted(debit,currency,book.currency);credit=converted(credit,currency,book.currency);if(!debit&&!credit)return;out.push({subjectCode:code||book.rules[role]||fail('未配置核算科目：'+role),debitCents:debit,creditCents:credit,aux:a,summary:s.no||s.category||s.col});};
