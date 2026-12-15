@@ -119,3 +119,48 @@ test('archive module is shipped and documented', () => {
   assert.match(html, /\+ acctCarry\(a\)\)\.toFixed\(2\)/, 'front-end balance adds the archived carry');
   assert.match(fs.readFileSync(path.join(root, 'src/server.js'), 'utf8'), /a\.archiveCarry \|\| \{\}\), \(\[c, v\]\) => fxConvert\(v, c, 'CNY'\)/, 'server balance adds it too');
 });
+
+test('archive files travel with off-site backups and match the restored database', async t => {
+  const os = await import('node:os');
+  const extDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-arbk-'));
+  const h = await start('server', { env: { XERP_BACKUP_DIR: extDir } }); t.after(() => h.close());
+  await h.ok('PUT', '/api/settings', { modules: Object.keys((await h.ok('GET', '/api/data')).meta.modules) });
+  const acct = (await h.ok('GET', '/api/data')).data.accounts[0].id;
+  const ext = new DatabaseSync(path.join(h.dir, 'erp.db')); ext.exec('PRAGMA busy_timeout=5000');
+  const ins = ext.prepare('INSERT INTO docs (col,id,data,updated_at) VALUES (?,?,?,?)');
+  ins.run(...doc('finance', { id: 'old1', date: '2023-03-03', type: 'income', category: '其他收入', amount: 88, account: acct }), '2023-01-01'); ext.close();
+  const cfg = { passphrase: 'archive backup pass', hour: 0, ext: { enabled: true, dir: extDir, keepDays: 3650 } };
+  await h.ok('PUT', '/api/offsite-backups/config', cfg);
+
+  const b0 = (await h.ok('POST', '/api/offsite-backups/run', {})).ext.name;          // before archiving
+  assert.equal(fs.existsSync(path.join(extDir, 'archive-2023.xbk')), false);
+  const run = await h.ok('POST', '/api/archive/run', { period: '2023', confirm: '2023' });
+  await new Promise(r => setTimeout(r, 1100));
+  const b1 = (await h.ok('POST', '/api/offsite-backups/run', {})).ext.name;          // after archiving
+  const arch = path.join(extDir, 'archive-2023.xbk');
+  assert.ok(fs.existsSync(arch), 'archive file shipped, encrypted');
+  const m1 = fs.statSync(arch).mtimeMs;
+  await new Promise(r => setTimeout(r, 1100));
+  await h.ok('POST', '/api/offsite-backups/run', {});
+  assert.equal(fs.statSync(arch).mtimeMs, m1, 'unchanged archive file is not sent again');
+
+  // 1) Restore the backup from before the run: the document is back in the main database and the
+  //    archive no longer holds it.
+  const r0 = await h.ok('POST', '/api/offsite-backups/restore', { source: 'ext', name: b0, confirm: b0 });
+  assert.deepEqual(r0.archiveCheck.missing, []);
+  h.token = (await h.ok('POST', '/api/login', { username: 'admin', password: 'open-test-123', company: 'default' }, null)).token;
+  assert.ok((await h.ok('GET', '/api/data')).data.finance.some(f => f.id === 'old1'));
+  assert.deepEqual((await h.ok('GET', '/api/archive')).years, [], 'no duplicate left in the archive');
+
+  // 2) A new machine restores the backup from after the run: the archive year is fetched as well.
+  const h2 = await start('server', { env: { XERP_BACKUP_DIR: extDir } }); t.after(() => h2.close());
+  await h2.ok('PUT', '/api/settings', { modules: Object.keys((await h2.ok('GET', '/api/data')).meta.modules) });
+  await h2.ok('PUT', '/api/offsite-backups/config', cfg);
+  const r1 = await h2.ok('POST', '/api/offsite-backups/restore', { source: 'ext', name: b1, confirm: b1 });
+  assert.deepEqual(r1.archiveCheck.missing, [], 'archive year fetched from the same source');
+  h2.token = (await h2.ok('POST', '/api/login', { username: 'admin', password: 'open-test-123', company: 'default' }, null)).token;
+  assert.ok(!(await h2.ok('GET', '/api/data')).data.finance.some(f => f.id === 'old1'));
+  const hs = await h2.ok('GET', '/api/archive/2023/docs?col=finance');
+  assert.deepEqual(hs.rows.map(f => f.id), ['old1'], 'history works on the new machine');
+  assert.equal((await h2.ok('GET', '/api/archive')).runs[0].id, run.id);
+});

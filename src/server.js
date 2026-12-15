@@ -6109,7 +6109,7 @@ async function completeSnapshot(target,maxBytes=0){
   }finally{for(const ext of ['','-wal','-shm','-journal'])fs.rmSync(file+ext,{force:true});}
 }
 // Off-site copies (external folder / S3) of the daily snapshot; see src/backup-offsite.js (fork addition).
-const offsite=OFFSITE.createOffsite({dataDir:DATA_DIR,getMeta,setMeta,log,snapshot:f=>completeSnapshot(f),defaultExtDir:process.env.XERP_BACKUP_DIR||'',docker:process.env.XERP_PLAT==='docker'});
+const offsite=OFFSITE.createOffsite({dataDir:DATA_DIR,getMeta,setMeta,log,snapshot:f=>completeSnapshot(f),defaultExtDir:process.env.XERP_BACKUP_DIR||'',docker:process.env.XERP_PLAT==='docker',extraFiles:()=>archive.backupFiles()});
 // Year / quarter archiving of settled history; see src/archive.js (fork addition).
 const archive=ARCHIVE_MOD.createArchive({db,dataDir:DATA_DIR,getMeta,setMeta,uid,log,today,round2,orderTotal,ppRemaining,
   financeCurrency:o=>FX.finance(fxSettings(),o),convertToCny:(v,c)=>fxConvert(v,c,'CNY'),snapshot:f=>completeSnapshot(f),backupDir:BACKUP_DIR});
@@ -8978,7 +8978,9 @@ function pmRestoreDatabase(tmp,ctx) {
     }
     const n = t => { try { return db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n; } catch (e) { return 0; } };
     log(`云备份恢复完成：商品 ${n('docs')} 条文档，账号 ${n('users')} 个，恢复前本地备份 ${pre}`);
-    return { ok: true, preBackup: pre, docs: n('docs'), users: n('users') };
+    // Archive files must match the restored database (fork addition, see src/archive.js).
+    let archiveCheck = null; try { archiveCheck = archive.reconcile(); } catch (e) { log('归档核对失败：' + e.message); }
+    return { ok: true, preBackup: pre, docs: n('docs'), users: n('users'), archiveCheck };
   } finally {
     try { if (src) src.close(); } catch (e) {}
     try { fs.unlinkSync(tmp); } catch (e) {}
@@ -12995,7 +12997,11 @@ route('GET','/api/offsite-backups',()=>offsite.list(),{admin:true});
 route('POST','/api/offsite-backups/restore',async ctx=>{
  const b=ctx.body,name=String(b.name||'');if(b.confirm!==name)fail('请填写备份文件名确认覆盖恢复');
  const tmp=await offsite.fetchForRestore(b.source,name,b.passphrase);
- try{const r=pmRestoreDatabase(tmp,ctx);audit(ctx,'异地备份恢复',(b.source==='s3'?'S3':'外部文件夹')+' '+name);return r;}
+ try{const r=pmRestoreDatabase(tmp,ctx);audit(ctx,'异地备份恢复',(b.source==='s3'?'S3':'外部文件夹')+' '+name);
+  // Archive years the restored database needs but this machine lacks: fetch them from the same source.
+  for(const year of r.archiveCheck?.missing||[]){try{const f=await offsite.fetchExtra(b.source,'archive-'+year,b.passphrase);if(f)try{archive.importYear(f,year);}finally{for(const x of ['','-wal','-shm'])fs.rmSync(f+x,{force:true});}}catch(e){log('取回归档失败：'+year+' '+e.message);}}
+  if(r.archiveCheck?.missing?.length)r.archiveCheck=archive.reconcile();
+  return r;}
  finally{for(const x of ['','-wal','-shm'])fs.rmSync(tmp+x,{force:true});}
 },{admin:true});
 function uxLandedCost(ctx,kind,items,old,src){

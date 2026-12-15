@@ -169,7 +169,7 @@ function mountedFromHost(dir) {
   } catch { return true; }
 }
 /* ---------- the service ---------- */
-function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir = '', docker = false }) {
+function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir = '', docker = false, extraFiles = () => [] }) {
   const config = () => normalize(getMeta('offsiteBackup', {}), {}, { extDir: defaultExtDir });
   const status = () => getMeta('offsiteBackupStatus', {});
   const setStatus = (target, s) => setMeta('offsiteBackupStatus', { ...status(), [target]: { ...s, at: new Date().toISOString() } });
@@ -196,6 +196,50 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
       }
     }
   }
+  // Extra files that change rarely (the yearly archive files): sent again only when their token (or
+  // the encryption setting) changed since the last successful send to that target.
+  const EXTRA_RE = /^archive-\d{4}$/;
+  async function shipExtras(target, c, prev) {
+    const out = { ...(prev || {}) }, encrypt = !!c.passphrase;
+    for (const f of extraFiles()) {
+      if (!EXTRA_RE.test(f.name)) continue;
+      const token = f.token + (encrypt ? ':e' : '');
+      if (out[f.name] === token) continue;
+      const plain = tmpFile('extra') + '.db', enc = encrypt ? tmpFile('extra-enc') : null;
+      try {
+        f.make(plain);
+        if (enc) await encryptFile(plain, enc, c.passphrase);
+        const name = f.name + (encrypt ? '.xbk' : '.db'), other = f.name + (encrypt ? '.db' : '.xbk');
+        if (target === 'ext') {
+          fs.mkdirSync(c.ext.dir, { recursive: true });
+          const final = path.join(c.ext.dir, name);
+          fs.copyFileSync(enc || plain, final + '.part'); fs.renameSync(final + '.part', final);
+          fs.rmSync(path.join(c.ext.dir, other), { force: true });
+        } else {
+          await s3Request(c.s3, 'PUT', c.s3.prefix + name, { file: enc || plain });
+          await s3Request(c.s3, 'DELETE', c.s3.prefix + other, { timeout: 60e3 }).catch(() => {});
+        }
+        out[f.name] = token;
+      } finally { for (const x of [plain, enc]) if (x) fs.rmSync(x, { force: true }); }
+    }
+    return out;
+  }
+  // Fetch an extra file (e.g. archive-2023) back as a plain database, or null when the source has none.
+  async function fetchExtra(source, name, passphrase) {
+    if (!EXTRA_RE.test(String(name))) throw new BackupError('备份不存在', 404);
+    const c = config(), raw = tmpFile('xget'), plain = tmpFile('xplain') + '.db';
+    try {
+      for (const n of [name + '.xbk', name + '.db']) {
+        if (source === 'ext') { const f = path.join(c.ext.dir || '', n); if (!c.ext.dir || !fs.existsSync(f) || !fs.lstatSync(f).isFile()) continue; fs.copyFileSync(f, raw); }
+        else if (source === 's3') { try { await s3Request(c.s3, 'GET', c.s3.prefix + n, { out: raw }); } catch (e) { if (/ 404/.test(e.message)) continue; throw e; } }
+        else return null;
+        if (isEncrypted(raw)) await decryptFile(raw, plain, passphrase || c.passphrase); else fs.renameSync(raw, plain);
+        return plain;
+      }
+      return null;
+    } catch (e) { fs.rmSync(plain, { force: true }); throw e; }
+    finally { fs.rmSync(raw, { force: true }); }
+  }
   // Ship one snapshot file to every enabled target. Each target records its own result.
   async function ship(snapshotFile, { only } = {}) {
     const c = config(), now = new Date(), targets = ['ext', 's3'].filter(t => c[t].enabled && (!only || only === t));
@@ -205,8 +249,8 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
     const result = {};
     try {
       for (const t of targets) {
-        try { await shipTo(t, c, snapshotFile, encFile, name, now.getTime()); setStatus(t, { ok: true, name, date: localDay(now) }); result[t] = { ok: true, name }; log(`异地备份完成（${t}）：${name}`); }
-        catch (e) { setStatus(t, { ok: false, error: e.message, date: localDay(now) }); result[t] = { ok: false, error: e.message }; log(`异地备份失败（${t}）：${e.message}`); }
+        try { await shipTo(t, c, snapshotFile, encFile, name, now.getTime()); const archives = await shipExtras(t, c, status()[t]?.archives); setStatus(t, { ok: true, name, date: localDay(now), archives }); result[t] = { ok: true, name }; log(`异地备份完成（${t}）：${name}`); }
+        catch (e) { setStatus(t, { ok: false, error: e.message, date: localDay(now), archives: status()[t]?.archives }); result[t] = { ok: false, error: e.message }; log(`异地备份失败（${t}）：${e.message}`); }
       }
     } finally { if (encFile) fs.rmSync(encFile, { force: true }); }
     return result;
@@ -292,7 +336,7 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
     return view();
   }
   const view = () => { const c = config(); return { ...publicView(c), status: status(), defaultExtDir, docker, extMounted: !docker || !c.ext.dir || mountedFromHost(c.ext.dir), running: !!running }; };
-  return { view, save, tick, runNow, list, fetchForRestore, testS3, BackupError };
+  return { view, save, tick, runNow, list, fetchForRestore, fetchExtra, testS3, BackupError };
 }
 
 module.exports = { createOffsite, mountedFromHost, encryptFile, decryptFile, isEncrypted, s3Request, s3List, s3Sign, s3Target, normalize, publicView, NAME_RE, BackupError };
