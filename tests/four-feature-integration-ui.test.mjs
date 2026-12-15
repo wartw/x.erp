@@ -28,7 +28,7 @@ test('merged settings render both language and FX controls; saving language reta
  const {c,nodes,storage}=context();await language(c);
  run(c,slice('function pageSettings()','/* ---------- 打印模板设置 ---------- */'));c.pageSettings();
  const markup=nodes['#setBody'].innerHTML;for(const id of ['sLanguage','fxPurchase','fxSales','fxRate','fxSave'])assert.ok(markup.includes('id="'+id+'"'),id);
- assert.equal((markup.match(/id="fxPurchase"[\s\S]*?<\/select>/)[0].match(/<option /g)||[]).length,10);
+ assert.equal((markup.match(/id="fxPurchase"[\s\S]*?<\/select>/)[0].match(/<option /g)||[]).length,20);  // fork: TWD and other Bank of Taiwan currencies added
  assert.equal(c.XerpI18n.text('采购人民币 / 销售菲币'),'Purchases in CNY / Sales in PHP');
  run(c,slice('function refreshI18nBusiness(','async function initInterfaceLanguage('));run(c,slice('function savePrefs()','function busy('));
  Object.assign(nodes['#sLanguage']??(nodes['#sLanguage']={}),{value:'en'});nodes['#sTheme']={value:'dark'};nodes['#sSide']={value:'light'};nodes['#sPs']={value:'20'};

@@ -117,7 +117,7 @@ test('archive module is shipped and documented', () => {
   for (const f of ['Dockerfile', '.dockerignore', 'windows/build-windows.ps1', 'fnos/build-fnos.ps1']) assert.match(fs.readFileSync(path.join(root, f), 'utf8'), /archive\.js/, f);
   const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
   assert.match(html, /\+ acctCarry\(a\)\)\.toFixed\(2\)/, 'front-end balance adds the archived carry');
-  assert.match(fs.readFileSync(path.join(root, 'src/server.js'), 'utf8'), /a\.archiveCarry \|\| \{\}\), \(\[c, v\]\) => fxConvert\(v, c, 'CNY'\)/, 'server balance adds it too');
+  assert.match(fs.readFileSync(path.join(root, 'src/server.js'), 'utf8'), /a\.archiveCarry \|\| \{\}\), \(\[c, v\]\) => fxConvert\(v, c, BASE_CUR\(\)\)/, 'server balance adds it too');
 });
 
 test('archive files travel with off-site backups and match the restored database', async t => {

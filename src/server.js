@@ -29,6 +29,7 @@ const ARCHIVE_MOD=require('./archive');
 const AUTHF=require('./auth-factors');
 const fxSettings=()=>getMeta('settings',{});
 const fxConvert=(amount,from,to)=>FX.convert(amount,from,to,fxSettings());
+const BASE_CUR=()=>FX.base(fxSettings());  // fork: configurable base currency (src/currency.js)
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 
@@ -767,9 +768,9 @@ function pickAccount(b, keep) {
 }
 const acctBalance = id => {
   const a = get('accounts', id); if (!a) return 0;
-  return round2((a.opening || 0) + sum(list('finance').filter(f => f.account === id && !f.nonCash && f.category !== '固定资产折旧'), f => fxConvert(f.type === 'income' ? f.amount : -f.amount,FX.finance(fxSettings(),f),'CNY'))
+  return round2((a.opening || 0) + sum(list('finance').filter(f => f.account === id && !f.nonCash && f.category !== '固定资产折旧'), f => fxConvert(f.type === 'income' ? f.amount : -f.amount,FX.finance(fxSettings(),f),BASE_CUR()))
     + sum(list('acctTransfers').filter(t => t.to === id), t => t.amount) - sum(list('acctTransfers').filter(t => t.from === id), t => t.amount)
-    + sum(Object.entries(a.archiveCarry || {}), ([c, v]) => fxConvert(v, c, 'CNY')));  // archived history (fork addition)
+    + sum(Object.entries(a.archiveCarry || {}), ([c, v]) => fxConvert(v, c, BASE_CUR())));  // archived history (fork addition)
 };
 function saveAccount(ctx, id) {
   const b = ctx.body, name = str(b.name, 30) || fail('请填写账户名称');
@@ -5016,7 +5017,7 @@ function visibleData(ctx) {
 }
 
 const AUTO_CATS = [...Object.values(ORD).map(C => C.fin[1]), '农产品收购'];  // 单据自动生成的科目，手工不能记
-function cleanFinance(b, keep, previousCurrency = 'CNY') {
+function cleanFinance(b, keep, previousCurrency = BASE_CUR()) {
   const type = b.type === 'income' ? 'income' : b.type === 'expense' ? 'expense' : fail('收支类型不正确');
   const category = str(b.category, 20) || fail('请填写科目');
   if (AUTO_CATS.includes(category)) fail(`「${category}」由单据自动生成，请到对应单据里登记`);
@@ -5024,8 +5025,13 @@ function cleanFinance(b, keep, previousCurrency = 'CNY') {
   if (!Number.isFinite(amount) || !(amount > 0) || !Number.isSafeInteger(Math.round(amount * 100))) fail('金额必须大于 0 且不能超出安全范围');
   if (!isDate(b.date)) fail('日期格式不正确');
   const cur = b.currency === undefined ? previousCurrency : str(b.currency, 8).toUpperCase();
+  if (fxSettings().currency?.base) {  // fork: any currency with a rate against the base currency
+    if (!FX.currencies[cur]) fail('不支持的币种：' + cur);
+    if (cur !== BASE_CUR() && !(fxSettings().currency.rates?.[cur] > 0)) fail('请先在系统设置中填写 ' + cur + ' 的汇率');
+  } else {
   if (!['CNY', 'PHP'].includes(cur)) fail('暂仅支持 CNY / PHP 币种');
-  if (cur === 'PHP' && !(getMeta('settings', {}).currency?.cnyToPhp > 0)) fail('请先在系统设置中开启多币种并配置人民币与菲律宾比索汇率');
+    if (cur === 'PHP' && !(getMeta('settings', {}).currency?.cnyToPhp > 0)) fail('请先在系统设置中开启多币种并配置人民币与菲律宾比索汇率');
+  }
   const a = pickAccount(b, keep);
   return { date: b.date, type, category, amount, currency: cur, account: a.id, method: a.kind, note: str(b.note) };
 }
@@ -6126,7 +6132,7 @@ async function completeSnapshot(target,maxBytes=0){
 const offsite=OFFSITE.createOffsite({dataDir:DATA_DIR,getMeta,setMeta,log,snapshot:f=>completeSnapshot(f),defaultExtDir:process.env.XERP_BACKUP_DIR||'',docker:process.env.XERP_PLAT==='docker',extraFiles:()=>archive.backupFiles()});
 // Year / quarter archiving of settled history; see src/archive.js (fork addition).
 const archive=ARCHIVE_MOD.createArchive({db,dataDir:DATA_DIR,getMeta,setMeta,uid,log,today,round2,orderTotal,ppRemaining,
-  financeCurrency:o=>FX.finance(fxSettings(),o),convertToCny:(v,c)=>fxConvert(v,c,'CNY'),snapshot:f=>completeSnapshot(f),backupDir:BACKUP_DIR});
+  financeCurrency:o=>FX.finance(fxSettings(),o),convertToCny:(v,c)=>fxConvert(v,c,BASE_CUR()),baseCurrency:BASE_CUR,snapshot:f=>completeSnapshot(f),backupDir:BACKUP_DIR});
 let dailyBackup;
 async function autoBackup(manual=false) {
   try {
@@ -7286,7 +7292,7 @@ function pmReport(ctx) {
   const entries = pmRows('cost_entries', p.id),
     period = entries.filter((e) => (!from || e.date >= from) && (!to || e.date <= to)),
     totals = {};
-  for (const e of period) totals[e.bucket] = pmSum([totals[e.bucket] || 0, e.bucket==='revenue' ? FX.convertCents(e.amountCents,FX.sales(fxSettings()),'CNY',fxSettings()) : e.amountCents]);
+  for (const e of period) totals[e.bucket] = pmSum([totals[e.bucket] || 0, e.bucket==='revenue' ? FX.convertCents(e.amountCents,FX.sales(fxSettings()),BASE_CUR(),fxSettings()) : e.amountCents]);
   const direct = pmSum(
       ['directLabor', 'direct_external', 'direct_overhead', 'direct_expense', 'direct_material'].map(
         (k) => totals[k] || 0,
@@ -7330,8 +7336,8 @@ function pmReport(ctx) {
     from,
     to,
     totals,
-    currency:'CNY',exchangeRate:fxSettings().currency?.cnyToPhp??null,
-    entries: period.map(e=>e.bucket==='revenue'?{...e,originalCurrency:FX.sales(fxSettings()),originalAmountCents:e.amountCents,amountCents:FX.convertCents(e.amountCents,FX.sales(fxSettings()),'CNY',fxSettings())}:e),
+    currency:BASE_CUR(),exchangeRate:fxSettings().currency?.cnyToPhp??null,
+    entries: period.map(e=>e.bucket==='revenue'?{...e,originalCurrency:FX.sales(fxSettings()),originalAmountCents:e.amountCents,amountCents:FX.convertCents(e.amountCents,FX.sales(fxSettings()),BASE_CUR(),fxSettings())}:e),
     actualIncurredCents: incurred,
     revenueCents: revenue,
     cogsCents: cogs,
@@ -12485,7 +12491,7 @@ function notifyText(conf = notifyConf()) {
     const receiv = round2(list('sales').filter(effective).reduce((x, o) => x + Math.max(0, orderTotal(o) - (o.received || 0)), 0));
     const lowN = list('products').filter(p => p.safety > 0 && p.stock < p.safety).length;
     const value=o=>sum(o.items||[],i=>(+i.qty||0)*(+i.cost||0));
-    const cost = fxConvert(round2(sum(sales,value)-sum(returns,value)),'CNY',FX.sales(s));
+    const cost = fxConvert(round2(sum(sales,value)-sum(returns,value)),BASE_CUR(),FX.sales(s));
     const gp = round2(amt - cost), gpRate = amt > 0 ? (gp / amt * 100) : 0;
     const tops = new Map();
     for (const o of sales) for (const i of (o.items || [])) {
@@ -12858,7 +12864,7 @@ route('POST','/api/mixed-payments/:kind/:id',ctx=>{
   });
 });
 route('POST','/api/bank-statements',ctx=>gap.request(ctx,'bank-statement-import',()=>{
-  const b=ctx.body,account=pickAccount({account:b.account});if(b.currency&&b.currency!=='CNY')fail('资金账户账单请按 CNY 金额导入');if(!Array.isArray(b.rows)||!b.rows.length||b.rows.length>10000)fail('账单需 1～10000 行');
+  const b=ctx.body,account=pickAccount({account:b.account});if(b.currency&&b.currency!==BASE_CUR())fail('资金账户账单请按 '+BASE_CUR()+' 金额导入');if(!Array.isArray(b.rows)||!b.rows.length||b.rows.length>10000)fail('账单需 1～10000 行');
   const imported=new Set(list('bankStatements').filter(s=>s.account===account.id).flatMap(s=>s.rows.map(x=>x.externalId)));
   const seen=new Set(),rows=b.rows.map((r,i)=>{
     if(!isDate(r.date)||r.date>today()||!['income','expense'].includes(r.type))fail(`第 ${i+1} 行日期或方向不正确`);
@@ -12868,9 +12874,9 @@ route('POST','/api/bank-statements',ctx=>gap.request(ctx,'bank-statement-import'
     if(imported.has(externalId))fail('渠道流水已导入：'+externalId,409);
     return {id:uid(),externalId,date:r.date,type:r.type,amountCents:cents,note:str(r.note,500),matches:[],status:'未匹配'};
   });
-  const record={id:uid(),currency:'CNY',account:account.id,name:str(b.name,100),rows,creatorId:ctx.user.id,createdAt:new Date().toISOString(),version:1};put('bankStatements',record);audit(ctx,'导入资金账单',account.name+' '+rows.length+' 行');return record;
+  const record={id:uid(),currency:BASE_CUR(),account:account.id,name:str(b.name,100),rows,creatorId:ctx.user.id,createdAt:new Date().toISOString(),version:1};put('bankStatements',record);audit(ctx,'导入资金账单',account.name+' '+rows.length+' 行');return record;
 }),{perm:'finance'});
-function uxStatementFlowCents(f) { return FX.convertCents(gap.money.cents(f.amount), FX.finance(fxSettings(), f), 'CNY', fxSettings()); }
+function uxStatementFlowCents(f) { return FX.convertCents(gap.money.cents(f.amount), FX.finance(fxSettings(), f), BASE_CUR(), fxSettings()); }
 function uxStatementView(s){return {...s,rows:s.rows.map(r=>{if(!r.matches?.length)return r;const flows=r.matches.map(id=>get('finance',id)),valid=flows.every(f=>f&&!f.nonCash&&f.account===s.account&&f.type===r.type)&&flows.reduce((n,f)=>n+uxStatementFlowCents(f),0)===r.amountCents;return {...r,status:valid?'已勾对':'待复核（原流水已变化）'};})};}
 route('GET','/api/bank-statements/:id',ctx=>{
   const s=uxStatementView(get('bankStatements',ctx.params.id)||fail('账单不存在',404));

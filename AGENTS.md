@@ -57,6 +57,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | 兩步驟驗證（TOTP＋備用碼）與通行金鑰（WebAuthn），入口與帳套伺服器各自檢查 | `src/auth-factors.js`；`src/server.js` 的 `factors`、`login` 的 `secondFactor`、`issueSession`、`/api/auth/*`；`src/portal.js` 的 `factors`、`portalAuthFactors`、`finishPortalLogin`（入口自己處理 `/api/auth/*`，不轉給帳套）；`src/index.html` 的 `afterLogin`、`passkeyLogin`、`uxAuthFactors`；`docs/login-security.md`；`tests/auth-factors.test.mjs` |
 | 預設帳套名稱「預設公司」（新安裝直接使用；從原作者版本升級、名稱沒改過的自動改名，使用者取的名稱不動） | `src/portal.js` 的 `DEFAULT_COMPANY_NAME`、`migrateDefaultCompanyName`；`tests/portal.test.mjs` 三處斷言改為「預設公司」；`tests/fork-default-company.test.mjs` |
 | 系統預設值跟著介面語言：首位管理員名稱「管理员」當介面文字翻譯（資料不改，原作者測試照舊）；列印簽名欄預設值在設定頁顯示為介面語言、未修改時仍存原文；繁體「製單」「經手」等也能自動填名 | `src/index.html` 的 `I18N_SYSTEM_NAMES`、`uiDefault`／`fromUiDefault`、`SIGN_TW`；`tests/fork-system-defaults.test.mjs` |
+| 可設定本位幣（本 fork 發行版為 TWD）與任意幣別匯率表；總帳自動核算支援所有有匯率的幣別，入帳時鎖定整張匯率表（`eventBase`／`eventRates`）。沒設定本位幣時行為與原作者相同（人民幣、人民幣對比索） | `src/currency.js`（`base`、`rates`、`finmindRate`）；`src/server.js` 的 `BASE_CUR`；`src/accounting.js` 的 `BASE`、`B`；`src/index.html` 的 `baseCurrency`、`currencyOptions`、`convertCurrency`；`tests/fork-currency.test.mjs` |
 | 年度／季度歸檔（已結清單據移到 `archive/<年>.db`；互相引用的單據一起移動；帳戶 `archiveCarry` 結轉、庫存 `归档结转` 流水；先備份、可撤銷最近一次；歷史查詢分頁、月度匯總、Excel） | `src/archive.js`（含 `backupFiles`／`reconcile`／`importYear`）；`src/server.js` 的 `archive`、`/api/archive*`、`pmRestoreDatabase` 結尾的 `archive.reconcile()`、異地還原取回缺少的歸檔年度、`acctBalance` 加 `archiveCarry`、主檔刪除檢查 `archive.references`；`src/index.html` 的 `acctCarry`、`uxArchiveAdmin`、`uxArchiveHistory`；`docs/archive.md`；`tests/archive.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
@@ -70,6 +71,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - 新增 `src/*.js` 模組時，要同時加進 `Dockerfile`、`.dockerignore`（白名單）、`windows/build-windows.ps1`、`fnos/build-fnos.ps1` 的複製清單（`backup-offsite` 測試會檢查）。異地備份是使用者自己的儲存，不是原作者的付費雲端，請勿和 3a 節混淆而刪除。
 - upstream 若修改帳戶餘額公式（前端 `acctBal`、伺服器 `acctBalance`）：一定要保留 `archiveCarry`（前端 `acctCarry(a)`），否則歸檔後餘額會少算。upstream 新增會「從全部歷史加總」的計算時，要確認歸檔後仍正確（見 `docs/archive.md`）。
 - upstream 若修改登入（伺服器 `login`、入口 `/api/portal/login`、前端 `doLogin`）：要保留兩步驟驗證檢查（`secondFactor`）與預設密碼的本機限制；入口登入成功後的流程在 `finishPortalLogin`，原作者改那段時要搬進去。
+- **幣別**：程式裡代表「本位幣」的地方一律用 `BASE_CUR()`（伺服器）、`BASE`／`B`（總帳）、`baseCurrency()`（前端），不要寫死 `'CNY'`；只有原作者的人民幣對比索相容路徑保留 `'CNY'`／`'PHP'`。原作者測試會把前端單一函式抽到隔離環境執行，所以被抽出的函式裡要寫成 `typeof baseCurrency==='function'?baseCurrency():'CNY'`。`four-feature-integration-ui` 的幣別選項數改為 20（新增新台幣等）。
 - upstream 若修改 `/api/data` 或前端 `reload()`：保留協定 2（只傳變更），不要改回每次下載全部資料。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
 

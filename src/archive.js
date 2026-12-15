@@ -37,7 +37,7 @@ function periodRange(period) {
   return { year: y, quarter: q, start, end: `${y}-${pad(endMonth)}-${pad(endDay)}` };
 }
 
-function createArchive({ db, dataDir, getMeta, setMeta, uid, log, today, round2, orderTotal, ppRemaining, financeCurrency, convertToCny, snapshot, backupDir }) {
+function createArchive({ db, dataDir, getMeta, setMeta, uid, log, today, round2, orderTotal, ppRemaining, financeCurrency, convertToCny, snapshot, backupDir, baseCurrency = () => 'CNY' }) {
   const dir = path.join(dataDir, 'archive');
   const runs = () => getMeta('archiveRuns', []);
   const S = {
@@ -135,7 +135,7 @@ function createArchive({ db, dataDir, getMeta, setMeta, uid, log, today, round2,
     for (const p of chosen) {
       const o = p.o;
       if (p.col === 'finance' && !o.nonCash && o.category !== '固定资产折旧') add(o.account, financeCurrency(o), (o.type === 'income' ? 1 : -1) * (+o.amount || 0));
-      if (p.col === 'acctTransfers') { add(o.to, 'CNY', +o.amount || 0); add(o.from, 'CNY', -(+o.amount || 0)); }
+      if (p.col === 'acctTransfers') { const b = baseCurrency(); add(o.to, b, +o.amount || 0); add(o.from, b, -(+o.amount || 0)); }
       if (p.col === 'stockLogs' && o.costAfter != null && o.productId) {
         const k = (o.date || '') + (o.time || '') + o.id, prev = lastCost.get(o.productId);
         if (!prev || k > prev.k) lastCost.set(o.productId, { k, costAfter: o.costAfter });
@@ -265,8 +265,8 @@ function createArchive({ db, dataDir, getMeta, setMeta, uid, log, today, round2,
       for (const r of a.prepare("SELECT col, data, date FROM docs WHERE col IN ('sales','salesReturns','purchases','purchaseReturns','finance')").iterate()) {
         const o = JSON.parse(r.data); if (!r.date || o.status === '已作废') continue;
         const x = m(r.date);
-        if (r.col === 'sales') { x.sales += convertToCny(orderTotal(o), o.currency || 'CNY'); x.salesCount++; }
-        else if (r.col === 'salesReturns') x.salesReturns += convertToCny(orderTotal(o), o.currency || 'CNY');
+        if (r.col === 'sales') { x.sales += convertToCny(orderTotal(o), o.currency || baseCurrency()); x.salesCount++; }
+        else if (r.col === 'salesReturns') x.salesReturns += convertToCny(orderTotal(o), o.currency || baseCurrency());
         else if (r.col === 'purchases') { x.purchases += orderTotal(o); x.purchaseCount++; }
         else if (r.col === 'purchaseReturns') x.purchaseReturns += orderTotal(o);
         else if (!o.nonCash) x[o.type === 'income' ? 'income' : 'expense'] += convertToCny(+o.amount || 0, financeCurrency(o));

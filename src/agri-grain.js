@@ -92,7 +92,7 @@ exports.create=function(d){
  function pricing(ctx,productId,partyId,quantity,unit){
   const p=get('products',productId)||fail('商品不存在',404),c=get('customers',partyId)||fail('客户不存在',404);if(!d.canSeeCustomer(c,ctx))fail('无权访问客户',403);if(p.archived)fail('商品已停用');const l=d.unitQty(p,{qty:quantity,unit});
   const rules=list('priceRules').filter(r=>r.enabled&&r.productId===p.id&&(!r.level||r.level===c.level)&&l.qty>=r.minQty).sort((a,b)=>Number(!!b.level)-Number(!!a.level)||b.minQty-a.minQty);const rule=rules[0];if(!rule)return {matched:false};
-  const fx=require('./currency'),cost=fx.unit(p.cost,'CNY',fx.sales(d.settings()),d.settings());
+  const fx=require('./currency'),cost=fx.unit(p.cost,fx.base(d.settings()),fx.sales(d.settings()),d.settings());
   const price=rule.mode==='margin'?cost/(1-rule.percent/100):cost*(1+rule.percent/100),scaled=Math.round(price*(l.rate||1)*10000)/10000;if(!Number.isSafeInteger(Math.round(scaled*10000)))fail('定价超出精确范围');return {matched:true,price:scaled,unit:l.unit,level:c.level||'',ruleId:rule.id};
  }
  route('GET','/api/price-rules',ctx=>{if(!has(ctx,'inv.cost')||!has(ctx,'prod.edit'))fail('维护成本定价需要商品编辑和成本权限',403);return list('priceRules');},{perm:'sales'});
@@ -106,7 +106,7 @@ exports.create=function(d){
   }else if(link.kind==='grain'){partyType=o.partyType||(o.dir==='out'?'customer':'supplier');partyId=o.partyId||'';partyName=o.farmerName;amount=o.totalAmount;items=[{productId:o.productId,qty:o.netWeight,unit:o.weightUnit||o.unit,price:o.unitPrice}];}
   else{partyType=link.kind==='sales'?'customer':'supplier';partyId=o.customerId||o.supplierId;partyName=get(partyType==='customer'?'customers':'suppliers',partyId)?.name||'';amount=d.orderTotal(o);}
   if(partyType==='customer'&&partyId&&!d.canSeeCustomer(get('customers',partyId),ctx))fail('无权访问来源客户',403);
-  const currency=link.kind==='sales'?o.currency||'CNY':link.kind==='stock'?(o.currency||(o.srcOrderKind==='sales'?get('sales',o.srcOrderId)?.currency:null)||'CNY'):'CNY';
+  const B=require('./currency').base(d.settings()),currency=link.kind==='sales'?o.currency||B:link.kind==='stock'?(o.currency||(o.srcOrderKind==='sales'?get('sales',o.srcOrderId)?.currency:null)||B):B;
   return {currency,kind:link.kind,id:o.id,no:o.no,date:o.date,version:o.version||0,partyType,partyId,partyName,amount,status:o.status,items:items.map(i=>({productId:i.productId,name:get('products',i.productId)?.name||i.name||'',unit:i.unit||get('products',i.productId)?.unit||'',qty:i.uqty??i.qty,price:link.kind==='stock'&&o.dir==='out'?(i.usale??(i.sale||0)*(i.rate||1)):i.uprice??i.price,amount:i.tax?.grossCents!=null?i.tax.grossCents/100:((i.qty||0)*(link.kind==='stock'&&o.dir==='out'?(i.sale??0):(i.price??0))-(i.lineDiscount||0))}))};
  }
  function sources(ctx,links){if(!Array.isArray(links)||!links.length||links.length>100||new Set(links.map(l=>l.kind+':'+l.id)).size!==links.length)fail('请选择 1～100 张不同来源单');const rows=links.map(l=>source(ctx,l)),f=rows[0];for(const l of links.filter(x=>x.kind==='stock')){const sd=get('stockDocs',l.id);if(links.some(x=>x.id===sd.srcOrderId&&x.kind!=="stock"))fail('不能同时选择原单及其出入库单，避免金额重复');}if(rows.some(r=>r.partyType!==f.partyType||r.partyId!==f.partyId||r.partyName!==f.partyName))fail('合并合同必须为同一往来单位');if(rows.some(r=>r.currency!==f.currency))fail('合同来源币种不同，请分开签订');return rows;}
