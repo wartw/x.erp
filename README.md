@@ -80,7 +80,7 @@
 node src/portal.js --data ./data --port 8686
 ```
 
-瀏覽器開啟 `http://127.0.0.1:8686`，預設帳號 `admin` / `admin123`，首次登入後請立即修改。閘道會從 `9001` 起為各公司分配本機內部連接埠，可用 `--base-port 9100` 改起始連接埠；這些內部連接埠只監聽 `127.0.0.1`。
+瀏覽器開啟 `http://127.0.0.1:8686`，帳號 `admin`，密碼為安裝時設定的密碼；沒有設定時預設為 `admin123`，但本 fork 限制預設密碼**只能在伺服器本機登入**，登入後請立即修改。閘道會從 `9001` 起為各公司分配本機內部連接埠，可用 `--base-port 9100` 改起始連接埠；這些內部連接埠只監聽 `127.0.0.1`。
 
 ## Docker 部署（群暉 / 威聯通 / Unraid / 綠聯 / 極空間等）
 
@@ -93,7 +93,7 @@ docker run -d --name xerp --restart unless-stopped \
   ghcr.io/wartw/xerp:latest
 ```
 
-或者用儲存庫裡的 [`docker-compose.yml`](docker-compose.yml)：`docker compose up -d`。瀏覽器開啟 `http://NAS地址:8686`，帳號 `admin`，密碼是 `XERP_ADMIN_PASSWORD`（不設定則為 `admin123`，登入後請及時修改；這個變數只在第一次啟動時生效）。
+或者用儲存庫裡的 [`docker-compose.yml`](docker-compose.yml)：`docker compose up -d`。瀏覽器開啟 `http://NAS地址:8686`，帳號 `admin`，密碼是 `XERP_ADMIN_PASSWORD`（**請務必設定**；不設定時預設 `admin123` 只能在伺服器本機登入，從 NAS 以外的電腦會被拒絕。忘記或沒設定時，在資料資料夾放一個 `admin-password.txt`，內容寫新密碼，重啟容器即可重設；`XERP_ADMIN_PASSWORD` 只在第一次啟動時生效）。
 
 - **升級**：`docker pull ghcr.io/wartw/xerp:latest` 後重建容器（compose：`docker compose pull && docker compose up -d`）
 - **連不上 ghcr.io 時**：到 [Releases](https://github.com/wartw/x.erp/releases/latest) 下載離線映像包 `xerp-<版本>-docker-amd64.tar.gz`（ARM 裝置用 `arm64`），執行 `docker load -i xerp-<版本>-docker-amd64.tar.gz` 匯入，之後同上

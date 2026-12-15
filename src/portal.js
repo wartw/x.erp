@@ -454,6 +454,8 @@ const server = http.createServer(async (req, res) => {
       if (!user) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
       const a = Buffer.from(hashPwd(String(b.password || ''), user.salt).hash, 'hex'), h = Buffer.from(user.hash || '', 'hex');
       if (a.length !== h.length || !crypto.timingSafeEqual(a, h)) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
+      // Fork hardening: the public default password works only from the server itself (see AGENTS.md).
+      if (process.env.XERP_DEMO !== '1' && String(b.password || '') === 'admin123' && !/^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(portalClientIp(req))) return json(res, 403, { error: '默认密码 admin123 只能在服务器本机登录。请在本机登录后修改密码，或在数据目录放入 admin-password.txt（内容为新密码）后重启服务' });
       loginFails.delete(limitKey);
       if (uname) loginFails.delete(unameKey);
       let c;

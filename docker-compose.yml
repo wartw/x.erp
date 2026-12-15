@@ -1,5 +1,6 @@
 # x.erp：docker compose up -d，然后浏览器打开 http://NAS地址:8686
-# 首次登录账号 admin，密码见 XERP_ADMIN_PASSWORD（不设置则为 admin123，登录后请及时修改）
+# 首次登录账号 admin，密码见 XERP_ADMIN_PASSWORD（请务必设置；不设置时默认密码 admin123 只能在服务器本机登录）
+# 忘记密码：在 xerp-data 放 admin-password.txt（内容为新密码）后重启容器
 services:
   xerp:
     image: ghcr.io/wartw/xerp:latest
