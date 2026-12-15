@@ -1,0 +1,39 @@
+// Fork guard: four-part versions (upstream version + fork revision, e.g. 2.21.5.1) must stay
+// consistent across files and compare/encode correctly so every client sees revisions as updates.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+const code = v => { const p = v.split('.').map(Number); return p[0] * 1e6 + p[1] * 1e4 + p[2] * 100 + (p[3] || 0); };
+
+test('version is identical in server, UI, fnOS manifest and both Android manifests', () => {
+  const v = /const VERSION = '([\d.]+)'/.exec(read('src/server.js'))[1];
+  assert.match(v, /^\d+\.\d+\.\d+(\.\d+)?$/);
+  assert.match(read('src/index.html'), new RegExp(`<span id="sideVer">v${v.replace(/\./g, '\\.')}</span>`));
+  assert.equal(/^version\s*=\s*(.+)$/m.exec(read('fnos/pkg/manifest'))[1].trim(), v);
+  for (const f of ['android/AndroidManifest.xml', 'android-scanner/AndroidManifest.xml']) {
+    const m = read(f);
+    assert.equal(/android:versionName="([^"]+)"/.exec(m)[1], v, f);
+    assert.equal(Number(/android:versionCode="(\d+)"/.exec(m)[1]), code(v), f + ' versionCode = a*1e6 + b*1e4 + c*100 + d');
+  }
+});
+
+test('versionCode formula is the four-part one everywhere', () => {
+  for (const f of ['android/build-android.ps1', 'android-scanner/build-scanner.ps1'])
+    assert.match(read(f), /\$VersionCode = \$v\[0\] \* 1000000 \+ \$v\[1\] \* 10000 \+ \$v\[2\] \* 100 \+ \$\(if \(\$v\.Count -gt 3\) \{ \$v\[3\] \} else \{ 0 \}\)/, f);
+  assert.match(read('tools/updates.mjs'), /\(vp\[0\] \|\| 0\) \* 1000000 \+ \(vp\[1\] \|\| 0\) \* 10000 \+ \(vp\[2\] \|\| 0\) \* 100 \+ \(vp\[3\] \|\| 0\)/);
+  assert.ok(code('2.21.5') < code('2.21.5.1') && code('2.21.5.1') < code('2.21.6') && 22105 < code('2.21.5.1'), 'revisions sort between upstream releases; old codes upgrade');
+});
+
+test('update comparison handles the fourth part (server, fnpack, Android)', () => {
+  const src = read('src/server.js');
+  const body = /const cmpVer = \(a, b\) => \{([\s\S]*?)\n\};/.exec(src)[1];
+  const cmpVer = new Function('a', 'b', body);
+  assert.ok(cmpVer('2.21.5.1', '2.21.5') > 0);
+  assert.ok(cmpVer('2.21.6', '2.21.5.1') > 0);
+  assert.equal(cmpVer('2.21.5', '2.21.5.0'), 0);
+  assert.ok(cmpVer('2.21.5.1', '2.21.5.2') < 0);
+  assert.match(read('tools/fnpack.mjs'), /i < Math\.max\(x\.length, y\.length, 3\)/);
+  assert.match(read('android/src/com/xerp/client/MainActivity.java'), /i < Math\.max\(Math\.max\(x\.length, y\.length\), 3\)/);
+});

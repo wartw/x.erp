@@ -720,7 +720,7 @@ public class MainActivity extends Activity {
 
     private static int compareVersion(String a, String b) {
         String[] x = String.valueOf(a).split("\\."), y = String.valueOf(b).split("\\.");
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < Math.max(Math.max(x.length, y.length), 3); i++) {
             int n = i < x.length ? parseInt(x[i]) : 0, m = i < y.length ? parseInt(y[i]) : 0;
             if (n != m) return n - m;
         }
