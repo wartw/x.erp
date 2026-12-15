@@ -59,6 +59,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | 系統預設值跟著介面語言：首位管理員名稱「管理员」當介面文字翻譯（資料不改，原作者測試照舊）；列印簽名欄預設值在設定頁顯示為介面語言、未修改時仍存原文；繁體「製單」「經手」等也能自動填名 | `src/index.html` 的 `I18N_SYSTEM_NAMES`、`uiDefault`／`fromUiDefault`、`SIGN_TW`；`tests/fork-system-defaults.test.mjs` |
 | 可設定本位幣（本 fork 發行版為 TWD）與任意幣別匯率表；總帳自動核算支援所有有匯率的幣別，入帳時鎖定整張匯率表（`eventBase`／`eventRates`）。沒設定本位幣時行為與原作者相同（人民幣、人民幣對比索） | `src/currency.js`（`base`、`rates`、`finmindRate`）；`src/server.js` 的 `forkBaseCurrency`（啟動時一次改標 CNY→TWD，先備份）、`refreshRates`／`/api/currency/refresh`（FinMind，**本 fork 唯一的對外連線，使用者要求、預設關閉、只送幣別代碼**）；發行版帶 `--base-currency TWD`（`Dockerfile`、`windows/xerp-service.ps1`、`fnos/pkg/cmd/main`）；前端 `fxRatesCard`、`curSym`；`docs/currency.md`；`src/server.js` 的 `BASE_CUR`；`src/accounting.js` 的 `BASE`、`B`；`src/index.html` 的 `baseCurrency`、`currencyOptions`、`convertCurrency`；`tests/fork-currency.test.mjs` |
 | 年度／季度歸檔（已結清單據移到 `archive/<年>.db`；互相引用的單據一起移動；帳戶 `archiveCarry` 結轉、庫存 `归档结转` 流水；先備份、可撤銷最近一次；歷史查詢分頁、月度匯總、Excel） | `src/archive.js`（含 `backupFiles`／`reconcile`／`importYear`）；`src/server.js` 的 `archive`、`/api/archive*`、`pmRestoreDatabase` 結尾的 `archive.reconcile()`、異地還原取回缺少的歸檔年度、`acctBalance` 加 `archiveCarry`、主檔刪除檢查 `archive.references`；`src/index.html` 的 `acctCarry`、`uxArchiveAdmin`、`uxArchiveHistory`；`docs/archive.md`；`tests/archive.test.mjs` |
+| Android 兩個 App 建置時轉成台灣繁體（`tools/zh-tw-android.mjs` + 已提交的 `tools/android-zh-TW.json`；`盘点中`、`在库`、`示例` 這些要和伺服器資料比對的字串不轉，見 `KEEP`）；伺服器收到 `X-Xerp-Lang: zh-TW` 時錯誤訊息轉繁體 | `tools/zh-tw-android.mjs`、`tools/android-zh-TW.json`、兩個 `build-*.ps1`、`src/server.js` `zhTwText`、`tests/android-zh-tw.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
@@ -132,3 +133,8 @@ This file governs every AI assistant working on this fork. Read it before making
   `node --test tests/i18n-en.test.mjs tests/i18n-zh-tw.test.mjs`
 - 其餘測試逐檔 `node tests/<name>.test.mjs`。合併 upstream 後要和合併前比對失敗清單，確認**沒有新增失敗**（部分測試需 build 產物或會偶發 SQLite `database is locked`，屬既有狀況）。
 - 不確定或可能破壞相容性時，先回報使用者再動手。
+
+### 同步原作者 Android 程式時
+
+- 原作者新增或修改 App 的中文字串後，執行 `node tools/zh-tw-android.mjs gen <OpenCC 字典資料夾>` 重新產生 `tools/android-zh-TW.json`，`node tools/zh-tw-android.mjs check` 要顯示全部涵蓋。
+- 新增「拿中文和伺服器資料比對」的程式碼時，`tests/android-zh-tw.test.mjs` 會失敗：判斷該字串是伺服器存的資料（加進 `KEEP`，不轉）還是 App 自己產生的文字（加進測試的 `REVIEWED`）。

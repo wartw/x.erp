@@ -27,6 +27,9 @@ Step "Building x.erp Scanner Android $Version ($VersionCode)"
 Remove-Item $B -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $B, $Dist, "$B\gen", "$B\classes", "$B\dex" | Out-Null
 Copy-Item (Join-Path $App 'res') "$B\res" -Recurse
+# Fork: Traditional Chinese (Taiwan) for the app texts, converted at build time (tools/zh-tw-android.mjs).
+& node (Join-Path $Root 'tools\zh-tw-android.mjs') apply (Join-Path $App 'src') "$B\src-tw" "$B\res"
+if ($LASTEXITCODE -ne 0) { throw 'zh-TW conversion failed' }
 
 # Generate redesigned launcher icon (emerald-teal squircle + viewfinder brackets + geometric X + barcode + gold laser)
 Step 'Generating launcher icons'
@@ -92,7 +95,7 @@ Run (Join-Path $Bt 'aapt2.exe') link -o "$B\base.apk" -I $AndroidJar --manifest 
   --version-code $VersionCode --version-name $Version --min-sdk-version 24 --target-sdk-version 36 "$B\res.zip"
 
 Step 'javac'
-$srcs = @(Get-ChildItem (Join-Path $App 'src'), "$B\gen" -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+$srcs = @(Get-ChildItem "$B\src-tw", "$B\gen" -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 Run (Join-Path $Jdk 'bin\javac.exe') -nowarn '-Xlint:-options' -encoding UTF-8 -source 8 -target 8 -bootclasspath "$AndroidJar;$(Join-Path $Bt 'core-lambda-stubs.jar')" -classpath $Zxing -d "$B\classes" @srcs
 
 Step 'd8'
