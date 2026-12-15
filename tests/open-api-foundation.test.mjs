@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { start, fixture, open, headers, canonicalTarget, signingText, transportAllowed } from './helpers/open-api.mjs';
 let h, f, sql;
-before(async () => { h = await start(); f = await fixture(h); sql = new DatabaseSync(path.join(h.dir, 'erp.db')); });
+before(async () => { h = await start(); f = await fixture(h); sql = new DatabaseSync(path.join(h.dir, 'erp.db')); sql.exec('PRAGMA busy_timeout=5000'); });  // fork: wait instead of failing when the server's daily snapshot holds the lock
 after(async () => { sql?.close(); await h?.close(); });
 const prefix = '/api/open/v1';
 

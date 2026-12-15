@@ -273,12 +273,27 @@ async function nextPort(exceptId, preferredPort) {
   }
   throw new Error('没有可用端口，请调整 --base-port');
 }
+// Fork: the default company is named in Traditional Chinese. A default company still carrying the
+// upstream name (never renamed) is renamed once, in the registry and in its own settings.
+const DEFAULT_COMPANY_NAME = '預設公司', UPSTREAM_DEFAULT_NAME = '\u9ed8\u8ba4\u516c\u53f8';
+function migrateDefaultCompanyName(c) {
+  if (!c || c.name !== UPSTREAM_DEFAULT_NAME) return c;
+  reg.prepare('UPDATE companies SET name = ? WHERE id = ?').run(DEFAULT_COMPANY_NAME, c.id);
+  if (fs.existsSync(path.join(c.dir, 'erp.db'))) {
+    const db = companyDb(c);
+    try {
+      const row = db.prepare("SELECT value FROM meta WHERE key = 'settings'").get(), s = row ? JSON.parse(row.value) : {};
+      if (!s.company || s.company === UPSTREAM_DEFAULT_NAME) { s.company = DEFAULT_COMPANY_NAME; db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?)").run(JSON.stringify(s)); }
+    } catch (e) { log('默认公司改名失败', e.message); } finally { db.close(); }
+  }
+  return companyById(c.id);
+}
 function ensureDefaultCompany() {
   let c = reg.prepare("SELECT * FROM companies WHERE code = 'default'").get();
   if (!c) {
     const id = uid('co');
     reg.prepare('INSERT INTO companies (id, code, name, dir, port, enabled, created) VALUES (?,?,?,?,?,?,?)')
-      .run(id, 'default', '默认公司', DATA_DIR, 9001, 1, new Date().toISOString());
+      .run(id, 'default', DEFAULT_COMPANY_NAME, DATA_DIR, 9001, 1, new Date().toISOString());
     c = companyById(id);
   }
   return c;
@@ -906,7 +921,7 @@ function resetAdminPassword(pwd) {
 }
 
 async function boot() {
-  const def = ensureDefaultCompany();
+  const def = migrateDefaultCompanyName(ensureDefaultCompany());
   let adminPwd = '', pwdReadErr = false;
   const pwdFiles = [arg('admin-password-file'), path.join(DATA_DIR, 'admin-password'), path.join(DATA_DIR, 'admin-password.txt')];
   for (const f of pwdFiles) {
