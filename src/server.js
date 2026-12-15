@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.21.7.3';
+const VERSION = '2.21.7.4';
 const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
@@ -33,6 +33,33 @@ const fxConvert=(amount,from,to)=>FX.convert(amount,from,to,fxSettings());
 const BASE_CUR=()=>FX.base(fxSettings());  // fork: configurable base currency (src/currency.js)
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
+// Fork: this fork's builds start with --data-locale zh-TW (or XERP_DATA_LOCALE=zh-TW). Names the system
+// writes into the database itself (administrator, built-in roles, main warehouse, default accounts) are then
+// stored in Traditional Chinese, and untouched Simplified defaults of existing installs are renamed once.
+// Without it the data stays as upstream writes it.
+const DATA_TW = String(arg('data-locale') || process.env.XERP_DATA_LOCALE || '').trim() === 'zh-TW';
+let zhTwTrie = null;
+function zhTwText(text) {
+  if (!zhTwTrie) {
+    zhTwTrie = {};
+    let raw = null;
+    try { const sea = require('node:sea'); if (sea.isSea()) raw = Buffer.from(sea.getAsset('vendor/i18n-zh-TW.json')).toString('utf8'); } catch (e) {}
+    try { raw = raw || fs.readFileSync(path.join(__dirname, 'vendor', 'i18n-zh-TW.json'), 'utf8'); } catch (e) {}
+    try { for (const [k, v] of Object.entries(JSON.parse(raw || '{}'))) { let b = zhTwTrie; for (const c of k) b = b[c] || (b[c] = {}); b.$ = v; } } catch (e) {}
+  }
+  return String(text).replace(/[\u4e00-\u9fff]+/g, run => {
+    let out = '';
+    for (let i = 0; i < run.length;) {
+      let b = zhTwTrie, best = null, end = i;
+      for (let j = i; j < run.length && b[run[j]]; j++) { b = b[run[j]]; if (b.$ !== undefined) { best = b.$; end = j + 1; } }
+      if (best !== null) { out += best; i = end; } else out += run[i++];
+    }
+    return out;
+  });
+}
+const sysName = name => DATA_TW ? zhTwText(name) : name;
+const DEF_UNIT = sysName('个');
+const ADMIN_NAME = '\u7ba1\u7406\u5458', ADMIN_NAMES = new Set([ADMIN_NAME, zhTwText(ADMIN_NAME)]);
 
 /* ================= 目录 / 日志 / 配置 ================= */
 const DATA_DIR = path.resolve(arg('data', process.env.ERP_DATA || path.join(process.env.ProgramData || os.homedir(), 'XERP')));
@@ -385,7 +412,7 @@ db.exec('CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT UNIQUE
 try { db.exec('ALTER TABLE users ADD COLUMN role_id TEXT'); } catch (e) {}
 if (!db.prepare('SELECT COUNT(*) AS n FROM roles').get().n) {
   const ins = db.prepare('INSERT INTO roles (id, name, descr, perms, builtin, sort, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)');
-  DEFAULT_ROLES.forEach(([id, name, descr, perms], i) => ins.run(id, name, descr, JSON.stringify(perms), i, new Date().toISOString()));
+  DEFAULT_ROLES.forEach(([id, name, descr, perms], i) => ins.run(id, sysName(name), sysName(descr), JSON.stringify(perms), i, new Date().toISOString()));
 }
 if (!getMeta('expPerms', false)) {  // v2.1.4 升级：有「财务管理」权限的角色补上报销提交 / 审批
   for (const r of db.prepare('SELECT id, perms FROM roles').all()) {
@@ -744,7 +771,7 @@ function writeAll(data) {
 }
 // 保证有默认仓库，且每个商品都有分仓库存 p.wh（{仓库id: 数量}，合计等于 p.stock；旧数据全部归入默认仓库）
 function ensureWh() {
-  if (!get('warehouses', DEFAULT_WH)) put('warehouses', { id: DEFAULT_WH, code: 'W01', name: '主仓库', remark: '', createdAt: today() });
+  if (!get('warehouses', DEFAULT_WH)) put('warehouses', { id: DEFAULT_WH, code: 'W01', name: sysName('主仓库'), remark: '', createdAt: today() });
   for (const p of list('products')) {
     const w = p.wh && typeof p.wh === 'object' ? p.wh : null, total = w ? Object.values(w).reduce((s, n) => s + (+n || 0), 0) : null;
     if (w && total === (p.stock || 0)) continue;
@@ -756,7 +783,7 @@ function ensureWh() {
 const ACCT_NAME = { 银行转账: '银行账户' };
 function ensureAccounts() {
   const accts = list('accounts');
-  const add = kind => { const a = { id: 'a' + uid(), name: ACCT_NAME[kind] || kind, kind, no: '', opening: 0, remark: '', createdAt: today() }; put('accounts', a); accts.push(a); return a; };
+  const add = kind => { const a = { id: 'a' + uid(), name: sysName(ACCT_NAME[kind] || kind), kind, no: '', opening: 0, remark: '', createdAt: today() }; put('accounts', a); accts.push(a); return a; };
   if (!accts.length) ['银行转账', '现金', '微信', '支付宝'].forEach(add);
   for (const f of list('finance')) {
     if (f.account && accts.some(a => a.id === f.account)) continue;
@@ -1001,7 +1028,7 @@ function checkPwd(u, pwd) {
   const a = Buffer.from(hashPwd(pwd, u.salt).hash, 'hex'), b = Buffer.from(u.hash || '', 'hex');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-const roleName = u => u.role === 'admin' ? '管理员' : ((u.role_id && roleById.get(u.role_id)) || {}).name || '未分配角色';
+const roleName = u => u.role === 'admin' ? sysName(ADMIN_NAME) : ((u.role_id && roleById.get(u.role_id)) || {}).name || '未分配角色';
 const publicUser = u => ({ id: u.id, username: u.username, name: u.name, role: u.role, roleId: u.role === 'admin' ? 'admin' : u.role_id, roleName: roleName(u), perms: rawPerms(u), createdAt: u.created_at, lastLogin: u.last_login });
 // roleId 为 'admin' 表示管理员，否则为角色 id
 function pickRole(roleId) {
@@ -1296,11 +1323,11 @@ function saveEntity(ctx, col, id, noTx = false) {
       }
       const others = list('products').filter(p => p.id !== id);
       if (others.some(p => codesOf(p).some(code=>code.toLowerCase()===r.sku.toLowerCase()))) fail('商品编码已存在');
-      if (!rec && ctx.body.unit==null) r.unit=getMeta('settings',{}).defaultUnit||'个';
+      if (!rec && ctx.body.unit==null) r.unit=getMeta('settings',{}).defaultUnit||DEF_UNIT;
       if(!r.unit||!String(r.unit).trim())fail('请在商品档案填写基本单位后保存');
       if (rec && rec.unit && r.unit !== rec.unit && productBaseUnitUsed(rec)) fail('基本单位已经使用过，不能修改；如需调整请新建商品');
-      r.units = cleanUnits('units' in ctx.body ? ctx.body.units : (rec && rec.units) || [], r.unit || '个');
-      const unitNames = new Set([r.unit || '个', ...r.units.map(u => u.name)]);
+      r.units = cleanUnits('units' in ctx.body ? ctx.body.units : (rec && rec.units) || [], r.unit || DEF_UNIT);
+      const unitNames = new Set([r.unit || DEF_UNIT, ...r.units.map(u => u.name)]);
       for (const [k, label] of [['buyUnit', '默认采购单位'], ['saleUnit', '默认销售单位']]) {
         if (r[k] && !unitNames.has(r[k])) fail(`${label}「${r[k]}」不在该商品的单位设置里`);
       }
@@ -1337,7 +1364,7 @@ function saveEntity(ctx, col, id, noTx = false) {
       if (roleId === '__new__' || (ac.newRole && typeof ac.newRole === 'object' && !roleId)) {
         const nr = ac.newRole || {};
         const rName = str(nr.name, 20) || fail('请填写新角色名称');
-        if (rName === '管理员') fail('「管理员」是系统保留名称');
+        if (ADMIN_NAMES.has(rName)) fail('「管理员」是系统保留名称');
         if (db.prepare('SELECT id FROM roles WHERE name = ?').get(rName)) fail('角色名称已存在');
         const perms = cleanPerms(nr.perms);
         if (!perms.length) fail('请至少为新角色勾选一项权限');
@@ -3020,7 +3047,7 @@ function autoCreateInboundProduct(ctx, i) {
   if (matches.length > 1) fail('有多个同名商品，请选择具体商品或规格', 409);
   if (matches.length === 1) return matches[0];
   const s = getMeta('settings', {});
-  const defUnit = (s && s.defaultUnit && String(s.defaultUnit).trim()) || '个';
+  const defUnit = (s && s.defaultUnit && String(s.defaultUnit).trim()) || DEF_UNIT;
   const unit = str(i.unit, 20) || defUnit;
   const cost = Number.isFinite(Number(i.price)) && Number(i.price) >= 0 ? round2(Number(i.price)) : 0;
   const usedSkus = new Set(list('products').map(p => p.sku));
@@ -3123,7 +3150,7 @@ function saveStockDoc(ctx, noTx = false) {
         items: items.map(i => {
           const p = get('products', i.productId) || {};
           const uPrice = i.sale != null && i.sale !== '' ? round4(Number(i.sale)) : round4(Number(p.price || 0));
-          return { productId: i.productId, unit: i.unit || p.unit || '个', rate: i.rate || 1, uqty: i.uqty || i.qty, qty: i.qty, price: uPrice, lineDiscount: 0, ...(i.serials ? { serials: i.serials } : {}) };
+          return { productId: i.productId, unit: i.unit || p.unit || DEF_UNIT, rate: i.rate || 1, uqty: i.uqty || i.qty, qty: i.qty, price: uPrice, lineDiscount: 0, ...(i.serials ? { serials: i.serials } : {}) };
         }),
         status: pending ? '待发货' : '已完成', received: 0, wh,
         creator: ctx.user.name, creatorId: ctx.user.id, createdAt: new Date().toISOString()
@@ -4258,9 +4285,9 @@ function importProducts(ctx) {
       if (old && fields.unit && fields.unit !== old.unit && productBaseUnitUsed(old)) return err('基本单位已经使用过，不能修改');
       if (raw.barcode !== undefined && raw.barcode !== null && String(raw.barcode).trim() !== '') fields.barcode = str(raw.barcode, 64);
       if (raw.units !== undefined && raw.units !== null && String(raw.units).trim() !== '') {
-        try { fields.units = cleanUnits(parseUnitsText(raw.units), fields.unit || (old && old.unit) || '个'); } catch (e) { return err(e.message); }
+        try { fields.units = cleanUnits(parseUnitsText(raw.units), fields.unit || (old && old.unit) || DEF_UNIT); } catch (e) { return err(e.message); }
       }
-      const unitNames = new Set([fields.unit || (old && old.unit) || '个', ...((fields.units || (old && old.units) || []).map(u => u.name))]);
+      const unitNames = new Set([fields.unit || (old && old.unit) || DEF_UNIT, ...((fields.units || (old && old.units) || []).map(u => u.name))]);
       for (const [k, label] of [['buyUnit', '默认采购单位'], ['saleUnit', '默认销售单位']]) {
         const name = fields[k] || (old && old[k]);
         if (name && !unitNames.has(name)) return err(`${label}「${name}」不在该商品的单位设置里`);
@@ -4290,7 +4317,7 @@ function importProducts(ctx) {
         return;
       }
       if (!name) return err('新商品必须填写商品名称');
-      const np = { id: uid(), sku, name, spec: '', brand: '', category: '', unit: '个', price: 0, safety: 0, remark: '', ...fields, cost: canC && cost !== undefined ? cost : 0, stock: 0, createdAt: today() };
+      const np = { id: uid(), sku, name, spec: '', brand: '', category: '', unit: DEF_UNIT, price: 0, safety: 0, remark: '', ...fields, cost: canC && cost !== undefined ? cost : 0, stock: 0, createdAt: today() };
       put('products', np); bySku.set(sku, np); created++;
       if (stock > 0) moveStock(ctx, np, stock, '期初库存', '', 'Excel 导入', { price: np.cost });
     });
@@ -9055,7 +9082,7 @@ if (!db.prepare('SELECT COUNT(*) AS n FROM users').get().n) {
   if (pwd.length < 6) pwd = String(process.env.XERP_ADMIN_PASSWORD || '').replace(/^\uFEFF/, '').replace(/[\r\n]+$/, '');  // Docker：环境变量仅在首次空库建号时生效
   if (pwd.length < 6 && process.env.XERP_REQUIRE_INIT_PASSWORD === '1') throw Error('首次安装必须成功设置管理员密码');
   if (pwd.length < 6) pwd = 'admin123';
-  createUser({ username: 'admin', name: '管理员', roleId: 'admin', password: pwd });
+  createUser({ username: 'admin', name: sysName(ADMIN_NAME), roleId: 'admin', password: pwd });
   log(pwd === 'admin123' ? '已创建默认管理员账号 admin / admin123' : '已创建管理员账号 admin（密码为安装时设置的密码）');
 } else if (filePwd.length >= 6) {
   const adm = db.prepare("SELECT id FROM users WHERE username = 'admin' AND disabled = 0").get();
@@ -9117,6 +9144,48 @@ function relabelCurrencyIn(o, from, to) {
     setMeta('settings', s);
     log('本位币设为 ' + want);
   }
+})();
+// Fork: rename the Simplified names the system wrote itself, once, when started with --data-locale zh-TW.
+// Only exact default values change; anything a user typed stays. The administrator's name is also renamed
+// where documents recorded it (handler, operator, approval logs). A backup is written first.
+(function forkDataLocale() {
+  if (!DATA_TW || getMeta('dataLocale', '') === 'zh-TW') return;
+  const tw = s => zhTwText(s), adminTw = tw(ADMIN_NAME);
+  const plan = [];
+  for (const u of db.prepare('SELECT id, name FROM users').all()) if (u.name === ADMIN_NAME) plan.push(() => db.prepare('UPDATE users SET name = ? WHERE id = ?').run(adminTw, u.id));
+  const defaults = new Map(DEFAULT_ROLES.map(([id, name, descr]) => [id, { name, descr }]));
+  for (const r of db.prepare('SELECT id, name, descr FROM roles').all()) {
+    const d = defaults.get(r.id); if (!d) continue;
+    const name = r.name === d.name ? tw(d.name) : r.name, descr = r.descr === d.descr ? tw(d.descr) : r.descr;
+    if ((name !== r.name || descr !== r.descr) && !db.prepare('SELECT 1 FROM roles WHERE name = ? AND id <> ?').get(name, r.id)) plan.push(() => db.prepare('UPDATE roles SET name = ?, descr = ? WHERE id = ?').run(name, descr, r.id));
+  }
+  const DEFAULT_ACCOUNTS = new Set(['银行账户', '现金', '微信', '支付宝']);
+  const docs = db.prepare("SELECT col, id, data FROM docs").all(), upd = db.prepare('UPDATE docs SET data = ? WHERE col = ? AND id = ?');
+  const walk = o => { let n = 0; if (Array.isArray(o)) { o.forEach((v, i) => { if (v === ADMIN_NAME) { o[i] = adminTw; n++; } else if (v && typeof v === 'object') n += walk(v); }); }
+    else if (o && typeof o === 'object') for (const k of Object.keys(o)) { const v = o[k]; if (v === ADMIN_NAME) { o[k] = adminTw; n++; } else if (v && typeof v === 'object') n += walk(v); } return n; };
+  let n = 0;
+  for (const r of docs) {
+    const o = JSON.parse(r.data); let c = walk(o);
+    if (r.col === 'warehouses' && r.id === DEFAULT_WH && o.name === '主仓库') { o.name = tw(o.name); c++; }
+    if (r.col === 'accounts' && DEFAULT_ACCOUNTS.has(o.name)) { o.name = tw(o.name); c++; }
+    if (c) { plan.push(() => upd.run(JSON.stringify(o), r.col, r.id)); n++; }
+  }
+  const s = getMeta('settings', {});
+  const steps = s.purchaseFlow?.steps;
+  const flowChanged = Array.isArray(steps) && steps.some(x => x && x.name === '采购主管审核');
+  if (!plan.length && !flowChanged) { setMeta('dataLocale', 'zh-TW'); return; }
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const backup = path.join(BACKUP_DIR, 'pre-data-locale-' + Date.now() + '.db');
+  db.prepare('VACUUM INTO ?').run(backup);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    plan.forEach(f => f());
+    if (flowChanged) { steps.forEach(x => { if (x && x.name === '采购主管审核') x.name = tw(x.name); }); setMeta('settings', s); }
+    setMeta('dataLocale', 'zh-TW');
+    db.exec('COMMIT');
+  } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+  try { archive.rewriteAll(o => walk(o) > 0); } catch (e) { log('归档单据改名失败：' + e.message); }
+  log(`系统预设名称改为繁体：${plan.length} 项（单据 ${n} 张）；改前备份 ${backup}`);
 })();
 // Exchange rates from FinMind (Bank of Taiwan) for a TWD base: only when the administrator turned automatic
 // updates on, or asks for an update; only currency codes are sent.
@@ -9418,7 +9487,7 @@ route('PUT', '/api/settings', ctx => {
     s.overTolerancePct = n; changes.push('出入库超量容差：' + n + '%');
   }
   if ('defaultUnit' in b) {
-    const du = String(b.defaultUnit ?? '').trim().slice(0, 20) || '个';
+    const du = String(b.defaultUnit ?? '').trim().slice(0, 20) || DEF_UNIT;
     s.defaultUnit = du;
     changes.push('商品默认单位：' + du);
   }
@@ -10095,7 +10164,7 @@ route('POST', '/api/orders/sales/import', ctx => tx(() => {
     if (!groups.has(groupKey)) groups.set(groupKey, { cust, importOrderNo:str(r.orderNo,60), date: isDate(r.date) ? r.date : today(), receiver: (receiverName || receiverPhone) ? { name: receiverName, phone: receiverPhone } : null, address: fullAddr, remark: str(r.remark, 300), items: [] });
     const existing=groups.get(groupKey);
     if(existing.cust.id!==cust.id || existing.address!==fullAddr || (existing.receiver?.name||'')!==receiverName || (existing.receiver?.phone||'')!==receiverPhone || existing.date!==(isDate(r.date)?r.date:today()))fail(`第 ${rowNo} 行与相同单号的客户、地址、收货人或日期不一致`);
-    groups.get(groupKey).items.push({ productId: p.id, unit: p.unit || '个', rate: 1, uqty: qty, qty, price, lineDiscount: 0 });
+    groups.get(groupKey).items.push({ productId: p.id, unit: p.unit || DEF_UNIT, rate: 1, uqty: qty, qty, price, lineDiscount: 0 });
   });
   const created = [];
   for (const g of groups.values()) {
@@ -11964,7 +12033,7 @@ route('POST', '/api/stockdocs/:id/link-sale', ctx => tx(() => {
     items: (o.items || []).map(i => {
       const p = get('products', i.productId) || {};
       const uPrice = i.sale != null && i.sale !== '' ? round4(Number(i.sale)) : round4(Number(p.price || 0));
-      return { productId: i.productId, unit: i.unit || p.unit || '个', rate: i.rate || 1, uqty: i.uqty || i.qty, qty: i.qty, price: uPrice, lineDiscount: 0, ...(i.serials ? { serials: i.serials } : {}) };
+      return { productId: i.productId, unit: i.unit || p.unit || DEF_UNIT, rate: i.rate || 1, uqty: i.uqty || i.qty, qty: i.qty, price: uPrice, lineDiscount: 0, ...(i.serials ? { serials: i.serials } : {}) };
     }),
     status: o.status === '正常' ? '已完成' : '待发货', received: 0, wh: o.wh || DEFAULT_WH,
     creator: ctx.user.name, creatorId: ctx.user.id, createdAt: new Date().toISOString()
@@ -12015,7 +12084,7 @@ function cleanRepairParts(ctx, rawParts) {
     if(p.archived)fail('配件已停用');
     if (p.serial) fail(`维修领料暂不支持序列号商品「${p.name}」`);
     const converted = unitQty(p, i), q = converted.uqty ?? converted.qty;
-    const u = converted.unit || p.unit || '个', rate = converted.rate || 1, qty = converted.qty;
+    const u = converted.unit || p.unit || DEF_UNIT, rate = converted.rate || 1, qty = converted.qty;
     const price = round4(Math.max(0, Number(i.price != null ? i.price : (p.price || 0) * rate)));
     return { productId: p.id, name: p.name, unit: u, rate, uqty: q, qty, price, amount: round2(q * price), warranty: str(i.warranty, 60) };
   });
@@ -12472,7 +12541,7 @@ route('GET', '/api/roles', () => {
 }, { admin: true });
 function saveRole(ctx, id) {
   const b = ctx.body, name = str(b.name, 20) || fail('请填写角色名称');
-  if (name === '管理员') fail('「管理员」是系统保留名称');
+  if (ADMIN_NAMES.has(name)) fail('「管理员」是系统保留名称');
   const dup = db.prepare('SELECT id FROM roles WHERE name = ?').get(name);
   if (dup && dup.id !== id) fail('角色名称已存在');
   const perms = JSON.stringify(cleanPerms(b.perms)), descr = str(b.descr, 100);
@@ -12846,6 +12915,14 @@ openApi = require('./open-api').createOpenApi({ db, route, tx, get, list, put, d
   effectivePerms, audit, log, dataDir: DATA_DIR, whQty, saveEntity, saveOrder, orderTotal,
   ecCheckout, ecReceiver, orderRemainingByProduct, round4, today, uid, unitQty });
 openApi.registerReservationProvider('projects', { reserved: pmReservedQuantity });
+// Fork: open-api.js inserts its machine role in Simplified; under --data-locale zh-TW give it the Traditional name
+// (only while the name and description are still the defaults).
+if (DATA_TW) {
+  const r = db.prepare("SELECT name, descr FROM roles WHERE id = 'r_open_api'").get();
+  const name = '\u5f00\u653e\u63a5\u53e3\u670d\u52a1', descr = '\u673a\u5668\u8eab\u4efd\u4e13\u7528\uff0c\u65e0\u767b\u5f55\u5bc6\u7801';
+  if (r && (r.name === name || r.descr === descr) && !db.prepare('SELECT 1 FROM roles WHERE name = ? AND id <> ?').get(zhTwText(name), 'r_open_api'))
+    db.prepare("UPDATE roles SET name = ?, descr = ? WHERE id = 'r_open_api'").run(r.name === name ? zhTwText(name) : r.name, r.descr === descr ? zhTwText(descr) : r.descr);
+}
 const openApiTimer = setInterval(() => { try { openApi.tick(); } catch (e) { log('开放 API 后台任务失败'); } }, 1000);
 openApiTimer.unref();
 
@@ -13243,23 +13320,7 @@ function sendBody(res, status, body, headers) {
   else zlib.gzip(buf, { level: 6 }, done);
 }
 // Fork: error messages in Traditional Chinese for clients that ask for it (the Android apps send
-// X-Xerp-Lang: zh-TW; the web page translates on its own). Uses the web catalog, longest match first.
-let zhTwTrie = null;
-function zhTwText(text) {
-  if (!zhTwTrie) {
-    zhTwTrie = {};
-    try { for (const [k, v] of Object.entries(JSON.parse(vendorFile('/vendor/i18n-zh-TW.json') || '{}'))) { let b = zhTwTrie; for (const c of k) b = b[c] || (b[c] = {}); b.$ = v; } } catch {}
-  }
-  return String(text).replace(/[\u4e00-\u9fff]+/g, run => {
-    let out = '';
-    for (let i = 0; i < run.length;) {
-      let b = zhTwTrie, best = null, end = i;
-      for (let j = i; j < run.length && b[run[j]]; j++) { b = b[run[j]]; if (b.$ !== undefined) { best = b.$; end = j + 1; } }
-      if (best !== null) { out += best; i = end; } else out += run[i++];
-    }
-    return out;
-  });
-}
+// X-Xerp-Lang: zh-TW; the web page translates on its own). zhTwText is defined at the top of this file.
 function send(res, status, obj) {
   if (status >= 400 && obj && typeof obj.error === 'string' && String(res.req?.headers?.['x-xerp-lang'] || '') === 'zh-TW') obj = { ...obj, error: zhTwText(obj.error) };
   sendBody(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

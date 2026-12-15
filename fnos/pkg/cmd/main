@@ -51,7 +51,7 @@ start_process() {
     fi
 
     log_msg "Starting x.erp on port ${PORT} ..."
-    nohup "${NODE_BIN}" ${NODE_FLAGS} "${PORTAL_JS}" --data "${DATA_DIR}" --port "${PORT}" --base-currency TWD \
+    nohup "${NODE_BIN}" ${NODE_FLAGS} "${PORTAL_JS}" --data "${DATA_DIR}" --port "${PORT}" --base-currency TWD --data-locale zh-TW \
         --admin-password-file "${DATA_DIR}/admin-password" >> "${LOG_FILE}" 2>&1 &
     printf "%s" "$!" > "${PID_FILE}"
 

@@ -627,7 +627,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo">E</div><span class="brand-name">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><span id="sideVer">v2.21.7.3</span> · 数据保存在服务器</div>
+<div class="side-foot"><span id="sideVer">v2.21.7.4</span> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -4449,7 +4449,7 @@ function printCheck() {
   openModal(`${modalHead('打印库存表格 / 盘点表')}<div class="m-body"><div class="form-grid">
     <label class="field span2"><span>自定义表头标题（可输入任意名称，如「固定资产表」）</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${['库存盘点表', '固定资产表', '资产清查表', '库存明细清单'].map(t => `<button type="button" class="btn sm" data-pc-t="${t}">${t}</button>`).join('')}</div>
-      <input id="pcTitle" maxlength="40" value="${esc(last.title || '库存盘点表')}"></label>
+      <input id="pcTitle" maxlength="40" value="${esc(last.title || (typeof uiDefault==='function'?uiDefault('库存盘点表'):'库存盘点表'))}"></label>
     <label class="field"><span>表格样式</span><select id="pcMode"><option value="check" ${last.mode !== 'list' ? 'selected' : ''}>盘点表（含账面/实盘/差异列）</option><option value="list" ${last.mode === 'list' ? 'selected' : ''}>清单 / 资产表（仅数量与备注，不显示实盘与差异）</option></select></label>
     <label class="field"><span>打印纸张</span><select id="pcPaper"><option value="a4" ${last.paper === 'a4' ? 'selected' : ''}>A4 纵向</option><option value="a4l" ${last.paper === 'a4l' ? 'selected' : ''}>A4 横向</option><option value="" ${last.paper === '' ? 'selected' : ''}>跟随打印窗口</option></select></label>
     <label class="field span2"><span>签字栏（逗号分隔，留空不打印）</span><input id="pcSigns" maxlength="100" value="${esc(last.signs ?? '盘点人,复核人,仓库主管')}"></label>
@@ -8696,7 +8696,7 @@ function orderModal(kind, id, srcId0, options = {}) {
     const defFlow = (db.settings && db.settings.purchaseFlow) || {};
     const existingSteps = o && o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length ? o.approval.steps : null;
     const initOn = o?.useFlow!==undefined ? o.useFlow : existingSteps ? true : (!o && !!defFlow.enabled && Array.isArray(defFlow.steps) && defFlow.steps.length > 0);
-    poSteps = (existingSteps || (defFlow.steps && defFlow.steps.length ? defFlow.steps : [{ name: '采购主管审核', approvers: [], mode: 'all' }])).map(s => ({ name: s.name || '', approvers: [...(s.approvers || [])], mode: s.mode === 'any' ? 'any' : 'all' }));
+    poSteps = (existingSteps || (defFlow.steps && defFlow.steps.length ? defFlow.steps : [{ name: (typeof uiDefault==='function'?uiDefault('采购主管审核'):'采购主管审核'), approvers: [], mode: 'all' }])).map(s => ({ name: s.name || '', approvers: [...(s.approvers || [])], mode: s.mode === 'any' ? 'any' : 'all' }));
     poCc = [...((o && o.cc) || defFlow.cc || [])];
     $('#poFlowMode').value = initOn ? 'flow' : 'simple';
     draft.captureApproval=()=>({useFlow:$('#poFlowMode').value==='flow',approvalSteps:structuredClone(poSteps),cc:[...poCc]});
@@ -14633,7 +14633,7 @@ function pageSettings() {
     <div class="card" style="margin-top:16px"><div class="card-head"><h3>基础资料</h3></div><div class="card-body">
       <div class="setting-row"><div class="sr-group"><b>仓库</b><small>新增、编辑、删除仓库；有两个以上仓库就能调拨、按仓库看库存（库存管理页的「仓库」按钮也能进）</small></div><button class="btn" data-act="whManage">${ic('warehouse')}管理仓库</button></div>
       <div class="setting-row"><div class="sr-group"><b>商品分类</b><small>新增、改名、删除商品分类；改名会同步修改该分类下的商品（商品管理页的「分类」按钮也能进）</small></div><button class="btn" data-act="catManage">${ic('box')}管理分类</button></div>
-      <div class="setting-row"><div class="sr-group" style="flex:1"><b>商品默认单位</b><small>新建商品时基本单位默认填入的值（例如 PCS、件、套，留空默认为「个」）</small></div><div style="display:flex;gap:8px;align-items:center"><input class="select" id="sDefaultUnit" list="dlDefUnit" value="${esc(st.defaultUnit || '个')}" maxlength="20" style="width:120px"><datalist id="dlDefUnit">${(typeof units === 'function' ? units() : ['个']).map(u => `<option value="${esc(u)}">`).join('')}</datalist><button class="btn primary" data-act="saveDefaultUnit">保存</button></div></div>
+      <div class="setting-row"><div class="sr-group" style="flex:1"><b>商品默认单位</b><small>新建商品时基本单位默认填入的值（例如 PCS、件、套，留空默认为「个」）</small></div><div style="display:flex;gap:8px;align-items:center"><input class="select" id="sDefaultUnit" list="dlDefUnit" value="${esc(st.defaultUnit || (typeof uiDefault==='function'?uiDefault('个'):'个'))}" maxlength="20" style="width:120px"><datalist id="dlDefUnit">${(typeof units === 'function' ? units() : ['个']).map(u => `<option value="${esc(u)}">`).join('')}</datalist><button class="btn primary" data-act="saveDefaultUnit">保存</button></div></div>
       <div class="setting-row"><div class="sr-group"><b>常用信息字典</b><small>维护类型、单位、保修期、文档分类、品牌、物流快递、服务维修价格（供维修工单与基础资料统一引用）</small></div><button class="btn" data-act="basicDictManage">${ic('settings')}管理常用信息</button></div>
       ${(st.modules || []).includes('hr') ? `<div class="setting-row"><div class="sr-group"><b>部门</b><small>新增、改名、删除员工部门；改名会同步修改该部门下的员工（人事管理页的「部门」按钮也能进）</small></div><button class="btn" data-act="deptManage">${ic('dashboard')}管理部门</button></div>` : ''}
     </div></div>
@@ -15668,7 +15668,7 @@ async function renderPoFlowEditor(box) {
   let enabled = !!st.enabled;
   const steps = Array.isArray(st.steps) && st.steps.length
     ? st.steps.map(s => ({ name: s.name || '', approvers: [...(s.approvers || [])], mode: s.mode === 'any' ? 'any' : 'all' }))
-    : [{ name: '采购主管审核', approvers: [], mode: 'all' }];
+    : [{ name: (typeof uiDefault==='function'?uiDefault('采购主管审核'):'采购主管审核'), approvers: [], mode: 'all' }];
   let cc = [...(st.cc || [])];
   const draw = () => {
     box.innerHTML = `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">

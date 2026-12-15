@@ -312,6 +312,8 @@
   "需要机器人": "needs the bot",
   "和聊天": "and the chat",
   "取得": "obtain",
+  "归档单据改名失败": "Renaming archived documents failed",
+  "系统预设名称改为繁体": "System default names changed to Traditional Chinese",
   "请重新加载": "please reload",
   "数据已变化": "Data has changed",
   "数据已变化，请重新加载": "Data has changed, please reload",
