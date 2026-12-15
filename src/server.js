@@ -258,8 +258,14 @@ const round2 = n => Math.round(n * 100) / 100;
 const round3 = n => Math.round(n * 1e3) / 1e3;
 const round4 = n => Math.round(n * 1e4) / 1e4;
 const round6 = n => Math.round(n * 1e6) / 1e6;
-const itemsTotal = o => o.items?.length && o.items.every(i=>i.tax) ? sum(o.items,i=>i.tax.grossCents+(i.tax.discountCents||0))/100 : round2(sum(o.items, i => i.qty * i.price - (i.lineDiscount || 0)));
+// Fork: o.amountStep (cents) is set on documents of currencies settled in whole units (TWD = 100): each line
+// amount is rounded half away from zero. Documents saved before keep their two decimals.
+// o.amountRound 'up' rounds line amounts up instead of half away from zero.
+const stepRound = (n, step, mode) => step > 1 ? (n < 0 ? -1 : 1) * (mode === 'up' ? Math.ceil(Math.abs(Math.round(n * 100)) / step) : Math.floor((Math.abs(Math.round(n * 100)) + step / 2) / step)) * step / 100 : n;
+const itemsTotal = o => o.items?.length && o.items.every(i=>i.tax) ? sum(o.items,i=>i.tax.grossCents+(i.tax.discountCents||0))/100 : round2(sum(o.items, i => o.amountStep > 1 ? stepRound(round6(i.qty * i.price), o.amountStep, o.amountRound) - stepRound(i.lineDiscount || 0, o.amountStep) : i.qty * i.price - (i.lineDiscount || 0)));
 const orderTotal = o => o.taxSummary ? o.taxSummary.grossCents/100 : round2(itemsTotal(o) - (o.discount || 0) + (o.shippingFee || 0));
+// Fork: cents per rounding step of a document's currency (100 for TWD, 1 for two-decimal currencies).
+function orderAmountStep(kind, o) { return FX.stepCents(FX.kind(fxSettings(), kind, o || {})); }
 const isDate = s => typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 class HttpError extends Error { constructor(msg, status = 400, extra = null) { super(msg); this.status = status; if (extra) this.extra = extra; } }
@@ -1781,16 +1787,19 @@ function saveOrder(ctx, kind, id, noTx = false) {
       }
     }
     const reasonData = C.src && gap ? gap.returnReasons(ctx, kind, items, id ? get(C.col,id) : null) : {};
-    const discount = C.src ? 0 : round2(Number(b.discount) || 0);
-    if (discount < 0 || discount > itemsTotal({ items }) + 0.001) fail('优惠金额要在 0 到明细合计之间');
+    const amountStep = orderAmountStep(kind, id ? get(C.col, id) : null), R = n => stepRound(n, amountStep);
+    const amountRound = amountStep > 1 ? ((b.amountRound ?? (id ? get(C.col, id)?.amountRound : null)) === 'up' ? 'up' : 'half') : undefined;
+    if (amountStep > 1 && !taxData.pricingVersion) items.forEach(it => { if (it.lineDiscount) it.lineDiscount = R(it.lineDiscount); });
+    const discount = C.src ? 0 : R(round2(Number(b.discount) || 0));
+    if (discount < 0 || discount > itemsTotal({ items, amountStep, amountRound }) + 0.001) fail('优惠金额要在 0 到明细合计之间');
     const oldSale = kind === 'sales' && id ? get('sales', id) : null;
-    const shippingFee = kind === 'sales' ? ecMoney(b.shippingFee ?? oldSale?.shippingFee ?? 0, '运费') / 100 : 0;
-    const deposit = kind === 'sales' ? round2(Math.max(0, Number(b.deposit ?? oldSale?.deposit ?? 0))) : 0;
-    if (kind === 'sales' && deposit > orderTotal({ items, discount, shippingFee }) + 0.001) fail('已收定金不能超过订单总额');
+    const shippingFee = kind === 'sales' ? R(ecMoney(b.shippingFee ?? oldSale?.shippingFee ?? 0, '运费') / 100) : 0;
+    const deposit = kind === 'sales' ? R(round2(Math.max(0, Number(b.deposit ?? oldSale?.deposit ?? 0)))) : 0;
+    if (kind === 'sales' && deposit > orderTotal({ items, discount, shippingFee, amountStep, amountRound }) + 0.001) fail('已收定金不能超过订单总额');
     const receiver = kind === 'sales' && b.receiver != null ? ecReceiver(b.receiver) : oldSale?.receiver;
     const paymentLinks = Array.isArray(b.paymentLinks) ? b.paymentLinks.map(cleanPaymentMeta).filter(Boolean).slice(0, 12) : null;
     const poFlowRes = kind === 'purchase' && needOrderApprove('purchase') ? buildPurchaseApproval(b, !id) : null;
-    const data = { ...(!id && fxSettings().currency ? {currency:FX.kind(fxSettings(),kind)} : {}), ...taxData, ...reasonData, [C.partyKey]: party, date: b.date, remark: str(b.remark, 500), handler: str(b.handler, 32) || ctx.user.name, items, ...(kind === 'sales' ? { address: str(b.address, 200), customerOrderNo: str(b.customerOrderNo, 64), ...(deposit > 0 || oldSale?.deposit != null ? { deposit } : {}), ...(shippingFee || oldSale?.shippingFee != null ? { shippingFee } : {}), ...(receiver ? { receiver } : {}) } : {}), ...(C.src ? { srcId: src ? src.id : '', srcNo: src ? src.no : '' } : { discount }), ...(!id && checkoutId ? { checkoutId } : {}), ...(!id && refundRequestId ? { refundRequestId } : {}), ...(paymentLinks ? { paymentLinks } : {}), ...(poFlowRes ? { approval: poFlowRes.approval, cc: poFlowRes.cc } : {}) };
+    const data = { ...(!id && fxSettings().currency ? {currency:FX.kind(fxSettings(),kind)} : {}), ...(amountStep > 1 ? {amountStep, amountRound} : {}), ...taxData, ...reasonData, [C.partyKey]: party, date: b.date, remark: str(b.remark, 500), handler: str(b.handler, 32) || ctx.user.name, items, ...(kind === 'sales' ? { address: str(b.address, 200), customerOrderNo: str(b.customerOrderNo, 64), ...(deposit > 0 || oldSale?.deposit != null ? { deposit } : {}), ...(shippingFee || oldSale?.shippingFee != null ? { shippingFee } : {}), ...(receiver ? { receiver } : {}) } : {}), ...(C.src ? { srcId: src ? src.id : '', srcNo: src ? src.no : '' } : { discount }), ...(!id && checkoutId ? { checkoutId } : {}), ...(!id && refundRequestId ? { refundRequestId } : {}), ...(paymentLinks ? { paymentLinks } : {}), ...(poFlowRes ? { approval: poFlowRes.approval, cc: poFlowRes.cc } : {}) };
     Object.assign(data, uxOrderTerms(ctx, kind, data, id));
     if (id) {
       const o = get(C.col, id) || fail('单据不存在', 404);
@@ -1826,7 +1835,7 @@ function saveOrder(ctx, kind, id, noTx = false) {
       }
       if (!C.src && !posted) items.forEach(it => { const old = o.items.find(x => x.productId === it.productId); if (old && old.cost != null) it.cost = old.cost; });
       if ((o.offset || 0) > 0 && o.srcId !== data.srcId) fail('已冲抵过原单的退货单不能改关联原单');
-      if ((o[C.paidKey] || 0) > orderTotal({ items, discount, shippingFee }) + 0.001) fail(`已${C.payWord} ${o[C.paidKey]} 元，修改后的合计不能少于这个数`);
+      if ((o[C.paidKey] || 0) > orderTotal({ items, discount, shippingFee, amountStep, amountRound }) + 0.001) fail(`已${C.payWord} ${o[C.paidKey]} 元，修改后的合计不能少于这个数`);
       let note = '';
       if (posted) note = redoPosted(ctx, kind, o, items);
       Object.assign(o, data);
@@ -1915,7 +1924,7 @@ function applyOrderSettlementDiscount(ctx, kind, o, amount) {
   if (list(ORD[kind+'Return'].col).some(r=>r.srcId===o.id && r.status!=='已作废')) fail('已有退货单，请先处理退货再登记优惠',409);
   const docs = linkedOrderDocs(o,kind,true).sort((a,b)=>(a.createdAt||a.id).localeCompare(b.createdAt||b.id));
   if (kind === 'purchase' && docs.length) fail('采购已生成入库单，优惠会改变库存成本，请先处理关联入库单',409);
-  o.discount = round2((o.discount || 0) + amount);
+  o.discount = stepRound(round2((o.discount || 0) + amount), o.amountStep || 1);
   const body = {discount:o.discount,shippingFee:o.shippingFee??(o.shippingTax?.grossCents||0)/100,shippingTaxRate:o.shippingTax?.rateBps==null?undefined:o.shippingTax.rateBps/100,taxMode:'inclusive',items:o.items.map(i=>({lineId:i.lineId,qty:i.uqty??i.qty,price:i.tax?.inputPrice??i.uprice??i.price,unit:i.unit,lineDiscount:i.lineDiscount||0,taxMode:i.tax?.inputMode||'inclusive',taxRate:i.tax?.rateBps==null?undefined:i.tax.rateBps/100,taxCategory:i.tax?.category||'unknown',deductible:i.tax?.deductible||false}))};
   Object.assign(o,gap.priceOrder({...ctx,body},kind,o.items,o,null));
   put(ORD[kind].col,o);
@@ -1923,9 +1932,9 @@ function applyOrderSettlementDiscount(ctx, kind, o, amount) {
 }
 function syncSalesSettlementDocs(o) {
   const docs=linkedOrderDocs(o,'sales',true).sort((a,b)=>(a.createdAt||a.id).localeCompare(b.createdAt||b.id)), used=o.items.map(()=>0), money=require('./tax-money');
-  const gross=o.items.map(i=>i.tax ? i.tax.grossCents+(i.tax.discountCents||0) : money.amount(i.uqty??i.qty,i.uprice??i.price)-money.cents(i.lineDiscount||0));
-  const discounts=money.split(money.cents(o.discount||0),gross), net=gross.map((v,k)=>v-discounts[k]);
-  const freight=money.split(money.cents(o.shippingFee||0),net.some(Boolean)?net:net.map(()=>1));
+  const st=o.amountStep||1, gross=o.items.map(i=>i.tax ? i.tax.grossCents+(i.tax.discountCents||0) : money.toStep(money.amount(i.uqty??i.qty,i.uprice??i.price),st,o.amountRound)-money.toStep(money.cents(i.lineDiscount||0),st));
+  const discounts=money.splitStep(money.cents(o.discount||0),gross,st), net=gross.map((v,k)=>v-discounts[k]);
+  const freight=money.splitStep(money.cents(o.shippingFee||0),net.some(Boolean)?net:net.map(()=>1),st);
   for(const doc of docs){
     for(const item of doc.items){
       let k=item.sourceLineId?o.items.findIndex(i=>i.lineId===item.sourceLineId):item.sourceLine;
@@ -1933,7 +1942,7 @@ function syncSalesSettlementDocs(o) {
       const line=o.items[k];if(!line || line.productId!==item.productId)fail('历史出库单缺少明确来源行，请先核对',409);
       const base=line.tax || {...money.parts(net[k],null),freightGrossCents:freight[k],freightNetCents:null},tax={...base};
       if(line.tax && used[k]+item.qty>line.qty+1e-8)fail('税价订单不能超量履约',409);
-      for(const key of ['grossCents','netCents','taxCents','deductibleCents','inventoryCents','freightGrossCents','freightNetCents'])tax[key]=base[key]==null?null:money.portion(base[key],used[k]+item.qty,line.qty)-money.portion(base[key],used[k],line.qty);
+      for(const key of ['grossCents','netCents','taxCents','deductibleCents','inventoryCents','freightGrossCents','freightNetCents'])tax[key]=base[key]==null?null:money.portionStep(base[key],used[k]+item.qty,line.qty,st)-money.portionStep(base[key],used[k],line.qty,st);
       tax.taxCents=tax.netCents==null?null:tax.grossCents-tax.netCents;used[k]+=item.qty;
       item.tax=tax;item.sale=tax.grossCents/100/item.qty;if(item.rate)item.usale=item.sale*item.rate;
     }
@@ -2097,12 +2106,12 @@ function orderAction(ctx, kind, id, action, noTx = false) {
           return next;
         }).filter(Boolean);
         if (!items.length) fail('实际已执行数量为 0，不能完结');
-        const newItemsTotal = itemsTotal({ items });
+        const newItemsTotal = itemsTotal({ items, amountStep: o.amountStep, amountRound: o.amountRound });
         let newDiscount = o.discount || 0;
         if (newDiscount > 0) {
-          newDiscount = oldItemsTotal > 0 ? Math.min(newItemsTotal, round2(newDiscount * newItemsTotal / oldItemsTotal)) : Math.min(newItemsTotal, newDiscount);
+          newDiscount = oldItemsTotal > 0 ? Math.min(newItemsTotal, stepRound(round2(newDiscount * newItemsTotal / oldItemsTotal), o.amountStep || 1)) : Math.min(newItemsTotal, newDiscount);
         }
-        if ((o[C.paidKey] || 0) > orderTotal({ items, discount: newDiscount, shippingFee: o.shippingFee }) + 0.001) {
+        if ((o[C.paidKey] || 0) > orderTotal({ items, discount: newDiscount, shippingFee: o.shippingFee, amountStep: o.amountStep, amountRound: o.amountRound }) + 0.001) {
           fail(`已${C.payWord} ${o[C.paidKey]} 元，按实${kind === 'sales' ? '发' : '收'}数量调整后的订单合计不能少于这个数`);
         }
         o.items = items;
@@ -2192,7 +2201,7 @@ function orderAction(ctx, kind, id, action, noTx = false) {
       if (payCur !== orderCur) {
         if (!fxSettings().currency?.base) fail('请先在系统设置中设置币种与汇率');
         if (!FX.currencies[payCur]) fail('不支持的币种：' + payCur);
-        const pa = round2(Number(b.payAmount) || 0);
+        const pa = FX.roundAmount(Number(b.payAmount) || 0, payCur);
         if (!(pa > 0)) fail('请填写实收的外币金额');
         let conv; try { conv = FX.convert(pa, payCur, orderCur, fxSettings()); } catch (e) { fail(e.message); }
         payForeign = { amount: pa, currency: payCur, rate: Math.round(conv / pa * 1e6) / 1e6 };
@@ -2204,8 +2213,8 @@ function orderAction(ctx, kind, id, action, noTx = false) {
       if(priorReceipt){if(priorReceipt.hash!==receiptHash)fail('同一收付款重试内容已改变，请刷新核对原收款结果',409);return {...maskOrder(ctx,kind,o),...(priorReceipt.financeId?{lastFinanceId:priorReceipt.financeId}:{})};}
       if (payKey && ((Array.isArray(o.paidKeys) && o.paidKeys.includes(payKey)) || list('finance').some(f => f.ref === o.no && f.payKey === payKey))) return maskOrder(ctx,kind,o);
       const unpaid = round2(orderTotal(o) - (o[C.paidKey] || 0));
-      const amount = round2(Number(b.amount) || 0);
-      const discount = !C.src ? round2(Number(b.discount) || 0) : 0;
+      const amount = FX.roundAmount(round2(Number(b.amount) || 0), orderCur);
+      const discount = !C.src ? FX.roundAmount(round2(Number(b.discount) || 0), orderCur) : 0;
       if (amount < 0 || discount < 0) fail(`${C.payWord}金额和优惠不能为负`);
       if (!(amount + discount > 0) || round2(amount + discount) > unpaid + 0.001) fail(`${C.payWord}金额与优惠合计需在 0 ~ ${unpaid} 之间`);
       if (discount > 0) applyOrderSettlementDiscount(ctx,kind,o,discount);
@@ -5035,10 +5044,10 @@ function cleanFinance(b, keep, previousCurrency = BASE_CUR()) {
   const type = b.type === 'income' ? 'income' : b.type === 'expense' ? 'expense' : fail('收支类型不正确');
   const category = str(b.category, 20) || fail('请填写科目');
   if (AUTO_CATS.includes(category)) fail(`「${category}」由单据自动生成，请到对应单据里登记`);
-  const amount = round2(Number(b.amount));
+  const cur = b.currency === undefined ? previousCurrency : str(b.currency, 8).toUpperCase();
+  const amount = FX.roundAmount(round2(Number(b.amount)), cur);
   if (!Number.isFinite(amount) || !(amount > 0) || !Number.isSafeInteger(Math.round(amount * 100))) fail('金额必须大于 0 且不能超出安全范围');
   if (!isDate(b.date)) fail('日期格式不正确');
-  const cur = b.currency === undefined ? previousCurrency : str(b.currency, 8).toUpperCase();
   if (fxSettings().currency?.base) {  // fork: any currency with a rate against the base currency
     if (!FX.currencies[cur]) fail('不支持的币种：' + cur);
     if (cur !== BASE_CUR() && !(fxSettings().currency.rates?.[cur] > 0)) fail('请先在系统设置中填写 ' + cur + ' 的汇率');
@@ -9153,7 +9162,7 @@ const routes = [];
 const route = (method, pattern, handler, opts = {}) =>
   routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler, auth: opts.auth !== false, admin: !!opts.admin, perm: opts.perm, raw:!!opts.raw });
 
-gap = require('./gap-features').createGapFeatures({ db, route, tx, get, list, put, getMeta, setMeta, uid, fail, audit, str, permKeys: PERM_KEYS, canApproveRequest:canApprovePurchaseRequest, restoring:()=>pmRestoring, unitQty, nextNo, today, isDate, salesShortageDemand, saveOrder, orderAction, maskOrder, saveContract, orderTotal, needOrderApprove, contractAccess:canSeeContract, cleanSteps:cleanPurchaseSteps, shortages:pmShortages, projectAccess:(ctx,id)=>pmProject(ctx,id,true), linkPurchaseProject:(ctx,o,line,projectId,qty)=>{pmPut('business_allocations',{id:uid(),projectId,sourceType:'purchases',sourceId:o.id,sourceLine:line,qtyUnits:pmQty(qty)});pmPurchaseSync(o);}, orderAccess:(ctx,kind,o)=>{pmBusinessAccess(ctx,o);if(kind==='salesReturn' && !allParties(ctx) && !isOwnOrder(o,ctx) && !canSeeCustomer(get('customers',o.customerId),ctx))fail('无权处理该退货单',403);}, businessVisible:pmBusinessVisible, customerVisible:(ctx,o)=>allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx) });
+gap = require('./gap-features').createGapFeatures({ orderStep: (kind, old) => orderAmountStep(kind, old), db, route, tx, get, list, put, getMeta, setMeta, uid, fail, audit, str, permKeys: PERM_KEYS, canApproveRequest:canApprovePurchaseRequest, restoring:()=>pmRestoring, unitQty, nextNo, today, isDate, salesShortageDemand, saveOrder, orderAction, maskOrder, saveContract, orderTotal, needOrderApprove, contractAccess:canSeeContract, cleanSteps:cleanPurchaseSteps, shortages:pmShortages, projectAccess:(ctx,id)=>pmProject(ctx,id,true), linkPurchaseProject:(ctx,o,line,projectId,qty)=>{pmPut('business_allocations',{id:uid(),projectId,sourceType:'purchases',sourceId:o.id,sourceLine:line,qtyUnits:pmQty(qty)});pmPurchaseSync(o);}, orderAccess:(ctx,kind,o)=>{pmBusinessAccess(ctx,o);if(kind==='salesReturn' && !allParties(ctx) && !isOwnOrder(o,ctx) && !canSeeCustomer(get('customers',o.customerId),ctx))fail('无权处理该退货单',403);}, businessVisible:pmBusinessVisible, customerVisible:(ctx,o)=>allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx) });
 
 route('GET', '/api/ping', () => {
   const adm = S.userByName.get('admin');
@@ -12899,7 +12908,7 @@ route('POST','/api/order-drafts',ctx=>tx(()=>{
 route('DELETE','/api/order-drafts/:id',ctx=>tx(()=>{const o=uxDraft(ctx,ctx.params.id);uxVersion(o,ctx.body);del('orderDrafts',o.id);return {ok:true};}));
 function uxCopyPayload(o,kind) {
   return {landedCost:o.landedCost||0,landedMethod:o.landedMethod||'amount',partyId:o[ORD[kind].partyKey],date:today(),remark:o.remark||'',handler:o.handler||'',address:o.address||'',discount:o.discount||0,shippingFee:o.shippingFee??(o.shippingTax?.grossCents||0)/100,shippingTaxRate:o.shippingTax?.rateBps==null?'':o.shippingTax.rateBps/100,
-    taxMode:o.pricingVersion?'inclusive':'legacy',paymentDays:o.paymentDays||0,expectedDate:'',items:o.items.map(i=>({productId:i.productId,unit:i.unit,qty:i.uqty??i.qty,price:i.uprice??i.price*(i.rate||1),lineDiscount:i.lineDiscount||0,note:i.note||'',taxRate:i.tax?.rateBps==null?'':i.tax.rateBps/100,taxCategory:i.tax?.category||'normal',deductible:!!i.tax?.deductible}))};
+    ...(o.amountRound?{amountRound:o.amountRound}:{}),taxMode:o.pricingVersion?'inclusive':'legacy',paymentDays:o.paymentDays||0,expectedDate:'',items:o.items.map(i=>({productId:i.productId,unit:i.unit,qty:i.uqty??i.qty,price:i.uprice??i.price*(i.rate||1),lineDiscount:i.lineDiscount||0,note:i.note||'',taxRate:i.tax?.rateBps==null?'':i.tax.rateBps/100,taxCategory:i.tax?.category||'normal',deductible:!!i.tax?.deductible}))};
 }
 route('GET','/api/orders/:kind/:id/copy',ctx=>{
   const kind=ctx.params.kind;if(!['sales','purchase'].includes(kind)||!ctx.perms.has(kind))fail('没有订单权限',403);
@@ -12922,10 +12931,10 @@ function uxSaveQuote(ctx,id) {
     if(!isDate(b.date)||!isDate(b.validUntil)||b.validUntil<b.date)fail('报价日期或有效期不正确');
     const raw=Array.isArray(b.items)?b.items:[];if(!raw.length||raw.length>1000)fail('请填写报价明细');
     const items=raw.map(i=>{const p=get('products',i.productId)||fail('商品不存在');if(p.archived)fail('商品已停用');const l=unitQty(p,i),price=Number(i.price),adjust=Number(i.lineDiscount||0);if(!Number.isFinite(price)||price<0||!Number.isFinite(adjust)||adjust>(l.uqty??l.qty)*price)fail('报价金额不正确');return {...l,productId:p.id,lineId:uid(),price:price/(l.rate||1),lineDiscount:adjust,note:str(i.note,500)};});
-    const priced=gap.priceOrder(ctx,'sales',items,old||null,null),discount=round2(Number(b.discount||0));
-    if(!Number.isFinite(discount)||discount<0||discount>itemsTotal({items}))fail('报价优惠不正确');
-    const shippingFee=ecMoney(b.shippingFee??old?.shippingFee??0,'运费')/100;
-    const q={...old,shippingFee,id:old?.id||uid(),no:old?.no||nextNo({col:'quotations',prefix:'QT'}),customerId:customer.id,date:b.date,validUntil:b.validUntil,items,...priced,discount,remark:str(b.remark,1000),status:'草稿',revision:(old?.revision||0)+1,version:(old?.version||0)+1,creatorId:old?.creatorId||ctx.user.id,creator:old?.creator||ctx.user.name,
+    const priced=gap.priceOrder(ctx,'sales',items,old||null,null),qStep=orderAmountStep('sales',old),discount=stepRound(round2(Number(b.discount||0)),qStep);
+    if(!Number.isFinite(discount)||discount<0||discount>itemsTotal({items,amountStep:qStep,amountRound:b.amountRound==='up'?'up':'half'}))fail('报价优惠不正确');
+    const shippingFee=stepRound(ecMoney(b.shippingFee??old?.shippingFee??0,'运费')/100,qStep);
+    const q={...old,...(qStep>1?{amountStep:qStep,amountRound:b.amountRound==='up'?'up':'half'}:{}),shippingFee,id:old?.id||uid(),no:old?.no||nextNo({col:'quotations',prefix:'QT'}),customerId:customer.id,date:b.date,validUntil:b.validUntil,items,...priced,discount,remark:str(b.remark,1000),status:'草稿',revision:(old?.revision||0)+1,version:(old?.version||0)+1,creatorId:old?.creatorId||ctx.user.id,creator:old?.creator||ctx.user.name,
       revisions:[...(old?.revisions||[]),...(old?[{revision:old.revision,items:old.items,discount:old.discount,validUntil:old.validUntil,at:new Date().toISOString()}]:[])]};
     put('quotations',q);audit(ctx,'保存报价单',q.no);return q;
   });

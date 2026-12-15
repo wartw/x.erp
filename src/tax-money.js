@@ -20,10 +20,15 @@ function split(total, weights) {
 function rate(v) { if(v == null || v === '') return null; const b=decimal(v,6); if(b<0n||b>100000000n||b%10000n)throw new Error('税率须为 0～100，最多两位小数');return safe(b/10000n); }
 const grossUnit = (v, mode, r) => safe(mode === 'exclusive' && r != null ? div(decimal(v)*BigInt(10000+r),10000n) : decimal(v)) / 1e6;
 const amount = (qty, price) => safe(div(decimal(qty)*decimal(price),10000000000n));
-function parts(gross, r, deductible = false, category = 'normal') {
-  const net = r == null ? null : safe(div(BigInt(gross)*10000n,BigInt(10000+r)));
+// Fork: `step` (in cents) rounds amounts for currencies settled in whole units (100 for TWD); 1 = upstream.
+// mode 'up' rounds away from zero to the next step; anything else rounds half away from zero.
+const toStep = (c, step = 1, mode) => step > 1 ? (c < 0 ? -1 : 1) * (mode === 'up' ? Math.ceil(Math.abs(c) / step) : Math.floor((Math.abs(c) + step / 2) / step)) * step : c;
+function parts(gross, r, deductible = false, category = 'normal', step = 1) {
+  const net = r == null ? null : toStep(safe(div(BigInt(gross)*10000n,BigInt(10000+r))), step);
   const tax = net == null ? null : gross-net;
   return {version:1,category,rateBps:r,grossCents:gross,netCents:net,taxCents:tax,deductible:!!deductible,deductibleCents:deductible && tax != null ? tax : 0,inventoryCents:gross-(deductible && tax != null ? tax : 0)};
 }
 const portion = (amountCents, qty, total) => safe(div(BigInt(amountCents)*decimal(qty),decimal(total)));
-module.exports = { decimal, div, safe, cents, split, rate, grossUnit, amount, parts, portion };
+const portionStep = (amountCents, qty, total, step = 1) => toStep(portion(amountCents, qty, total), step);
+const splitStep = (total, weights, step = 1) => step > 1 && total % step === 0 ? split(total / step, weights).map(v => v * step) : split(total, weights);
+module.exports = { toStep, portionStep, splitStep, decimal, div, safe, cents, split, rate, grossUnit, amount, parts, portion };
