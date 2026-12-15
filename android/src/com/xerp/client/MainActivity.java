@@ -71,7 +71,10 @@ public class MainActivity extends Activity {
     static String VERSION = "";
     private static final int REQ_DOC_SCAN = 621, REQ_SCAN = 1, REQ_FILE = 2, REQ_SAVE = 3, REQ_CAMERA_PERMISSION = 4;
     private static final int DEFAULT_PORT = 8686;
-    private static final String UPDATE_MANIFEST = "https://www.zhaoyoucai.xyz/xerp/updates.json";
+    // This fork checks its own GitHub repository; APKs must be its own release assets.
+    private static final String UPDATE_REPO = "wartw/x.erp";
+    private static final String UPDATE_MANIFEST = "https://raw.githubusercontent.com/" + UPDATE_REPO + "/main/updates.json";
+    private static final String UPDATE_PKG_PREFIX = "https://github.com/" + UPDATE_REPO + "/releases/download/";
 
     private WebView web;
     private FrameLayout root;
@@ -585,6 +588,7 @@ public class MainActivity extends Activity {
                 }
                 String url = p.optString("url", ""), sha = p.optString("sha256", "");
                 if (url.isEmpty() || sha.isEmpty()) throw new Exception("更新清单缺少安装包地址");
+                if (!url.startsWith(UPDATE_PKG_PREFIX)) throw new Exception("安装包地址不在允许的范围内");
                 long size = p.optLong("size", 0);
                 String notes = notesText(j.optJSONArray("notes"));
                 ui.post(() -> showUpdateDialog(latest, url, sha, size, notes));

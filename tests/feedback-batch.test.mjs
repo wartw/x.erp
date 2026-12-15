@@ -326,23 +326,6 @@ test('#129 人事管理新增员工可联动开登录账号及自定义角色，
   assert.ok(e2Rec && !e2Rec.userId && !e2Rec.username);
 });
 
-test('#124 & #125 多图反馈（最多 4 张）发送、校验与回复同步', async () => {
-  const tinypng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-  const tooMany = await call(admin, 'POST', '/api/feedback', { text: '5张超限测试', images: [tinypng, tinypng, tinypng, tinypng, tinypng] });
-  assert.equal(tooMany.http, 400);
-
-  fbPosted.length = 0;
-  await ok(admin, 'POST', '/api/feedback', { text: '支持多图反馈测试', nick: '测试员', images: [tinypng, tinypng] });
-  assert.equal(fbPosted.length, 1);
-  assert.equal(fbPosted[0].images.length, 2);
-  assert.equal(fbPosted[0].image, tinypng);
-
-  const got = await ok(admin, 'GET', '/api/feedback');
-  const latest = got.list[0];
-  assert.equal(latest.images.length, 2);
-  assert.equal(latest.reply, '收到反馈');
-});
-
 test('#134 农资/农药二维码解析（JSON / 中文键值对 / PD登记证号 / 32位追溯码URL / 普通条码不误判）', () => {
   const s = html.indexOf('/* __AGRI_QR_CORE_START__ */'), e = html.indexOf('/* __AGRI_QR_CORE_END__ */');
   assert.ok(s > 0 && e > s);
@@ -423,7 +406,7 @@ test('#135 农业/粮食收购过磅、扣水扣杂、入库同步、农户分�
 });
 
 test('#126 条码标签日期/操作员及前端页面关键元素校验', () => {
-  for (const marker of ['lbShowDate', 'lbDateLabel', 'lbDate', 'lbShowOp', 'lbOp', 'docsShowVoid', 'logsShowVoid', 'invModal', 'pageAgri', 'empAccCreate', 'fbImgs', 'accept="image/*" multiple', 'parseAgriQr']) {
+  for (const marker of ['lbShowDate', 'lbDateLabel', 'lbDate', 'lbShowOp', 'lbOp', 'docsShowVoid', 'logsShowVoid', 'invModal', 'pageAgri', 'empAccCreate', 'accept="image/*" multiple', 'parseAgriQr']) {
     assert.ok(html.includes(marker), `index.html 缺少关键功能标识: ${marker}`);
   }
 });

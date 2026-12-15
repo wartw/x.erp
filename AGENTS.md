@@ -67,6 +67,14 @@ This file governs every AI assistant working on this fork. Read it before making
 - 功能啟用碼與付費模板：`/api/settings/redeem`、`XP-`／`PT-` 碼、`FEATURE_PUBKEY`、`parseFeatureCert`／`verifyFeatureCert`、`hasFeature`、`unlockedFeatures`、`featureDetails`、`ENCRYPTED_TPL_VAULT`／`decryptVaultPreset`、`ensureInstallId`／`deviceCode`、設定頁「功能激活」卡片與 `redeemCode` 處理器。
 - 套打模板（preprint）隨啟用機制一併停用：伺服器拒收 `preprint:true` 的模板（403），前端 `hasFeat('preprint')` 永遠為 false。**不可以把它改成免費解鎖**，那等於繞過原作者的付費機制。前端套打的渲染程式碼保留（既有列印測試會用到），但沒有任何開啟途徑。
 
+- 收款助手 App（`payrelay/`，作者用來監聽微信／支付寶到帳以發授權碼）。
+- 連到原作者網站的功能：問題回報（`FEEDBACK_URL`、`fbPost`／`fbTick`、`/api/feedback`、`pageFeedback`）、打賞（`tipModal`、內嵌收款碼 `WECHAT_PAY`、登入頁「請作者喝杯咖啡」）、演示列下載連結，以及 README 的打賞區塊與收款碼圖片。`src/` 內**不得出現 `zhaoyoucai.xyz`**。
+
+### 版本更新只認本 fork
+
+- 伺服器只從 `https://raw.githubusercontent.com/wartw/x.erp/main/updates.json` 讀版本清單（可用 `XERP_UPDATE_REPO` 覆蓋），安裝包網址必須以 `https://github.com/wartw/x.erp/releases/download/` 開頭（`UPDATE_PKG_PREFIX`）；Android 客戶端 `MainActivity.java` 同樣規則。
+- 根目錄 `updates.json` 只能列本 fork 自己發布的安裝包。**同步 upstream 時不要採用原作者的 `updates.json`**，否則使用者會被引導安裝含付費功能與遙測的原版。發布新版時用 `node tools/updates.mjs` 產生。
+
 `tests/fork-no-paid.test.mjs` 會檢查上述程式碼、網址與路由都不存在；同步後這支測試失敗，代表有付費功能被帶回來，必須先移除再合併。
 
 若 upstream 修改上述任何部分：**丟棄**那部分變更，只吸收其他修正。若 upstream 新功能依賴雲端或啟用碼，先回報使用者。若 upstream 新增**其他**付費機制，同樣移除，並補進本節與 `fork-no-paid` 測試。

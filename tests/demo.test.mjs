@@ -37,7 +37,7 @@ test('屏蔽改密码、账号、推送、快递鸟、导入备份、清空、�
   const blocked = [['POST', '/api/password', { old: 'admin123', password: 'x1234567' }], ['POST', '/api/users', { username: 'u1', password: '12345678', roleId: 'admin' }],
     ['PUT', '/api/users/xxx', {}], ['DELETE', '/api/users/xxx'], ['POST', '/api/roles', { name: 'r' }], ['PUT', '/api/settings/notify', { url: 'http://example.com' }],
     ['POST', '/api/settings/notify/test', {}], ['PUT', '/api/settings/kdn', {}], ['POST', '/api/settings/kdn/test', {}], ['POST', '/api/ship/eorder', {}],
-    ['POST', '/api/restore', {}], ['POST', '/api/clear'], ['POST', '/api/feedback', { text: 'hi' }]];
+    ['POST', '/api/restore', {}], ['POST', '/api/clear']];
   for (const [m, u, b] of blocked) {
     const r = await call(m, u, b);
     assert.equal(r.http, 403, `${m} ${u} 应被屏蔽`);

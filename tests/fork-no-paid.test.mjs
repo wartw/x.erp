@@ -19,6 +19,28 @@ test('no paid or telemetry endpoints, keys or vendor URLs in the shipped source'
   assert.equal(fs.existsSync(new URL('../cloud', import.meta.url)), false, 'cloud/ relay server removed');
 });
 
+test('no upstream author endpoints: feedback, donation and update source point only to this fork', () => {
+  const srcDir = new URL('../src/', import.meta.url);
+  for (const f of fs.readdirSync(srcDir).filter(f => /\.(js|html)$/.test(f)))
+    assert.doesNotMatch(fs.readFileSync(new URL(f, srcDir), 'utf8'), /zhaoyoucai\.xyz/, 'src/' + f + ' must not contact the upstream author site');
+  const server = read('server.js'), html = read('index.html');
+  assert.doesNotMatch(server, /FEEDBACK_URL|fbPost|fbTick|\/api\/feedback/, 'feedback to the author removed');
+  assert.doesNotMatch(html, /pageFeedback|tipModal|WECHAT_PAY|请作者喝杯咖啡/, 'feedback page and donation removed');
+  assert.match(server, /UPDATE_REPO = \(process\.env\.XERP_UPDATE_REPO \|\| 'wartw\/x\.erp'\)/);
+  assert.match(server, /if \(!u\.href\.startsWith\(UPDATE_PKG_PREFIX\)/, 'packages must be this repo\'s release assets');
+  assert.doesNotMatch(server, /UPDATE_HOSTS/);
+  const android = fs.readFileSync(new URL('../android/src/com/xerp/client/MainActivity.java', import.meta.url), 'utf8');
+  assert.doesNotMatch(android, /zhaoyoucai\.xyz/);
+  assert.match(android, /UPDATE_REPO = "wartw\/x\.erp"/);
+  assert.match(android, /url\.startsWith\(UPDATE_PKG_PREFIX\)/);
+  const manifest = JSON.parse(fs.readFileSync(new URL('../updates.json', import.meta.url), 'utf8'));
+  for (const p of Object.values(manifest.packages)) {
+    for (const u of [p.url, ...(p.offline || [])].filter(Boolean)) assert.ok(u.startsWith('https://github.com/wartw/x.erp/releases/download/'), u);
+    if (p.image) assert.doesNotMatch(p.image, /zyc009234/i);
+  }
+  assert.equal(fs.existsSync(new URL('../payrelay', import.meta.url)), false, 'paid-cloud payment relay app removed');
+});
+
 test('paid endpoints are gone at runtime and pre-printed templates are refused', async t => {
   const h = await start(); t.after(() => h.close());
   for (const [m, u] of [['GET', '/api/cloud/status'], ['POST', '/api/cloud/activate'], ['POST', '/api/settings/redeem']])
