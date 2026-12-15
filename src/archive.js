@@ -319,7 +319,21 @@ function createArchive({ db, dataDir, getMeta, setMeta, uid, log, today, round2,
     } finally { src.close(); dst.close(); }
     return n;
   }
-  return { plan: period => summary(plan(period)), run, undo, references, query, getDoc, report, overview, backupFiles, reconcile, importYear, HIST, ArchiveError };
+  // Rewrite every archived document with fn(object) -> true when changed (used to relabel the base currency).
+  function rewriteAll(fn) {
+    let n = 0;
+    for (const y of years()) {
+      const a = openYear(y);
+      try {
+        const upd = a.prepare('UPDATE docs SET data = ? WHERE col = ? AND id = ?');
+        a.exec('BEGIN');
+        for (const r of a.prepare('SELECT col, id, data FROM docs').all()) { const o = JSON.parse(r.data); if (fn(o)) { upd.run(JSON.stringify(o), r.col, r.id); n++; } }
+        a.exec('COMMIT');
+      } finally { a.close(); }
+    }
+    return n;
+  }
+  return { rewriteAll, plan: period => summary(plan(period)), run, undo, references, query, getDoc, report, overview, backupFiles, reconcile, importYear, HIST, ArchiveError };
 }
 
 module.exports = { createArchive, periodRange, HIST, ArchiveError };

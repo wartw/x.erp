@@ -9044,6 +9044,94 @@ if (!db.prepare('SELECT COUNT(*) AS n FROM users').get().n) {
 }
 if (!filePwdErr) { try { if (arg('admin-password-file')) fs.unlinkSync(arg('admin-password-file')); } catch (e) {} }
 if (argv.includes('--init')) { log('账套初始化完成'); process.exit(0); }
+// ---- Fork: base currency (src/currency.js) ----
+// This fork's builds start with --base-currency TWD (or XERP_BASE_CURRENCY=TWD). On an install without a base
+// currency, amounts recorded as CNY are relabelled to that currency once (no conversion): the base currency
+// was only ever a label. A full copy of the database is kept first. Installs using the upstream CNY->PHP
+// settings are left alone.
+function relabelCurrencyIn(o, from, to) {
+  let changed = false;
+  const walk = v => {
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (!v || typeof v !== 'object') return;
+    for (const k of Object.keys(v)) {
+      const x = v[k];
+      if (x === from && (/currency$/i.test(k) || k === 'eventBase')) { v[k] = to; changed = true; }
+      else if ((k === 'archiveCarry' || k === 'eventRates') && x && typeof x === 'object' && !Array.isArray(x) && from in x) {
+        if (k === 'archiveCarry') x[to] = round2((x[to] || 0) + x[from]); else x[to] = x[from];
+        delete x[from]; changed = true;
+      } else walk(x);
+    }
+  };
+  walk(o); return changed;
+}
+(function forkBaseCurrency() {
+  const want = String(arg('base-currency') || process.env.XERP_BASE_CURRENCY || '').trim().toUpperCase();
+  if (!want) return;
+  if (!FX.currencies[want]) { log('本位币参数无效：' + want); return; }
+  const s = getMeta('settings', {});
+  if (s.currency?.base) return;
+  if (s.currency?.cnyToPhp) { log('已使用人民币/比索双币种设置，未自动改为本位币 ' + want); return; }
+  const docs = db.prepare('SELECT COUNT(*) AS n FROM docs').get().n;
+  if (docs && want !== 'CNY') {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const backup = path.join(BACKUP_DIR, 'pre-base-currency-' + Date.now() + '.db');
+    db.prepare('VACUUM INTO ?').run(backup);
+    let n = 0;
+    const upd = db.prepare('UPDATE docs SET data = ? WHERE col = ? AND id = ?');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const r of db.prepare('SELECT col, id, data FROM docs').all()) { const o = JSON.parse(r.data); if (relabelCurrencyIn(o, 'CNY', want)) { upd.run(JSON.stringify(o), r.col, r.id); n++; } }
+      s.currency = { base: want, sales: want, rates: {}, auto: { enabled: false, source: 'finmind', updatedAt: '', error: '' } };
+      setMeta('settings', s);
+      db.exec('COMMIT');
+    } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+    let a = 0; try { a = archive.rewriteAll(o => relabelCurrencyIn(o, 'CNY', want)); } catch (e) { log('归档币种改标失败：' + e.message); }
+    log(`本位币设为 ${want}：原人民币标示改为 ${want}（不换算），${n} 张单据、归档 ${a} 张；改前备份 ${backup}`);
+  } else {
+    s.currency = { base: want, sales: want, rates: {}, auto: { enabled: false, source: 'finmind', updatedAt: '', error: '' } };
+    setMeta('settings', s);
+    log('本位币设为 ' + want);
+  }
+})();
+// Exchange rates from FinMind (Bank of Taiwan) for a TWD base: only when the administrator turned automatic
+// updates on, or asks for an update; only currency codes are sent.
+const FINMIND_URL = process.env.XERP_FINMIND_URL || 'https://api.finmindtrade.com/api/v3/data';  // override only for tests
+function finmindFetch(code, since) {
+  return new Promise((resolve, reject) => {
+    const u = FINMIND_URL + '?dataset=TaiwanExchangeRate&data_id=' + encodeURIComponent(code) + '&date=' + since;
+    const req = require(u.startsWith('http:') ? 'node:http' : 'node:https').get(u, { timeout: 15000, headers: { 'User-Agent': 'x.erp' } }, res => {
+      const chunks = []; let size = 0;
+      res.on('data', c => { size += c.length; if (size > 2e6) req.destroy(new Error('响应过大')); else chunks.push(c); });
+      res.on('end', () => { try { const j = JSON.parse(Buffer.concat(chunks)); if (res.statusCode !== 200) throw new Error('HTTP ' + res.statusCode); resolve(Array.isArray(j.data) ? j.data : []); } catch (e) { reject(e); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('连接超时'))); req.on('error', reject);
+  });
+}
+let fxRefreshing = null;
+async function refreshRates() {
+  const s = getMeta('settings', {}), c = s.currency;
+  if (!c?.base) fail('请先设置本位币');
+  if (c.base !== 'TWD') fail('自动汇率仅支持本位币为 TWD（台湾银行牌告）');
+  const codes = [...new Set([...Object.keys(c.rates || {}), ...(c.sales !== c.base ? [c.sales] : [])])].filter(x => FX.FINMIND_CODES.includes(x));
+  if (!codes.length) fail('请先在汇率表加入要更新的币种');
+  const since = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10), got = {}, errors = [];
+  for (const code of codes) {
+    try { const r = FX.finmindRate(await finmindFetch(code, since)); if (r) got[code] = r.rate; else errors.push(code + ' 无资料'); }
+    catch (e) { errors.push(code + ' ' + e.message); }
+  }
+  const now = getMeta('settings', {}); if (!now.currency?.base) return {};
+  now.currency = { ...now.currency, rates: { ...now.currency.rates, ...got }, auto: { ...(now.currency.auto || {}), updatedAt: new Date().toISOString(), error: errors.join('；').slice(0, 300) } };
+  setMeta('settings', now);
+  log('汇率已更新：' + (Object.entries(got).map(([k, v]) => k + '=' + v).join('，') || '无') + (errors.length ? '；失败：' + errors.join('；') : ''));
+  return { rates: got, errors };
+}
+setInterval(() => {
+  const c = getMeta('settings', {}).currency;
+  if (!c?.auto?.enabled || fxRefreshing || Date.now() - Date.parse(c.auto.updatedAt || 0) < 12 * 3600e3) return;
+  fxRefreshing = refreshRates().catch(e => log('汇率更新失败：' + e.message)).finally(() => { fxRefreshing = null; });
+}, 30 * 60e3).unref();
+
 
 /* ================= 路由 ================= */
 const routes = [];
@@ -9059,6 +9147,7 @@ route('GET', '/api/ping', () => {
   return { ok: true, app: 'XERP', version: VERSION, company: getMeta('settings', {}).company || '', defaultPwd };
 }, { auth: false });
 route('POST', '/api/login', ctx => login(ctx, ctx.body), { auth: false });
+route('POST', '/api/currency/refresh', async ctx => { const r = await (fxRefreshing ||= refreshRates().finally(() => { fxRefreshing = null; })); audit(ctx, '更新汇率', JSON.stringify(r.rates || {})); return { ...r, currency: getMeta('settings', {}).currency }; }, { admin: true });
 // Sign-in factors (fork addition, see src/auth-factors.js): settings for the signed-in user, passkey sign-in.
 for (const [m, p, auth] of [['GET', '/api/auth/factors', true], ['POST', '/api/auth/totp/setup', true], ['POST', '/api/auth/totp/enable', true], ['POST', '/api/auth/totp/disable', true],
   ['POST', '/api/auth/recovery', true], ['POST', '/api/auth/passkey/register/options', true], ['POST', '/api/auth/passkey/register', true], ['POST', '/api/auth/passkey/remove', true], ['POST', '/api/auth/passkey/login/options', false]])
@@ -9225,6 +9314,14 @@ route('PUT', '/api/settings', ctx => {
   if ('currency' in b) {
     let currency;
     try { currency=FX.clean(b.currency); } catch(e) { fail(e.message); }
+    if(currency.base){  // fork: base currency + rate table (src/currency.js)
+      const prev=s.currency?.base;
+      if(prev&&prev!==currency.base)fail('本位币已设置为 '+prev+'，不能直接修改',409);
+      if(!prev)fail('本位币由系统启动参数 --base-currency 设置，不能在这里修改',409);
+      const auto=s.currency?.auto||{};
+      s.currency={...currency,auto:{...currency.auto,updatedAt:auto.updatedAt||'',error:auto.error||''}};
+      changes.push('销售币种 '+currency.sales+'；汇率 '+(Object.entries(currency.rates).map(([k,v])=>k+'='+v).join('，')||'无')+(currency.auto.enabled?'；自动更新汇率':''));
+    } else {
     if(!s.legacySalesPHP){
       const history=[...list('sales'),...list('salesReturns'),...list('quotations'),
         ...list('partyPayments').filter(o=>o.partyType==='customer'),
@@ -9236,6 +9333,7 @@ route('PUT', '/api/settings', ctx => {
     }
     s.currency=currency;
     changes.push('采购/入库 CNY，销售 PHP；1 CNY = '+s.currency.cnyToPhp+' PHP');
+    }
   }
   if ('company' in b) { s.company = str(b.company, 100) || fail('公司名称不能为空'); changes.push('公司名称：' + s.company); }
   if ('tiandituKey' in b) { s.tiandituKey = cleanTdtKey(b.tiandituKey); changes.push('天地图Key已更新'); }
