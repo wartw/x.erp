@@ -9119,14 +9119,17 @@ function relabelCurrencyIn(o, from, to) {
 })();
 // Exchange rates from FinMind (Bank of Taiwan) for a TWD base: only when the administrator turned automatic
 // updates on, or asks for an update; only currency codes are sent.
-const FINMIND_URL = process.env.XERP_FINMIND_URL || 'https://api.finmindtrade.com/api/v3/data';  // override only for tests
+// FinMind retired the v3 API (it answers 404); v4 takes start_date. A token (XERP_FINMIND_TOKEN) is optional:
+// without one FinMind allows fewer requests per hour, which is plenty for a few currencies a day.
+const FINMIND_URL = process.env.XERP_FINMIND_URL || 'https://api.finmindtrade.com/api/v4/data';  // override only for tests
 function finmindFetch(code, since) {
   return new Promise((resolve, reject) => {
-    const u = FINMIND_URL + '?dataset=TaiwanExchangeRate&data_id=' + encodeURIComponent(code) + '&date=' + since;
-    const req = require(u.startsWith('http:') ? 'node:http' : 'node:https').get(u, { timeout: 15000, headers: { 'User-Agent': 'x.erp' } }, res => {
+    const u = FINMIND_URL + '?dataset=TaiwanExchangeRate&data_id=' + encodeURIComponent(code) + '&start_date=' + since;
+    const token = String(process.env.XERP_FINMIND_TOKEN || '').trim();
+    const req = require(u.startsWith('http:') ? 'node:http' : 'node:https').get(u, { timeout: 15000, headers: { 'User-Agent': 'x.erp', ...(token ? { Authorization: 'Bearer ' + token } : {}) } }, res => {
       const chunks = []; let size = 0;
       res.on('data', c => { size += c.length; if (size > 2e6) req.destroy(new Error('响应过大')); else chunks.push(c); });
-      res.on('end', () => { try { const j = JSON.parse(Buffer.concat(chunks)); if (res.statusCode !== 200) throw new Error('HTTP ' + res.statusCode); resolve(Array.isArray(j.data) ? j.data : []); } catch (e) { reject(e); } });
+      res.on('end', () => { try { let j = null; try { j = JSON.parse(Buffer.concat(chunks)); } catch {} if (res.statusCode !== 200 || !j) throw new Error('HTTP ' + res.statusCode + (j?.msg ? ' ' + String(j.msg).slice(0, 120) : '')); resolve(Array.isArray(j.data) ? j.data : []); } catch (e) { reject(e); } });
     });
     req.on('timeout', () => req.destroy(new Error('连接超时'))); req.on('error', reject);
   });
