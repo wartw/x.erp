@@ -1280,7 +1280,7 @@ async function setInterfaceLanguage(value){
   if(!globalThis.XerpI18n)throw new Error('Language resources are unavailable. Please refresh.');
   const next=Object.hasOwn(globalThis.XerpI18n.languages(),value)?value:'zh-CN';
   if(next!=='zh-CN')refreshI18nBusiness(true);
-  await globalThis.XerpI18n.setLanguage(next);prefs.language=next;LS.set('prefs',prefs);
+  await globalThis.XerpI18n.setLanguage(next);prefs.language=next;prefs.languageChosen=true;LS.set('prefs',prefs);
 }
 async function initInterfaceLanguage(){
   if(!globalThis.XerpI18n)return;
@@ -14405,7 +14405,7 @@ function pageSettings() {
     </div></div>
     <div class="card"><div class="card-head"><h3>界面偏好（仅本机）</h3></div><div class="card-body">
       <div class="form-grid">
-        <label class="field"><span>界面语言 / Language</span><select id="sLanguage">${Object.entries(globalThis.XerpI18n?.languages?.()||{'zh-CN':{label:'简体中文'}}).map(([code,cfg])=>`<option value="${code}" ${prefs.language===code||(code==='zh-CN'&&!prefs.language)?'selected':''} translate="no">${esc(cfg.label||code)}</option>`).join('')}</select><small>默认中文；保存后立即生效，仅保存本机偏好，不会修改业务数据。</small></label>
+        <label class="field"><span>界面语言 / Language</span><select id="sLanguage">${Object.entries(globalThis.XerpI18n?.languages?.()||{'zh-CN':{label:'简体中文'}}).map(([code,cfg])=>`<option value="${code}" ${(globalThis.XerpI18n?.getLanguage?.()||prefs.language)===code?'selected':''} translate="no">${esc(cfg.label||code)}</option>`).join('')}</select><small>默认中文；保存后立即生效，仅保存本机偏好，不会修改业务数据。</small></label>
         <label class="field"><span>界面主题</span><select id="sTheme"><option value="light" ${st.theme === 'light' ? 'selected' : ''}>浅色</option><option value="dark" ${st.theme === 'dark' ? 'selected' : ''}>深色</option><option value="auto" ${st.theme === 'auto' ? 'selected' : ''}>跟随系统</option></select></label>
         <label class="field"><span>左侧菜单颜色</span><select id="sSide"><option value="dark" ${prefs.side !== 'light' ? 'selected' : ''}>深色</option><option value="light" ${prefs.side === 'light' ? 'selected' : ''}>浅色（深色主题下仍为深色）</option></select></label>
         <label class="field"><span>每页显示条数</span><select id="sPs">${[10, 15, 20, 50].map(n => `<option ${+st.pageSize === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>

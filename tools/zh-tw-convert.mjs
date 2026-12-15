@@ -1,0 +1,79 @@
+// Simplified -> Traditional Chinese (Taiwan usage) converter shared by the fork's tools:
+// tools/gen-i18n-zh-tw.mjs (UI catalog) and tools/readme-zh-tw.mjs (README).
+// OpenCC s2twp (phrases, then Taiwan phrases and variants) plus ERP terminology overrides.
+// OpenCC dictionaries: https://github.com/BYVoid/OpenCC (Apache-2.0), data/dictionary.
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Simplified source -> final Taiwan wording. Applied before OpenCC, longest match wins.
+// Only unambiguous UI/ERP terms; words that also mean something else in ERP data
+// (项目, 文件, 批量, 接口 ...) are left to the standard conversion.
+export const OVERRIDES = {
+  '默认': '預設', '缺省': '預設', '信息': '資訊', '提示信息': '提示訊息', '错误信息': '錯誤訊息',
+  '数据': '資料', '数据库': '資料庫', '大数据': '大數據', '设置': '設定', '保存': '儲存', '另存': '另存',
+  '打印': '列印', '打印机': '印表機', '用户': '使用者', '用户名': '使用者名稱', '登录': '登入', '退出登录': '登出',
+  '注销': '登出', '账号': '帳號', '帐号': '帳號', '账户': '帳戶', '帐户': '帳戶', '菜单': '選單', '搜索': '搜尋',
+  '导出': '匯出', '导入': '匯入', '模板': '範本', '字段': '欄位', '服务器': '伺服器', '网络': '網路', '在线': '線上',
+  '离线': '離線', '网页': '網頁', '浏览器': '瀏覽器', '软件': '軟體', '硬件': '硬體', '程序': '程式', '小程序': '小程式',
+  '支持': '支援', '激活': '啟用', '链接': '連結', '视频': '影片', '屏幕': '螢幕', '鼠标': '滑鼠', '图标': '圖示',
+  '文本': '文字', '文本框': '文字方塊', '内存': '記憶體', '缓存': '快取', '端口': '連接埠', '短信': '簡訊',
+  '二维码': 'QR Code', '质量': '品質', '质检': '品檢', '运行': '執行', '智能': '智慧', '刷新': '重新整理',
+  '上传': '上傳', '下载': '下載', '地址栏': '網址列', '回车': 'Enter', '优化': '最佳化', '发货': '出貨',
+  '发货单': '出貨單', '待发货': '待出貨', '已发货': '已出貨', '未发货': '未出貨', '部分发货': '部分出貨',
+  '视图': '檢視', '对象': '物件', '光标': '游標', '硬盘': '硬碟', '磁盘': '磁碟', '文件夹': '資料夾',
+  '人工智能': '人工智慧', '日志': '日誌', '操作日志': '操作紀錄', '博客': '部落格',
+  // Keep ERP meanings that OpenCC's IT vocabulary would change.
+  '审核': '審核', '审批': '審批', '项目': '項目', '项目管理': '專案管理', '权限': '權限', '参数': '參數',
+  '实例': '實例', '全局': '全域', '扩展': '擴充', '映射': '對應', '类型': '類型', '镜像': '鏡像', '发布': '發布',
+  '天后': '天後', '分区': '分區', '代码': '代碼', '程序代码': '程式碼', '源代码': '原始碼', '网卡': '網卡',
+  // Taiwan developer / IT wording used in the README and UI.
+  '客户端': '用戶端', '服务端': '伺服器端', '镜像': '映像', '构建': '建置', '网关': '閘道', '局域网': '區域網路',
+  '摄像头': '相機', '安卓': 'Android', '企业资源计划': '企業資源規劃', '教程': '教學', '后台服务': '背景服務'
+};
+// Final character fixes for common Taiwan usage (OpenCC keeps the formal 臺).
+const FINAL_CHARS = { '臺': '台', '賬': '帳' };
+
+export function makeConverter(dictDir) {
+  if (!dictDir || !fs.existsSync(path.join(dictDir, 'STPhrases.txt'))) throw new Error('OpenCC data/dictionary not found: ' + dictDir);
+  function readDict(file) {
+    const map = new Map();
+    for (const line of fs.readFileSync(path.join(dictDir, file), 'utf8').split(/\r?\n/)) {
+      if (!line || line.startsWith('#')) continue;
+      const [key, values] = line.split('\t');
+      if (key && values) map.set(key, values.split(' ')[0]);
+    }
+    return map;
+  }
+  function matcher(map) {
+    let longest = 1;
+    for (const k of map.keys()) longest = Math.max(longest, [...k].length);
+    return s => {
+      const chars = [...s];
+      let result = '';
+      for (let i = 0; i < chars.length;) {
+        let hit = null, len = 0;
+        for (let n = Math.min(longest, chars.length - i); n >= 1; n--) {
+          const piece = chars.slice(i, i + n).join('');
+          if (map.has(piece)) { hit = map.get(piece); len = n; break; }
+        }
+        if (hit === null) { result += chars[i]; i++; } else { result += hit; i += len; }
+      }
+      return result;
+    };
+  }
+
+    const stChars = readDict('STCharacters.txt');
+  const stMap = new Map([...stChars, ...readDict('STPhrases.txt')]);
+  const twPhrases = readDict('TWPhrases.txt');
+  const twVariants = new Map([...readDict('TWVariants.txt'), ...Object.entries(FINAL_CHARS)]);
+  const step1 = matcher(stMap), step2 = matcher(twPhrases), step3 = matcher(twVariants);
+  const opencc = s => step3(step2(step1(s)));
+  // Overrides are final: split them out first so the Taiwan phrase step cannot rewrite them.
+  const overrideKeys = Object.keys(OVERRIDES).sort((a, b) => b.length - a.length);
+  // Override results are fixed tokens too, so converting text that is already converted changes
+  // nothing (OpenCC's Taiwan IT phrases would otherwise turn 權限 into 許可權, 實例 into 例項, ...).
+  const fixed = [...new Set([...overrideKeys, ...Object.values(OVERRIDES)])].sort((a, b) => b.length - a.length);
+  const overrideRe = new RegExp(fixed.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+  const convert = s => { let out = '', last = 0; for (const m of s.matchAll(overrideRe)) { out += opencc(s.slice(last, m.index)) + (OVERRIDES[m[0]] ?? m[0]); last = m.index + m[0].length; } return out + opencc(s.slice(last)); };
+  return { convert, stChars, stMap, overrideKeys };
+}

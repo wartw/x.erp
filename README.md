@@ -3,76 +3,76 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/wartw/x.erp)](https://github.com/wartw/x.erp/releases/latest)
 
-轻量级企业资源计划（ERP）系统，面向中小企业，可部署在 **飞牛 fnOS NAS**、**Docker**（群晖、威联通等任意 NAS）或任意装有 Node.js 22+ 的机器上，通过浏览器多人同时使用。进销存、财务、人事一站搞定，全部免费，完全离线可用，数据留在你自己手里。
+輕量級企業資源規劃（ERP）系統，面向中小企業，可部署在 **飛牛 fnOS NAS**、**Docker**（群暉、威聯通等任意 NAS）或任意裝有 Node.js 22+ 的機器上，透過瀏覽器多人同時使用。進銷存、財務、人事一站搞定，全部免費，完全離線可用，資料留在你自己手裡。
 
-- **本 fork（wartw/x.erp）**：在原作者版本上移除付费功能与遥测、新增繁体中文；安装包从本仓库的 [GitHub Releases](https://github.com/wartw/x.erp/releases) 下载。原作者的官网、在线演示与 FnDepot 应用源分发的是原版（含付费云端与遥测），不要混用
-- **应用内检查更新**：系统设置 → 版本更新，只检查本仓库（wartw/x.erp）的 `updates.json` 与 Release；确认后只下载安装包，不会自动安装，飞牛 / Windows 会显示保存路径和安装步骤
+- **本 fork（wartw/x.erp）**：以繁體中文為主（介面預設繁體，可切換簡體、English），並移除原作者版本的付費功能與遙測；安裝包從本儲存庫的 [GitHub Releases](https://github.com/wartw/x.erp/releases) 下載。原作者的官網、線上演示與 FnDepot 應用源分發的是原版（含付費雲端與遙測），不要混用
+- **應用內檢查更新**：系統設定 → 版本更新，只檢查本儲存庫（wartw/x.erp）的 `updates.json` 與 Release；確認後只下載安裝包，不會自動安裝，飛牛 / Windows 會顯示儲存路徑和安裝步驟
 
-> **English**: x.erp is a free, open-source (AGPL-3.0) self-hosted inventory / ERP for small businesses — products, purchase & sales orders, returns, payments, multi-warehouse stock, finance and reports. Runs on fnOS, Docker (Synology, QNAP, Unraid, CasaOS / ZimaOS) or any machine with Node.js 22+. The UI is in Simplified Chinese.
+> **English**: x.erp is a free, open-source (AGPL-3.0) self-hosted inventory / ERP for small businesses — products, purchase & sales orders, returns, payments, multi-warehouse stock, finance and reports. Runs on fnOS, Docker (Synology, QNAP, Unraid, CasaOS / ZimaOS) or any machine with Node.js 22+. The UI defaults to Traditional Chinese; Simplified Chinese and English are also available.
 
-| 工作台 | 库存 |
+| 工作台 | 庫存 |
 |---|---|
-| ![工作台](docs/screenshots/dashboard.png) | ![库存](docs/screenshots/inventory.png) |
-| **销售** | **收款记录** |
-| ![销售](docs/screenshots/sales.png) | ![收款记录](docs/screenshots/payments.png) |
+| ![工作台](docs/screenshots/dashboard.png) | ![庫存](docs/screenshots/inventory.png) |
+| **銷售** | **收款記錄** |
+| ![銷售](docs/screenshots/sales.png) | ![收款記錄](docs/screenshots/payments.png) |
 
-<p align="center"><img src="docs/screenshots/mobile.png" width="260" alt="手机端"></p>
+<p align="center"><img src="docs/screenshots/mobile.png" width="260" alt="手機端"></p>
 
 ## 功能
 
-- 商品（编码、品牌、规格型号、安全库存），编码可留空自动生成；品牌支持搜索、筛选和导入导出；库存（出入库流水、安全库存预警）
-- 商品分类支持父子级路径（例如「电子产品/手机」），父级改名同步子级，按父级筛选会包含全部子分类
-- 入库单 / 出库单：多行明细、扫码枪录入、作废冲回；A4 / 二等分（针式）/ A5 打印，带金额大写与签字栏
-- 出入库审核（可选，系统设置里按入库 / 出库分别开启）：新单先「待审核」，审核通过才改库存；驳回需填原因，制单人可一键重开
-- 多单位 / 多包装条码：商品可设基本单位 + 多级包装单位（如 1 箱 = 10 中包装 = 100 盒），每级可绑定自己的条码、单独售价，并设置默认采购 / 销售单位；入库、出库、销售、采购支持直接扫包装码带出对应单位，库存与成本始终按基本单位核算，基本单位使用后锁定
-- 打印模板（系统设置 → 打印模板）：各类单据可改标题（如「送货单」）、抬头地址电话、表头项目、明细列的显示 / 顺序 / 列名 / 列宽 / 对齐、签字栏、底部说明、字体、字号、LOGO 和纸张方向，带实时预览；空白表头字段和整列都为空的可选明细列不会打印
-- 盘点单：建单时快照账面，扫码定位录入实盘数，审核后自动生成盘盈 / 盘亏；录入与审核权限分离；打印盘点表 / 盘点盈亏表
-- 收发存汇总表：任意期间的期初、入库、出库、期末数量与金额，可打印、导出；点开商品查看明细账（逐笔结存）
-- 成本核算：可选移动加权平均或先进先出（FIFO），入库自动记成本，出库按所选口径结转
-- 管理员成本修正：填写原因后可修正当前商品成本，库存数量不变，历史销售成本不回写
-- Excel / CSV 导入商品和期初库存：下载模板 → 填写 → 预览校验 → 导入，任何一行出错都不会写入
-- 入库单 / 出库单 / 销售单 / 采购单 Excel 批量导入：按单据编号合并多行，支持不同日期和多张单据；整批校验，失败不写入
-- 电商订单 Excel / CSV 导入：淘宝、京东、拼多多、抖音小店统一模板；保留淘宝明细列名转换，新平台原始导出待真实样表验证。共用店铺与 SKU 映射、四类预览、重复跳过；确认生成待发货销售单，运费计入应收，实际出库才扣库存（[商家教程](docs/multi-platform-order-import-guide.md) · [接口说明](docs/ecommerce-import.md)）
-- 销售单、采购单（审核 / 发货 / 入库 / 收付款）：支持分批发货、分批入库和一张订单多次执行，发货/入库统一生成关联出入库单，库存只扣减一次；支持同一商品多行、0 元赠品行和手工修改行小计；销售订单可单独填写收货地址
-- 统计报表「客户贡献」：按客户和时间段查看销售、退货、毛利及订单毛利，可导出客户汇总和订单明细
-- 客户、供应商往来与应收应付，支持录入接管旧账的期初应收 / 期初应付；客户档案支持添加和删除跟进记录
-- 客户 / 供应商独立收付款：可先登记预收 / 预付款，再核销到订单
-- 财务收支流水、人事档案、经营报表
-- 角色权限：预置仓库主管、仓管员、入库员、出库员、盘点员、商品专员、成本会计、只读查询、业务员，可新增自定义角色并逐项勾选权限（服务端校验）
-- 功能模块可按需启用（默认只启用库存管理与商品管理，在 系统设置 → 常规设置 中开启其他模块）
-- 操作日志
-- 开放 API（P0–P2）：管理员签发/吊销 HMAC 密钥、应用与账套范围隔离、商品/库存/客户/销售单接口、CRMEB 标准事件持久接收、幂等与库存预占；实际商城联调待版本确认（[协议与使用说明](docs/open-api.md)）
-- 列表支持勾选、全选本页和批量操作：批量删除商品/客户/供应商/员工/临时送货/订单等，批量作废出入库单、调拨单、盘点单、报销和备用金，临时送货可批量标记已付
-- 多仓库 + 调拨单：多个仓库 / 门店分开记库存，出入库单、盘点单、销售发货、采购入库按仓库进行，仓库之间开调拨单；收发存汇总与明细账可按仓库统计
-- 多公司 / 多账套：管理员在 系统设置 → 公司管理 新建公司，每家公司使用独立数据库；登录页选择公司，登录后在顶部随时切换，商品、客户、库存、财务报表互不影响
-- 项目档案：维护项目名称、状态、工期和负责人；出入库单可关联项目，按项目筛选和汇总，项目改名会同步已有单据
-- 批次 / 保质期：按商品开启；入库记批号、生产日期、有效期（可按保质期天数自动计算），出库先到期先出（已过期批次不会自动发出，报损出库优先出过期批次），临期 / 过期提醒，批次随调拨走
-- 条码标签打印：Code 128 条码，40×30 / 50×30 / 60×40 热敏标签或 A4 不干胶，可带品名、规格、售价
-- 补货建议：按近期出库速度、到货周期、备货天数、安全库存与在途采购计算建议补货量，按供应商一键生成采购单
-- 序列号：按商品开启，出入库单、调拨单逐件登记（可扫码，出库可自动选号），查每一件的入库、出库、去向
-- 往来对账单：按往来单位和期间列出收发货明细，销售 / 采购模块启用时带应收应付余额，可打印给对方盖章
-- 库龄 / 呆滞品分析：按先进先出估算库龄分段，标出多少天没出库的呆滞品和占压金额
-- 库存提醒推送：每天定时把库存不足、临期 / 过期批次、待审核单据发到企业微信、钉钉、飞书群机器人或任意 Webhook
-- 盘点可按「2箱3」录入，开启「扫码累加」后每扫一次 +1（安卓客户端连续扫码）
-- 数据存于本地 SQLite，每日自动备份（保留 30 天），支持 JSON 备份导出 / 导入
+- 商品（編碼、品牌、規格型號、安全庫存），編碼可留空自動生成；品牌支援搜尋、篩選和匯入匯出；庫存（出入庫流水、安全庫存預警）
+- 商品分類支援父子級路徑（例如「電子產品/手機」），父級改名同步子級，按父級篩選會包含全部子分類
+- 入庫單 / 出庫單：多行明細、掃碼槍錄入、作廢衝回；A4 / 二等分（針式）/ A5 列印，帶金額大寫與簽字欄
+- 出入庫審核（可選，系統設定裡按入庫 / 出庫分別開啟）：新單先「待審核」，審核通過才改庫存；駁回需填原因，制單人可一鍵重開
+- 多單位 / 多包裝條碼：商品可設基本單位 + 多級包裝單位（如 1 箱 = 10 中包裝 = 100 盒），每級可繫結自己的條碼、單獨售價，並設定預設採購 / 銷售單位；入庫、出庫、銷售、採購支援直接掃包裝碼帶出對應單位，庫存與成本始終按基本單位核算，基本單位使用後鎖定
+- 列印範本（系統設定 → 列印範本）：各類單據可改標題（如「送貨單」）、抬頭地址電話、表頭項目、明細列的顯示 / 順序 / 列名 / 列寬 / 對齊、簽字欄、底部說明、字型、字號、LOGO 和紙張方向，帶即時預覽；空白表頭欄位和整列都為空的可選明細列不會列印
+- 盤點單：建單時快照帳面，掃碼定位錄入實盤數，審核後自動生成盤盈 / 盤虧；錄入與審核權限分離；列印盤點表 / 盤點盈虧表
+- 收發存彙總表：任意期間的期初、入庫、出庫、期末數量與金額，可列印、匯出；點開商品檢視明細帳（逐筆結存）
+- 成本核算：可選移動加權平均或先進先出（FIFO），入庫自動記成本，出庫按所選口徑結轉
+- 管理員成本修正：填寫原因後可修正當前商品成本，庫存數量不變，歷史銷售成本不回寫
+- Excel / CSV 匯入商品和期初庫存：下載範本 → 填寫 → 預覽校驗 → 匯入，任何一行出錯都不會寫入
+- 入庫單 / 出庫單 / 銷售單 / 採購單 Excel 批次匯入：按單據編號合併多行，支援不同日期和多張單據；整批校驗，失敗不寫入
+- 電商訂單 Excel / CSV 匯入：淘寶、京東、拼多多、抖音小店統一範本；保留淘寶明細列名轉換，新平台原始匯出待真實樣表驗證。共用店鋪與 SKU 對應、四類預覽、重複跳過；確認生成待出貨銷售單，運費計入應收，實際出庫才扣庫存（[商家教學](docs/multi-platform-order-import-guide.md) · [介面說明](docs/ecommerce-import.md)）
+- 銷售單、採購單（審核 / 出貨 / 入庫 / 收付款）：支援分批出貨、分批入庫和一張訂單多次執行，出貨/入庫統一生成關聯出入庫單，庫存只扣減一次；支援同一商品多行、0 元贈品行和手工修改行小計；銷售訂單可單獨填寫收貨地址
+- 統計報表「客戶貢獻」：按客戶和時間段檢視銷售、退貨、毛利及訂單毛利，可匯出客戶彙總和訂單明細
+- 客戶、供應商往來與應收應付，支援錄入接管舊帳的期初應收 / 期初應付；客戶檔案支援新增和刪除跟進記錄
+- 客戶 / 供應商獨立收付款：可先登記預收 / 預付款，再核銷到訂單
+- 財務收支流水、人事檔案、經營報表
+- 角色權限：預置倉庫主管、倉管員、入庫員、出庫員、盤點員、商品專員、成本會計、只讀查詢、業務員，可新增自定義角色並逐項勾選權限（伺服器端校驗）
+- 功能模組可按需啟用（預設只啟用庫存管理與商品管理，在 系統設定 → 常規設定 中開啟其他模組）
+- 操作紀錄
+- 開放 API（P0–P2）：管理員簽發/吊銷 HMAC 金鑰、應用與帳套範圍隔離、商品/庫存/客戶/銷售單介面、CRMEB 標準事件持久接收、冪等與庫存預佔；實際商城聯調待版本確認（[協議與使用說明](docs/open-api.md)）
+- 列表支援勾選、全選本頁和批次操作：批次刪除商品/客戶/供應商/員工/臨時送貨/訂單等，批次作廢出入庫單、調撥單、盤點單、報銷和備用金，臨時送貨可批次標記已付
+- 多倉庫 + 調撥單：多個倉庫 / 門店分開記庫存，出入庫單、盤點單、銷售出貨、採購入庫按倉庫進行，倉庫之間開調撥單；收發存彙總與明細帳可按倉庫統計
+- 多公司 / 多帳套：管理員在 系統設定 → 公司管理 新建公司，每家公司使用獨立資料庫；登入頁選擇公司，登入後在頂部隨時切換，商品、客戶、庫存、財務報表互不影響
+- 項目檔案：維護項目名稱、狀態、工期和負責人；出入庫單可關聯項目，按項目篩選和彙總，項目改名會同步已有單據
+- 批次 / 保質期：按商品開啟；入庫記批號、生產日期、有效期（可按保質期天數自動計算），出庫先到期先出（已過期批次不會自動發出，報損出庫優先出過期批次），臨期 / 過期提醒，批次隨調撥走
+- 條碼標籤列印：Code 128 條碼，40×30 / 50×30 / 60×40 熱敏標籤或 A4 不乾膠，可帶品名、規格、售價
+- 補貨建議：按近期出庫速度、到貨週期、備貨天數、安全庫存與在途採購計算建議補貨量，按供應商一鍵生成採購單
+- 序列號：按商品開啟，出入庫單、調撥單逐件登記（可掃碼，出庫可自動選號），查每一件的入庫、出庫、去向
+- 往來對帳單：按往來單位和期間列出收出貨明細，銷售 / 採購模組啟用時帶應收應付餘額，可列印給對方蓋章
+- 庫齡 / 呆滯品分析：按先進先出估算庫齡分段，標出多少天沒出庫的呆滯品和佔壓金額
+- 庫存提醒推送：每天定時把庫存不足、臨期 / 過期批次、待審核單據發到企業微信、釘釘、飛書群機器人或任意 Webhook
+- 盤點可按「2箱3」錄入，開啟「掃碼累加」後每掃一次 +1（Android用戶端連續掃碼）
+- 資料存於本地 SQLite，每日自動備份（保留 30 天），支援 JSON 備份匯出 / 匯入
 - 本 fork（wartw/x.erp）已移除上游的付費雲端服務（雲端備份上傳、遠端存取隧道、授權碼購買／續費），資料不經過任何第三方伺服器。異地備份請自行把本地備份同步到自己的儲存（如 S3）；外網存取建議用 Tailscale／WireGuard 等自己掌控的方式
 
-全部功能免费使用，基于 [AGPL-3.0](LICENSE) 协议开源。
+全部功能免費使用，基於 [AGPL-3.0](LICENSE) 協議開源。
 
-## 目录
+## 目錄
 
-| 路径 | 说明 |
+| 路徑 | 說明 |
 |---|---|
-| `src/server.js` | 服务端：只依赖 Node.js 内置模块，数据库使用内置 `node:sqlite` |
-| `src/portal.js` | 多账套网关：全局账号、公司管理、登录后切换，每家公司启动独立服务实例 |
-| `src/open-api.js` | 开放 API：机器鉴权、范围权限、事件处理、销售映射和库存预占 |
-| `src/index.html` | 前端单页应用（由服务端提供） |
-| `src/client.js` | Windows 桌面客户端外壳（基于系统 Edge 内核的独立窗口） |
-| `tests/` | 后端接口与多账套测试（`node --test "tests/*.test.mjs"`） |
-| `fnos/` | 飞牛 fnOS 应用打包（manifest、生命周期脚本、安装向导） |
-| `Dockerfile`、`docker-compose.yml` | Docker 镜像（见下方「Docker 部署」） |
+| `src/server.js` | 伺服器端：只依賴 Node.js 內建模組，資料庫使用內建 `node:sqlite` |
+| `src/portal.js` | 多帳套閘道：全域帳號、公司管理、登入後切換，每家公司啟動獨立服務實例 |
+| `src/open-api.js` | 開放 API：機器鑑權、範圍權限、事件處理、銷售對應和庫存預佔 |
+| `src/index.html` | 前端單頁應用（由伺服器端提供） |
+| `src/client.js` | Windows 桌面用戶端外殼（基於系統 Edge 核心的獨立視窗） |
+| `tests/` | 後端介面與多帳套測試（`node --test "tests/*.test.mjs"`） |
+| `fnos/` | 飛牛 fnOS 應用打包（manifest、生命週期指令碼、安裝嚮導） |
+| `Dockerfile`、`docker-compose.yml` | Docker 映像（見下方「Docker 部署」） |
 
-## 直接运行
+## 直接執行
 
 需要 Node.js 22.13+（22.5–22.12 需加 `--experimental-sqlite`）：
 
@@ -80,102 +80,102 @@
 node src/portal.js --data ./data --port 8686
 ```
 
-浏览器打开 `http://127.0.0.1:8686`，默认账号 `admin` / `admin123`，首次登录后请立即修改。网关会从 `9001` 起为各公司分配本机内部端口，可用 `--base-port 9100` 改起始端口；这些内部端口只监听 `127.0.0.1`。
+瀏覽器開啟 `http://127.0.0.1:8686`，預設帳號 `admin` / `admin123`，首次登入後請立即修改。閘道會從 `9001` 起為各公司分配本機內部連接埠，可用 `--base-port 9100` 改起始連接埠；這些內部連接埠只監聽 `127.0.0.1`。
 
-## Docker 部署（群晖 / 威联通 / Unraid / 绿联 / 极空间等）
+## Docker 部署（群暉 / 威聯通 / Unraid / 綠聯 / 極空間等）
 
-镜像只发布在本仓库的 GitHub 容器仓库 `ghcr.io/wartw/xerp`（不上传 Docker Hub），支持 amd64 和 arm64。在 NAS 的 Docker 界面里请手动填写这个镜像地址。数据全部在容器的 `/data` 目录（数据库、每日自动备份、日志），挂载出来后升级镜像不丢数据。
+映像只發布在本儲存庫的 GitHub 容器映像庫（GitHub Container Registry） `ghcr.io/wartw/xerp`（不上傳 Docker Hub），支援 amd64 和 arm64。在 NAS 的 Docker 介面裡請手動填寫這個映像地址。資料全部在容器的 `/data` 目錄（資料庫、每日自動備份、日誌），掛載出來後升級映像不丟資料。
 
 ```bash
 docker run -d --name xerp --restart unless-stopped \
   -p 8686:8686 -v ./xerp-data:/data \
-  -e XERP_ADMIN_PASSWORD=你的初始密码 \
+  -e XERP_ADMIN_PASSWORD=你的初始密碼 \
   ghcr.io/wartw/xerp:latest
 ```
 
-或者用仓库里的 [`docker-compose.yml`](docker-compose.yml)：`docker compose up -d`。浏览器打开 `http://NAS地址:8686`，账号 `admin`，密码是 `XERP_ADMIN_PASSWORD`（不设置则为 `admin123`，登录后请及时修改；这个变量只在第一次启动时生效）。
+或者用儲存庫裡的 [`docker-compose.yml`](docker-compose.yml)：`docker compose up -d`。瀏覽器開啟 `http://NAS地址:8686`，帳號 `admin`，密碼是 `XERP_ADMIN_PASSWORD`（不設定則為 `admin123`，登入後請及時修改；這個變數只在第一次啟動時生效）。
 
-- **升级**：`docker pull ghcr.io/wartw/xerp:latest` 后重建容器（compose：`docker compose pull && docker compose up -d`）
-- **国内拉不动 ghcr.io**：到 [Releases](https://github.com/wartw/x.erp/releases/latest) 下载离线镜像包 `xerp-<版本>-docker-amd64.tar.gz`（ARM 设备用 `arm64`），执行 `docker load -i xerp-<版本>-docker-amd64.tar.gz` 导入，之后同上
-- **环境变量**：`XERP_ADMIN_PASSWORD` 首次启动的管理员密码（本 fork 已移除匿名使用统计）；`TZ` 默认 `Asia/Shanghai`
-- **Unraid**：Docker 页面底部的 Template Repositories 里加上 `https://github.com/wartw/x.erp` 并保存，然后 Add Container → Template 选 x.erp；模板见 [`unraid/xerp.xml`](unraid/xerp.xml)
-- **CasaOS / ZimaOS / 各 NAS 应用商店**：本 fork 不提交到任何官方应用商店；商店里的 x.erp 是原作者版本（含付费功能与遥测）
-- 镜像由 [GitHub Actions](.github/workflows/docker.yml) 在每次发版时自动构建
+- **升級**：`docker pull ghcr.io/wartw/xerp:latest` 後重建容器（compose：`docker compose pull && docker compose up -d`）
+- **連不上 ghcr.io 時**：到 [Releases](https://github.com/wartw/x.erp/releases/latest) 下載離線映像包 `xerp-<版本>-docker-amd64.tar.gz`（ARM 裝置用 `arm64`），執行 `docker load -i xerp-<版本>-docker-amd64.tar.gz` 匯入，之後同上
+- **環境變數**：`XERP_ADMIN_PASSWORD` 首次啟動的管理員密碼（本 fork 已移除匿名使用統計）；`TZ` 預設 `Asia/Shanghai`，台灣請設 `Asia/Taipei`
+- **Unraid**：Docker 頁面底部的 Template Repositories 裡加上 `https://github.com/wartw/x.erp` 並儲存，然後 Add Container → Template 選 x.erp；範本見 [`unraid/xerp.xml`](unraid/xerp.xml)
+- **CasaOS / ZimaOS / 各 NAS 應用商店**：本 fork 不提交到任何官方應用商店；商店裡的 x.erp 是原作者版本（含付費功能與遙測）
+- 映像由 [GitHub Actions](.github/workflows/docker.yml) 在每次發版時自動建置
 
-## 测试
+## 測試
 
-`tests/` 下是后端接口测试：在临时目录启动一个真实服务端，覆盖出入库、成本、多单位、盘点、出入库审核与权限。发版前跑一遍：
+`tests/` 下是後端介面測試：在臨時目錄啟動一個真實伺服器端，覆蓋出入庫、成本、多單位、盤點、出入庫審核與權限。發版前跑一遍：
 
 ```bash
 node --test tests/api.test.mjs
 ```
 
-在线演示模式另有测试：`node --test tests/demo.test.mjs`。
+線上演示模式另有測試：`node --test tests/demo.test.mjs`。
 
-## 在线演示模式
+## 線上演示模式
 
-设置环境变量 `XERP_DEMO=1` 启动即为公开演示版：默认打开全部模块，登录页给出演示账号，顶部常驻提示条；屏蔽改密码、账号和角色管理、推送、快递鸟、导入备份 / 清空、问题反馈。部署在本机反向代理后面时按 `X-Forwarded-For` 区分访客。数据重置交给部署侧，见 `tools/demo-server/xerp-demo.service`（每小时重启并清空数据目录）。
+設定環境變數 `XERP_DEMO=1` 啟動即為公開演示版：預設開啟全部模組，登入頁給出演示帳號，頂部常駐提示條；遮蔽改密碼、帳號和角色管理、推送、快遞鳥、匯入備份 / 清空。部署在本機反向代理後面時按 `X-Forwarded-For` 區分訪客。資料重置交給部署側，見 `tools/demo-server/xerp-demo.service`（每小時重啟並清空資料目錄）。
 
-## Windows 安装版
+## Windows 安裝版
 
-从 [Releases](https://github.com/wartw/x.erp/releases) 下载 `xerp-<版本>-windows-x64-setup.exe`（Windows 10 / 11 64 位），双击安装：
+從 [Releases](https://github.com/wartw/x.erp/releases) 下載 `xerp-<版本>-windows-x64-setup.exe`（Windows 10 / 11 64 位），雙擊安裝：
 
-- 安装向导里设置端口（默认 8686）和管理员密码；自带 Node.js，不用另装任何东西
-- 以后台服务运行（任务计划程序「x.erp」，SYSTEM 身份开机自启，崩溃自动重启），不用登录 Windows
-- 自动在防火墙放行该端口，仅限同一局域网；局域网其他电脑访问 `http://本机IP:8686`
-- 数据在 `C:\ProgramData\XERP`；覆盖安装新版即可升级，升级和卸载都不删数据
+- 安裝嚮導裡設定連接埠（預設 8686）和管理員密碼；自帶 Node.js，不用另裝任何東西
+- 以背景服務執行（工作排程器「x.erp」，SYSTEM 身份開機自啟，崩潰自動重啟），不用登入 Windows
+- 自動在防火牆放行該連接埠，僅限同一區域網路；區域網路中的其他電腦連到 `http://本機IP:8686`
+- 資料在 `C:\ProgramData\XERP`；覆蓋安裝新版即可升級，升級和解除安裝都不刪資料
 
-构建：`powershell -ExecutionPolicy Bypass -File windows\build-windows.ps1`（需要 x64 Node.js 22.13+ 和 Inno Setup 6：`winget install JRSoftware.InnoSetup`），产物为 `dist\xerp-<版本>-windows-x64-setup.exe`。
+建置：`powershell -ExecutionPolicy Bypass -File windows\build-windows.ps1`（需要 x64 Node.js 22.13+ 和 Inno Setup 6：`winget install JRSoftware.InnoSetup`），產物為 `dist\xerp-<版本>-windows-x64-setup.exe`。
 
-## 安卓客户端
+## Android用戶端
 
-下载 `xerp-<版本>-android.apk`（Android 7.0 及以上）安装。手机连上和服务端同一个 Wi-Fi，首次打开填写服务端地址，或点「自动查找」扫描局域网。
+下載 `xerp-<版本>-android.apk`（Android 7.0 及以上）安裝。手機連上和伺服器端同一個 Wi-Fi，首次開啟填寫伺服器端地址，或點「自動查詢」掃描區域網路。
 
-- 右下角扫码按钮：用摄像头扫商品条码 / 二维码（EAN-13/8、UPC、Code 128/39/93、ITF、Codabar、QR、Data Matrix），结果填进当前输入框并自动回车，开出入库单、盘点、搜索都能用；没有选中输入框时直接查这个商品的库存
-- 导出的 CSV / 备份 / 导入模板会让你选择保存位置；导入时可从手机选文件；单据、标签可走手机的系统打印（打印机或另存 PDF）
-- 返回键先关弹窗，再后退；设置页和登录页可以切换服务器
+- 右下角掃碼按鈕：用相機掃商品條碼 / QR Code（EAN-13/8、UPC、Code 128/39/93、ITF、Codabar、QR、Data Matrix），結果填進當前輸入框並自動按 Enter，開出入庫單、盤點、搜尋都能用；沒有選中輸入框時直接查這個商品的庫存
+- 匯出的 CSV / 備份 / 匯入範本會讓你選擇儲存位置；匯入時可從手機選檔案；單據、標籤可走手機的系統列印（印表機或另存 PDF）
+- 返回鍵先關彈窗，再後退；設定頁和登入頁可以切換伺服器
 
-页面本身来自服务端，服务端升级后手机端界面自动更新，一般不用重装 App。
+頁面本身來自伺服器端，伺服器端升級後手機端介面自動更新，一般不用重灌 App。
 
-构建（不需要 Gradle / Android Studio）：`powershell -ExecutionPolicy Bypass -File android\build-android.ps1`，需要 JDK 17+ 和 Android SDK（`platforms;android-36`、`build-tools;36.1.0`）。签名密钥首次构建时生成在 `%USERPROFILE%\.xerp-android\`，请备份——换了密钥就不能覆盖安装升级。
+建置（不需要 Gradle / Android Studio）：`powershell -ExecutionPolicy Bypass -File android\build-android.ps1`，需要 JDK 17+ 和 Android SDK（`platforms;android-36`、`build-tools;36.1.0`）。簽名金鑰首次建置時生成在 `%USERPROFILE%\.xerp-android\`，請備份——換了金鑰就不能覆蓋安裝升級。
 
-## 离线使用
+## 離線使用
 
-完全离线可用：服务端只用 Node.js 内置模块和内置 SQLite，前端用到的图表（Chart.js）和 Excel 导入（SheetJS）组件放在 `src/vendor/` 随程序发布。
+完全離線可用：伺服器端只用 Node.js 內建模組和內建 SQLite，前端用到的圖表（Chart.js）和 Excel 匯入（SheetJS）元件放在 `src/vendor/` 隨程式發布。
 
-## 飞牛 fnOS 应用
+## 飛牛 fnOS 應用
 
-构建（Windows，需 Node.js；首次运行会自动下载官方 [fnpack](https://developer.fnnas.com/docs/cli/fnpack/)）：
+建置（Windows，需 Node.js；首次執行會自動下載官方 [fnpack](https://developer.fnnas.com/docs/cli/fnpack/)）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File fnos\build-fnos.ps1
 ```
 
-产物为 `dist\xerp-<版本>.fpk`，在飞牛 Web 界面 → 应用中心 → 手动安装。
+產物為 `dist\xerp-<版本>.fpk`，在飛牛 Web 介面 → 應用中心 → 手動安裝。
 
-- 依赖飞牛官方运行环境 `nodejs_v22`（安装时自动安装），包本身为纯 JS，x86 / ARM 通用
-- 安装向导中设置管理员密码
-- 数据目录为应用数据目录（`/vol*/@appdata/xerp`），升级不丢失
-- `fnos/fix-fpk.js` 用于修正 Windows 上 fnpack 打包后的文件权限与换行
+- 依賴飛牛官方執行環境 `nodejs_v22`（安裝時自動安裝），包本身為純 JS，x86 / ARM 通用
+- 安裝嚮導中設定管理員密碼
+- 資料目錄為應用資料目錄（`/vol*/@appdata/xerp`），升級不丟失
+- `fnos/fix-fpk.js` 用於修正 Windows 上 fnpack 打包後的檔案權限與換行
 
-发布新版本时修改 `fnos/pkg/manifest` 中的 `version` 与 `changelog`。
+發布新版本時修改 `fnos/pkg/manifest` 中的 `version` 與 `changelog`。
 
-### 本 fork 的飞牛发布方式（独立发布，不上架官方应用中心）
+### 本 fork 的飛牛發布方式（獨立發布，不上架官方應用中心）
 
-- **手动安装**：到本仓库 [Releases](https://github.com/wartw/x.erp/releases) 下载 `xerp-<版本>.fpk`，在飞牛 Web 界面 → 应用中心 → 手动安装。
-- **FnDepot 应用源（可选，自动提示更新）**：装好 [FnDepot](https://github.com/EWEDLCM/FnDepot) 后添加应用源 `https://github.com/wartw/x.erp`，它读取本仓库根目录的 `fnpack.json`，安装包同样来自本仓库 Release。
-- 应用 ID 与原版相同（`xerp`）。只用一个来源：如果同时开着原作者的应用源或官方应用中心的 x.erp，它们的更新会把本 fork 覆盖回原版（含付费功能与遥测）。
-- 发版流程：修改 `fnos/pkg/manifest` 的版本 → 打包 → 上传 fpk 到 GitHub Release（标签 `v<版本>`）→ 运行 `node tools/fnpack.mjs` 和 `node tools/updates.mjs` → 提交 `fnpack.json`、`updates.json` 到 main。
+- **手動安裝**：到本儲存庫 [Releases](https://github.com/wartw/x.erp/releases) 下載 `xerp-<版本>.fpk`，在飛牛 Web 介面 → 應用中心 → 手動安裝。
+- **FnDepot 應用源（可選，自動提示更新）**：裝好 [FnDepot](https://github.com/EWEDLCM/FnDepot) 後新增應用源 `https://github.com/wartw/x.erp`，它讀取本儲存庫根目錄的 `fnpack.json`，安裝包同樣來自本儲存庫 Release。
+- 應用 ID 與原版相同（`xerp`）。只用一個來源：如果同時開著原作者的應用源或官方應用中心的 x.erp，它們的更新會把本 fork 覆蓋回原版（含付費功能與遙測）。
+- 發版流程：修改 `fnos/pkg/manifest` 的版本 → 打包 → 上傳 fpk 到 GitHub Release（標籤 `v<版本>`）→ 執行 `node tools/fnpack.mjs` 和 `node tools/updates.mjs` → 提交 `fnpack.json`、`updates.json` 到 main。
 
 
-## 许可证
+## 許可證
 
 Copyright (C) 2026 Zyc009234
 
-x.erp 以 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）发布：
+x.erp 以 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）發布：
 
-- 个人、企业都可以免费使用，包括商用，可以自由修改
-- 如果分发修改后的版本，或者把修改后的版本做成在线服务给别人用，必须以同样的 AGPL-3.0 协议公开修改后的完整源码，并保留原作者的版权声明
-- 软件按“现状”提供，不附带任何担保
+- 個人、企業都可以免費使用，包括商用，可以自由修改
+- 如果分發修改後的版本，或者把修改後的版本做成線上服務給別人用，必須以同樣的 AGPL-3.0 協議公開修改後的完整原始碼，並保留原作者的版權宣告
+- 軟體按「現狀」提供，不附帶任何擔保
 
-本仓库是 [Zyc009234/x.erp](https://github.com/Zyc009234/x.erp) 的 fork，同样以 AGPL-3.0 发布。原作者另提供不受 AGPL 约束的商业授权，请到上游项目联系原作者；本 fork 不提供商业授权。
+本儲存庫是 [Zyc009234/x.erp](https://github.com/Zyc009234/x.erp) 的 fork，同樣以 AGPL-3.0 發布。原作者另提供不受 AGPL 約束的商業授權，請到上游項目聯絡原作者；本 fork 不提供商業授權。

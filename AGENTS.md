@@ -4,6 +4,7 @@
 This file governs every AI assistant working on this fork. Read it before making any change.
 
 本 fork 由上游 `Zyc009234/x.erp` 分支而來，並在其上**額外新增了自有功能**（目前：網頁介面多語系／繁體中文）。
+**原作者以簡體中文為主；本 fork 以繁體中文（台灣用語）為主**：介面預設繁體、README 與文件以繁體撰寫。
 維護目標有三：跟上原作者的更新、確保安全、保住本 fork 多出來的功能。
 
 ---
@@ -40,6 +41,9 @@ This file governs every AI assistant working on this fork. Read it before making
 | 網頁介面多語系（可擴充語言） | `src/vendor/i18n.js`（語言註冊表 `LANGUAGES`） |
 | 繁體中文詞庫 | `src/vendor/i18n-zh-TW.json` |
 | 繁中詞庫產生器 | `tools/gen-i18n-zh-tw.mjs` |
+| 簡轉繁共用規則（OpenCC＋台灣 ERP／資訊用語校正，結果可重複轉換不變） | `tools/zh-tw-convert.mjs` |
+| 介面預設繁體中文（未主動選過語言者一律繁體；`languageChosen` 標記主動選擇） | `src/vendor/i18n.js` 的 `defaultLanguage:'zh-TW'`；`src/index.html` 的 `setInterfaceLanguage` |
+| 繁體 README 與轉換工具 | `README.md`、`tools/readme-zh-tw.mjs` |
 | 語言資源白名單 | `src/server.js` 的 `VENDOR` 陣列 |
 | 設定頁語言選單 | `src/index.html`（`#sLanguage`，由註冊表動態產生） |
 | 多語系測試 | `tests/i18n-zh-tw.test.mjs`、`tests/i18n-en.test.mjs` |
@@ -51,6 +55,8 @@ This file governs every AI assistant working on this fork. Read it before making
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
   - 英文：補 `src/vendor/i18n-en.json`。
   - 繁中：重跑 `node tools/gen-i18n-zh-tw.mjs <OpenCC/data/dictionary>` 重新產生 `i18n-zh-TW.json`。
+- upstream 改了 README 時：先合併內容，再跑 `node tools/readme-zh-tw.mjs <OpenCC/data/dictionary>` 轉成繁體，最後人工檢查 Git「儲存庫」與倉儲「倉庫」等需要看語境的用詞。新的台灣用語請加進 `tools/zh-tw-convert.mjs` 的 `OVERRIDES`，不要只在單一檔案手改。
+- 介面預設語言必須維持繁體（`defaultLanguage:'zh-TW'`），不可被 upstream 改回簡體。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
 
 ## 3a. 不保留任何付費功能 / No paid features
