@@ -56,6 +56,7 @@
 - 盤點可按「2箱3」錄入，開啟「掃碼累加」後每掃一次 +1（Android用戶端連續掃碼）
 - 資料存於本地 SQLite，每日自動備份（保留 30 天），支援 JSON 備份匯出 / 匯入
 - 本 fork（wartw/x.erp）已移除上游的付費雲端服務（雲端備份上傳、遠端存取隧道、授權碼購買／續費），資料不經過任何第三方伺服器。異地備份可在「系統設定 → 資料 → 異地備份」設定外部資料夾或自己的 S3 相容儲存（加密上傳、可還原，見 [docs/backup.md](docs/backup.md)）；外網存取建議用 Tailscale／WireGuard 等自己掌控的方式
+- 本 fork 新增登入安全：驗證器 App 兩步驟驗證（含備用碼）與通行金鑰（指紋、臉部、PIN 免密碼登入，需 HTTPS 網域），見 [docs/login-security.md](docs/login-security.md)
 
 全部功能免費使用，基於 [AGPL-3.0](LICENSE) 協議開源。
 

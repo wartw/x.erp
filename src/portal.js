@@ -49,6 +49,13 @@ function body(req) {
 const companyById = id => reg.prepare('SELECT * FROM companies WHERE id = ?').get(id);
 const companyByCode = code => reg.prepare('SELECT * FROM companies WHERE code = ? AND enabled = 1').get(code);
 const userByName = name => reg.prepare('SELECT * FROM users WHERE username = ?').get(name);
+// Sign-in factors (fork addition, see src/auth-factors.js): kept for portal users in registry.db.
+const AUTHF = require('./auth-factors');
+const factors = AUTHF.createAuthFactors({ db: reg, verifyPassword: (id, pw) => {
+  const u = reg.prepare('SELECT * FROM users WHERE id = ?').get(id); if (!u) return false;
+  const a = Buffer.from(hashPwd(String(pw || ''), u.salt).hash, 'hex'), h = Buffer.from(u.hash || '', 'hex');
+  return a.length === h.length && crypto.timingSafeEqual(a, h);
+} });
 const memberOf = (uid, cid) => reg.prepare('SELECT * FROM members WHERE user_id = ? AND company_id = ?').get(uid, cid);
 const canManage = (u, cid) => !!u.admin || (memberOf(u.id, cid) || {}).role === 'admin';
 const memberships = uid => reg.prepare('SELECT c.* FROM members m JOIN companies c ON c.id = m.company_id WHERE m.user_id = ? AND c.enabled = 1').all(uid);
@@ -382,6 +389,52 @@ function loginPayload(user, c) {
 const loginFails = new Map();
 const LOGIN_LIMIT = 8, LOGIN_LIMIT_USER = 20, LOGIN_WIN_MS = 15 * 60 * 1000, LOGIN_FAILS_MAX = 5000;
 const TRUST_PROXY = process.env.XERP_TRUST_PROXY === '1';
+// /api/auth/*: the portal answers these itself (its users and sessions), never the company servers.
+async function portalAuthFactors(req, res, p, sess) {
+  try {
+    const b = req.method === 'POST' ? await body(req) : {}, rp = AUTHF.rpFrom(req.headers);
+    if (p === '/api/auth/passkey/login' && req.method === 'POST') {
+      const key = 'ip|' + portalClientIp(req) + '|passkey';
+      if (!checkPortalLoginLimit(key, LOGIN_LIMIT)) return json(res, 429, { error: '登录失败次数过多，请 15 分钟后再试' });
+      let userId; try { userId = factors.login(rp, b.credential); } catch (e) { recordPortalLoginFail(key); throw e; }
+      const user = reg.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+      if (!user) return json(res, 401, { error: '账号不存在或已停用' });
+      loginFails.delete(key);
+      return finishPortalLogin(res, user, b);
+    }
+    const me = sess ? reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id) : null;
+    if (p === '/api/auth/reset' && req.method === 'POST') {
+      if (!me) return json(res, 401, { error: '登录已失效' });
+      if (!me.admin) return json(res, 403, { error: '需要管理员权限' });
+      const u = userByName(String(b.username || '').trim()); if (!u) return json(res, 404, { error: '账号不存在' });
+      factors.reset(u.id); log('重置两步验证与通行金钥', u.username, '操作人', me.username); return json(res, 200, { ok: true });
+    }
+    const out = factors.handle(req.method, p, b, me ? { userId: me.id, username: me.username, name: me.name } : null, rp);
+    if (out === undefined) return json(res, 404, { error: '接口不存在' });
+    return json(res, 200, out);
+  } catch (e) { return json(res, e.status || 500, { error: e.status ? e.message : '服务器内部错误', ...(e.extra || {}) }); }
+}
+// Company selection and session after a successful sign-in (password or passkey).
+function finishPortalLogin(res, user, b) {
+  let c;
+  if (b.company) {
+    c = companyByCode(String(b.company));
+    if (!c) return json(res, 404, { error: '公司不存在或已停用，请核对公司代码或联系管理员启用' });
+  } else {
+    const ms = memberships(user.id);
+    c = ms.find(x => x.code === 'default') || ms[0] || (user.admin ? companyByCode('default') : null);
+  }
+  if (!c) return json(res, 403, { error: '当前账号暂无可访问的公司账套，请联系管理员分配' });
+  const m = memberOf(user.id, c.id);
+  if (!m && !user.admin) return json(res, 403, { error: '这个账号没有加入该公司' });
+  const cu = ensureCompanyUser(c, user, m ? m.role : 'admin');
+  const ct = mintCompanyToken(c, cu.id);
+  const t = rnd(32);
+  reg.prepare('INSERT INTO sessions (token, user_id, company_id, company_token, expires) VALUES (?,?,?,?,?)').run(t, user.id, c.id, ct, now() + SESSION_DAYS * 86400);
+  const out = loginPayload(user, c);
+  out.token = t;
+  return json(res, 200, out);
+}
 function portalClientIp(req) {
   const peer = String(req.socket.remoteAddress || '').trim();
   const isLocalPeer = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
@@ -456,28 +509,16 @@ const server = http.createServer(async (req, res) => {
       if (a.length !== h.length || !crypto.timingSafeEqual(a, h)) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
       // Fork hardening: the public default password works only from the server itself (see AGENTS.md).
       if (process.env.XERP_DEMO !== '1' && String(b.password || '') === 'admin123' && !/^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(portalClientIp(req))) return json(res, 403, { error: '默认密码 admin123 只能在服务器本机登录。请在本机登录后修改密码，或在数据目录放入 admin-password.txt（内容为新密码）后重启服务' });
+      // Fork addition: authenticator-app code when the account has one (see src/auth-factors.js).
+      const second = factors.secondFactor(user.id, b.otp);
+      if (second === 'needed') return json(res, 401, { error: '请输入两步验证码', needOtp: true });
+      if (second === 'bad') { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); return json(res, 401, { error: '两步验证码不正确', needOtp: true }); }
       loginFails.delete(limitKey);
       if (uname) loginFails.delete(unameKey);
-      let c;
-      if (b.company) {
-        c = companyByCode(String(b.company));
-        if (!c) return json(res, 404, { error: '公司不存在或已停用，请核对公司代码或联系管理员启用' });
-      } else {
-        const ms = memberships(user.id);
-        c = ms.find(x => x.code === 'default') || ms[0] || (user.admin ? companyByCode('default') : null);
-      }
-      if (!c) return json(res, 403, { error: '当前账号暂无可访问的公司账套，请联系管理员分配' });
-      const m = memberOf(user.id, c.id);
-      if (!m && !user.admin) return json(res, 403, { error: '这个账号没有加入该公司' });
-      const cu = ensureCompanyUser(c, user, m ? m.role : 'admin');
-      const ct = mintCompanyToken(c, cu.id);
-      const t = rnd(32);
-      reg.prepare('INSERT INTO sessions (token, user_id, company_id, company_token, expires) VALUES (?,?,?,?,?)').run(t, user.id, c.id, ct, now() + SESSION_DAYS * 86400);
-      const out = loginPayload(user, c);
-      out.token = t;
-      return json(res, 200, out);
+      return finishPortalLogin(res, user, b);
     }
     const sess = sessionOf(req);
+    if (p.startsWith('/api/auth/')) return portalAuthFactors(req, res, p, sess);
     if (p === '/api/portal/open-api/logs' && req.method === 'GET') {
       if (!sess) return json(res, 401, { error: '登录已失效' });
       const user = reg.prepare('SELECT admin FROM users WHERE id=?').get(sess.user_id);

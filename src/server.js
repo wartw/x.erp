@@ -26,6 +26,7 @@ const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
 const OFFSITE=require('./backup-offsite');
 const ARCHIVE_MOD=require('./archive');
+const AUTHF=require('./auth-factors');
 const fxSettings=()=>getMeta('settings',{});
 const fxConvert=(amount,from,to)=>FX.convert(amount,from,to,fxSettings());
 const argv = process.argv.slice(2);
@@ -1021,6 +1022,8 @@ function authUser(req) {
 }
 const loginFails = new Map();
 const DEFAULT_ADMIN_PWD = 'admin123';
+// Sign-in factors (fork addition): authenticator app + passkeys, stored in this database.
+const factors = AUTHF.createAuthFactors({ db, verifyPassword: (id, pw) => { const u = S.userById.get(id); return !!u && checkPwd(u, pw); } });
 const isLoopbackIp = ip => /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(String(ip || '').trim());
 function login(ctx, body) {
   const f = loginFails.get(ctx.ip) || { n: 0, t: 0 };
@@ -1029,12 +1032,19 @@ function login(ctx, body) {
   if (!u || !checkPwd(u, body.password)) { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); fail('用户名或密码错误，请核对账号与大小写，仍无法登录请联系管理员重置密码', 401); }
   // Fork hardening: the public default password works only from the server itself (see AGENTS.md).
   if (!DEMO && String(body.password) === DEFAULT_ADMIN_PWD && !isLoopbackIp(ctx.ip)) fail('默认密码 admin123 只能在服务器本机登录。请在本机登录后修改密码，或在数据目录放入 admin-password.txt（内容为新密码）后重启服务', 403);
+  // Fork addition: authenticator-app code when the account has one (see src/auth-factors.js).
+  const second = factors.secondFactor(u.id, body.otp);
+  if (second === 'needed') fail('请输入两步验证码', 401, { needOtp: true });
+  if (second === 'bad') { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); fail('两步验证码不正确', 401, { needOtp: true }); }
   loginFails.delete(ctx.ip);
+  return issueSession(ctx, u, '登录');
+}
+function issueSession(ctx, u, action) {
   const token = crypto.randomBytes(32).toString('hex');
   db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
   db.prepare('INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)').run(token, u.id, Date.now() + config.sessionDays * 864e5);
   db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(new Date().toISOString(), u.id);
-  audit({ user: u, ip: ctx.ip }, '登录');
+  audit({ user: u, ip: ctx.ip }, action);
   return { token, user: publicUser(u) };
 }
 
@@ -9043,6 +9053,19 @@ route('GET', '/api/ping', () => {
   return { ok: true, app: 'XERP', version: VERSION, company: getMeta('settings', {}).company || '', defaultPwd };
 }, { auth: false });
 route('POST', '/api/login', ctx => login(ctx, ctx.body), { auth: false });
+// Sign-in factors (fork addition, see src/auth-factors.js): settings for the signed-in user, passkey sign-in.
+for (const [m, p, auth] of [['GET', '/api/auth/factors', true], ['POST', '/api/auth/totp/setup', true], ['POST', '/api/auth/totp/enable', true], ['POST', '/api/auth/totp/disable', true],
+  ['POST', '/api/auth/recovery', true], ['POST', '/api/auth/passkey/register/options', true], ['POST', '/api/auth/passkey/register', true], ['POST', '/api/auth/passkey/remove', true], ['POST', '/api/auth/passkey/login/options', false]])
+  route(m, p, ctx => { const r = factors.handle(m, p, ctx.body, ctx.user ? { userId: ctx.user.id, username: ctx.user.username, name: ctx.user.name } : null, AUTHF.rpFrom(ctx.headers)); if (auth && m === 'POST' && !p.endsWith('/options') && !p.endsWith('/setup')) audit(ctx, '账号安全', p.split('/').slice(3).join(' ')); return r; }, { auth });
+route('POST', '/api/auth/passkey/login', ctx => {
+  const f = loginFails.get(ctx.ip) || { n: 0, t: 0 };
+  if (f.n >= 10 && Date.now() - f.t < 10 * 60e3) fail('登录失败次数过多，请 10 分钟后再试', 429);
+  let userId; try { userId = factors.login(AUTHF.rpFrom(ctx.headers), ctx.body.credential); } catch (e) { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); throw e; }
+  const u = S.userById.get(userId) || fail('账号不存在或已停用', 401);
+  loginFails.delete(ctx.ip);
+  return issueSession(ctx, u, '通行金钥登录');
+}, { auth: false });
+route('POST', '/api/auth/reset', ctx => { const u = S.userByName.get(str(ctx.body.username, 32)) || fail('账号不存在', 404); factors.reset(u.id); audit(ctx, '重置两步验证与通行金钥', u.username); return { ok: true }; }, { admin: true });
 route('POST', '/api/logout', ctx => { db.prepare('DELETE FROM sessions WHERE token = ?').run(ctx.user.token); });
 // 推送地址带密钥，只给管理员看；快递鸟 AppKey 谁都不下发，只告诉前端设没设、能不能下电子面单
 const publicSettings = ctx => {
