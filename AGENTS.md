@@ -66,6 +66,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
   - 英文：補 `src/vendor/i18n-en.json`。
   - 繁中：重跑 `node tools/gen-i18n-zh-tw.mjs <OpenCC/data/dictionary>` 重新產生 `i18n-zh-TW.json`。
+- README 最上面的「與原作者版本的差異」由本 fork 維護，同步時保留；新增或移除 fork 功能時一併更新。
 - upstream 改了 README 時：先合併內容，再跑 `node tools/readme-zh-tw.mjs <OpenCC/data/dictionary>` 轉成繁體，最後人工檢查 Git「儲存庫」與倉儲「倉庫」等需要看語境的用詞。新的台灣用語請加進 `tools/zh-tw-convert.mjs` 的 `OVERRIDES`，不要只在單一檔案手改。
 - 介面預設語言必須維持繁體（`defaultLanguage:'zh-TW'`），不可被 upstream 改回簡體。
 - **原作者自 2.21.7 起也有自己的繁中**（他版本的 `src/vendor/i18n.js`、`src/vendor/i18n-zh-TW.json`、`tests/i18n-zh-tw.test.mjs`）。同步時這三個檔案**一律保留本 fork 的版本**：原作者的詞庫仍有大陸用語（用戶、端口、軟件、智能、二維碼等約 100 條）且少約 4 千筆；他的 i18n.js 沒有語言註冊表、預設繁體與 `languageChosen`。他在 index.html 的語言選單、`setInterfaceLanguage` 改動也以本 fork 的註冊表寫法為準。他新增的介面文字照常重跑詞庫產生器納入。
