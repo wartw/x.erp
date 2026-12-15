@@ -8,10 +8,11 @@ WORKDIR /app
 COPY src/server.js src/portal.js src/open-api.js src/gap-features.js src/tax-money.js src/currency.js src/accounting.js src/agri-grain.js src/ecommerce-analytics.js src/backup-offsite.js src/archive.js src/auth-factors.js src/index.html ./
 COPY src/vendor ./vendor
 
-# XERP_PLAT：标记为 Docker 安装；XERP_BACKUP_DIR：外部备份文件夹（需另外挂载，见 docker-compose.yml）；TZ：单据日期、每日备份按北京时间
+# XERP_PLAT：标记为 Docker 安装；XERP_BASE_CURRENCY：本位币（新台币，原人民币标示一次改标，不换算）；XERP_BACKUP_DIR：外部备份文件夹（需另外挂载，见 docker-compose.yml）；TZ：单据日期、每日备份按北京时间
 ENV NODE_ENV=production \
     XERP_PLAT=docker \
     XERP_BACKUP_DIR=/backup \
+    XERP_BASE_CURRENCY=TWD \
     TZ=Asia/Shanghai
 
 # 用 root 运行：NAS 上挂载的共享文件夹属主各不相同，用普通用户经常写不进去

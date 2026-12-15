@@ -37,18 +37,48 @@ test('FinMind rows: newest day, spot middle rate, cash when spot is missing (-99
   assert.equal(FX.finmindRate([]), null);
 });
 
-test('server with a TWD base: USD cash records convert into the TWD account balance', async t => {
+test('server started with --base-currency TWD: rates, records in any currency, base cannot be changed', async t => {
   const { start } = await import('./helpers/open-api.mjs');
-  const h = await start(); t.after(() => h.close());
+  const h = await start('server', { env: { XERP_BASE_CURRENCY: 'TWD' } }); t.after(() => h.close());
   await h.ok('PUT', '/api/settings', { modules: Object.keys((await h.ok('GET', '/api/data')).meta.modules) });
+  assert.equal((await h.ok('GET', '/api/data')).settings.currency.base, 'TWD');
+  assert.equal((await h.admin('PUT', '/api/settings', { currency: { base: 'USD', sales: 'USD' } })).status, 409, 'the base currency cannot be switched');
   const set = await h.admin('PUT', '/api/settings', { currency: { base: 'TWD', sales: 'TWD', rates: { USD: '31.5' } } });
   assert.equal(set.status, 200, JSON.stringify(set.data));
-  const d = (await h.ok('GET', '/api/data'));
-  assert.equal(d.settings.currency.base, 'TWD');
-  const acct = d.data.accounts[0].id;
-  const usd = await h.admin('POST', '/api/finance', { type: 'income', category: '其他收入', amount: 100, currency: 'USD', account: acct, date: '2026-12-01' });
-  assert.equal(usd.status, 200, JSON.stringify(usd.data));
+  const acct = (await h.ok('GET', '/api/data')).data.accounts[0].id;
+  assert.equal((await h.admin('POST', '/api/finance', { type: 'income', category: '其他收入', amount: 100, currency: 'USD', account: acct, date: '2026-12-01' })).status, 200);
   assert.equal((await h.admin('POST', '/api/finance', { type: 'income', category: '其他收入', amount: 1, currency: 'EUR', account: acct, date: '2026-12-01' })).status, 400, 'no EUR rate yet');
   const twd = await h.admin('POST', '/api/finance', { type: 'expense', category: '办公费', amount: 150, account: acct, date: '2026-12-01' });
   assert.equal(twd.status, 200); assert.equal(twd.data.currency, 'TWD', 'records default to the base currency');
+});
+
+test('an existing install is relabelled CNY -> TWD once, with a backup; nothing is converted', async t => {
+  const { start } = await import('./helpers/open-api.mjs');
+  const fs = await import('node:fs'), path = await import('node:path');
+  let h = await start();
+  await h.ok('PUT', '/api/settings', { modules: Object.keys((await h.ok('GET', '/api/data')).meta.modules) });
+  const acct = (await h.ok('GET', '/api/data')).data.accounts[0].id;
+  const f = await h.ok('POST', '/api/finance', { type: 'income', category: '其他收入', amount: 1234.5, account: acct, date: '2026-12-01' });
+  assert.equal(f.currency, 'CNY');
+  const dir = h.dir; await h.close(false);
+  h = await start('server', { dir, env: { XERP_BASE_CURRENCY: 'TWD' } }); t.after(() => h.close());
+  const d = await h.ok('GET', '/api/data');
+  assert.equal(d.settings.currency.base, 'TWD');
+  const g = d.data.finance.find(x => x.id === f.id);
+  assert.equal(g.currency, 'TWD'); assert.equal(g.amount, 1234.5, 'same number, new label');
+  assert.ok(fs.readdirSync(path.join(dir, 'backups')).some(n => /^pre-base-currency-\d+\.db$/.test(n)), 'backup kept');
+});
+
+test('FinMind refresh updates the rates of the currencies in use', async t => {
+  const http = await import('node:http');
+  const fm = http.createServer((req, res) => { const id = new URL(req.url, 'http://x').searchParams.get('data_id'); res.end(JSON.stringify({ data: id === 'USD' ? [{ date: '2026-12-14', currency: 'USD', cash_buy: 31, cash_sell: 32, spot_buy: 31.4, spot_sell: 31.5 }] : [] })); });
+  await new Promise(r => fm.listen(0, '127.0.0.1', r)); t.after(() => fm.close());
+  const { start } = await import('./helpers/open-api.mjs');
+  const h = await start('server', { env: { XERP_BASE_CURRENCY: 'TWD', XERP_FINMIND_URL: 'http://127.0.0.1:' + fm.address().port + '/api/v3/data' } }); t.after(() => h.close());
+  assert.equal((await h.admin('POST', '/api/currency/refresh', {})).status, 400, 'nothing to update yet');
+  await h.ok('PUT', '/api/settings', { currency: { base: 'TWD', sales: 'TWD', rates: { USD: '30', JPY: '0.2' }, auto: { enabled: true } } });
+  const r = await h.ok('POST', '/api/currency/refresh', {});
+  assert.deepEqual(r.rates, { USD: 31.45 }); assert.match(r.errors.join(), /JPY/);
+  const c = (await h.ok('GET', '/api/data')).settings.currency;
+  assert.equal(c.rates.USD, 31.45); assert.equal(c.rates.JPY, 0.2, 'a failed currency keeps its rate'); assert.ok(c.auto.updatedAt && c.auto.enabled);
 });

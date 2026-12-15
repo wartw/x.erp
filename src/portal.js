@@ -50,6 +50,8 @@ const companyById = id => reg.prepare('SELECT * FROM companies WHERE id = ?').ge
 const companyByCode = code => reg.prepare('SELECT * FROM companies WHERE code = ? AND enabled = 1').get(code);
 const userByName = name => reg.prepare('SELECT * FROM users WHERE username = ?').get(name);
 // Sign-in factors (fork addition, see src/auth-factors.js): kept for portal users in registry.db.
+// Fork: --base-currency (e.g. TWD) reaches the company servers through the environment they inherit.
+if (process.argv.includes('--base-currency')) process.env.XERP_BASE_CURRENCY = process.argv[process.argv.indexOf('--base-currency') + 1] || '';
 const AUTHF = require('./auth-factors');
 const factors = AUTHF.createAuthFactors({ db: reg, verifyPassword: (id, pw) => {
   const u = reg.prepare('SELECT * FROM users WHERE id = ?').get(id); if (!u) return false;
