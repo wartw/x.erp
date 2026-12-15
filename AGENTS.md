@@ -1,0 +1,64 @@
+# AI 協作規範 / AI Contribution Guidelines
+
+本檔適用於所有在本 fork（`wartw/x.erp`）上工作的 AI 助理（Claude、Codex、Copilot 等）。
+This file governs every AI assistant working on this fork. Read it before making any change.
+
+本 fork 由上游 `Zyc009234/x.erp` 分支而來，並在其上**額外新增了自有功能**（目前：網頁介面多語系／繁體中文）。
+維護目標有三：跟上原作者的更新、確保安全、保住本 fork 多出來的功能。
+
+---
+
+## 1. 只同步原作者的更新 / Sync upstream only
+
+- 預設**只做同步原作者（upstream）的更新**，不主動改動與同步無關的程式碼、相依套件、設定或版本號。
+- 同步流程：
+  1. `git fetch upstream main`（upstream = `https://github.com/Zyc009234/x.erp`）。
+  2. 先看 `git log` / `git diff` 了解這次 upstream 改了什麼，寫成一句話摘要。
+  3. 依第 2、3 節檢查後再合併。
+- 不新增功能、不重構、不升級套件，除非使用者明確要求。
+- 不自行 `git push`、不自行建 tag、不自行發 release，除非使用者明確要求。
+
+## 2. 同步前先檢查資安與後門 / Security gate before merging
+
+把 upstream 的新變更合併進來**之前**，必須先檢查，發現問題先修正或攔下，不要先合併再說：
+
+- **外連與資料外洩**：有沒有新的對外連線、上傳、telemetry、把業務資料或憑證送到第三方網域的程式碼。
+- **後門**：有沒有寫死的帳密、隱藏管理員、萬用密碼、可被繞過的授權檢查、`eval`／動態載入遠端程式碼、可疑的 `child_process`／`exec`。
+- **憑證**：有沒有把 token、private key、API key 寫進 repo。
+- **相依套件**：`package.json` / lockfile / vendor 目錄有沒有被換成可疑來源。
+- 發現疑似後門或資安風險：**先停下來回報使用者**，在修正或移除之前不要合併該變更。
+- 既有的安全設計（例如 `src/server.js` 的 vendor 白名單、路徑穿越防護）不可被放寬。
+
+## 3. 保護本 fork 新增的功能 / Protect this fork's additions
+
+同步時要做**差異判斷**，不能讓原作者的更新直接覆蓋掉本 fork 多出來的功能。
+
+本 fork 目前的自有新增（更新時務必保留，衝突時以保留本功能為原則，再讓兩者相容）：
+
+| 功能 | 關鍵檔案 |
+| --- | --- |
+| 網頁介面多語系（可擴充語言） | `src/vendor/i18n.js`（語言註冊表 `LANGUAGES`） |
+| 繁體中文詞庫 | `src/vendor/i18n-zh-TW.json` |
+| 繁中詞庫產生器 | `tools/gen-i18n-zh-tw.mjs` |
+| 語言資源白名單 | `src/server.js` 的 `VENDOR` 陣列 |
+| 設定頁語言選單 | `src/index.html`（`#sLanguage`，由註冊表動態產生） |
+| 多語系測試 | `tests/i18n-zh-tw.test.mjs`、`tests/i18n-en.test.mjs` |
+
+- 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
+- 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
+  - 英文：補 `src/vendor/i18n-en.json`。
+  - 繁中：重跑 `node tools/gen-i18n-zh-tw.mjs <OpenCC/data/dictionary>` 重新產生 `i18n-zh-TW.json`。
+- 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
+
+## 4. 修改 index.html 等介面檔的規則 / Editing UI files
+
+- 介面上任何新增或修改的**固定中文字串**都會被 `i18n.js` 執行期自動翻譯；但要確認新字串有對應詞條（跑 `tests/i18n-en.test.mjs`、`tests/i18n-zh-tw.test.mjs` 會檢查有無遺漏）。
+- 不要在介面硬寫**只有單一語言**而繞過翻譯層的文案（例如寫死英文 UI 字串，繁中／簡中就翻不到）；需要固定不翻的（如語言名稱）要標 `translate="no"` 或 `data-i18n-user`。
+- 不翻的業務資料要標 `data-i18n-user`。
+
+## 5. 驗證 / Verification
+
+- 動到 i18n、`server.js`、`index.html` 後，至少跑：
+  `node --test tests/i18n-en.test.mjs tests/i18n-zh-tw.test.mjs`
+- 其餘測試逐檔 `node tests/<name>.test.mjs`。合併 upstream 後要和合併前比對失敗清單，確認**沒有新增失敗**（部分測試需 build 產物或會偶發 SQLite `database is locked`，屬既有狀況）。
+- 不確定或可能破壞相容性時，先回報使用者再動手。
