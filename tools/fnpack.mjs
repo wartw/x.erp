@@ -14,7 +14,7 @@ const REPO = process.env.XERP_UPDATE_REPO || 'wartw/x.erp';
 const RAW = `https://raw.githubusercontent.com/${REPO}/main`;
 const DL = `https://github.com/${REPO}/releases/download/`;
 
-const manifest = Object.fromEntries(fs.readFileSync(path.join(ROOT, 'fnos/pkg/manifest'), 'utf8').split(/\r?\n/)
+const manifest = Object.fromEntries(fs.readFileSync(process.env.XERP_MANIFEST || path.join(ROOT, 'fnos/pkg/manifest'), 'utf8').split(/\r?\n/)
   .map(l => /^(\w+)\s*=\s*(.*)$/.exec(l)).filter(Boolean).map(m => [m[1], m[2].trim()]));
 const ver = manifest.version, fpk = path.join(ROOT, 'dist', `xerp-${ver}.fpk`);
 if (!fs.existsSync(fpk)) throw new Error('找不到 ' + fpk + '，先运行 fnos/build-fnos.ps1');

@@ -1,0 +1,92 @@
+# 版本清單自動更新（本 fork）：任一平台的發版建置跑完後，下載該版本 Release 上的附件，
+# 重新產生 updates.json（應用內版本更新）與 fnpack.json（飛牛 FnDepot 應用源），提交到 main。
+# - 版本號與更新說明以「標籤當時」的 fnos/pkg/manifest 為準，不受 main 之後的改動影響
+# - 重跑舊版本的建置不會讓清單倒退
+# - 某平台失敗或還沒跑完時先列出已有的，之後跑完的那次會補上
+# 也可以手動執行並填入版本標籤（如 v2.21.5.1）。
+name: release-manifests
+
+on:
+  workflow_run:
+    workflows: [docker, windows, android, android-scanner]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '版本標籤，如 v2.21.5.1'
+        required: true
+
+permissions:
+  contents: write   # 提交 updates.json / fnpack.json 到 main
+
+# 同時有多個建置跑完時排隊執行，避免互相覆蓋
+concurrency:
+  group: release-manifests
+  cancel-in-progress: false
+
+jobs:
+  manifests:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 檢查版本，不讓清單倒退
+        id: check
+        run: |
+          set -euo pipefail
+          git show "$TAG:fnos/pkg/manifest" > "$RUNNER_TEMP/manifest"
+          ver=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "$RUNNER_TEMP/manifest" | tr -d '\r')
+          test "v$ver" = "$TAG" || { echo "標籤 $TAG 與 manifest 版本 $ver 不一致"; exit 1; }
+          current=$(node -p "require('./updates.json').latest || '0'")
+          newer=$(node -e '
+            const c = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number);
+              for (let i = 0; i < Math.max(x.length, y.length, 3); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+            console.log(c(process.argv[1], process.argv[2]) >= 0 ? "yes" : "no")' "$ver" "$current")
+          echo "ver=$ver current=$current newer=$newer"
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          echo "newer=$newer" >> "$GITHUB_OUTPUT"
+
+      - name: 下載 Release 附件
+        if: steps.check.outputs.newer == 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --pattern 'xerp-*'
+          ls -la dist
+
+      - name: 產生清單
+        if: steps.check.outputs.newer == 'yes'
+        env:
+          XERP_MANIFEST: ${{ runner.temp }}/manifest
+          XERP_UPDATE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          node tools/updates.mjs
+          if [ -f "dist/xerp-${{ steps.check.outputs.ver }}.fpk" ]; then node tools/fnpack.mjs; else echo "沒有 fpk，fnpack.json 不變"; fi
+          git diff --stat -- updates.json fnpack.json
+
+      - name: 提交到 main
+        if: steps.check.outputs.newer == 'yes'
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add updates.json fnpack.json
+          if git diff --cached --quiet; then echo "清單沒有變化"; exit 0; fi
+          git commit -m "release $TAG: update manifests [skip ci]"
+          for i in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
+          done
+          exit 1
