@@ -92,6 +92,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - **Docker**：只推到 `ghcr.io/wartw/xerp`（`.github/workflows/docker.yml`），離線映像包附在本 repo 的 Release。**不推 Docker Hub**、不提交任何 NAS 官方應用商店。
 - **飛牛 fnOS**：fpk 放本 repo 的 Release；FnDepot 應用源是本 repo 根目錄的 `fnpack.json`（`tools/fnpack.mjs` 產生，只保留本 repo 發布的版本）。**不上架飛牛官方應用中心**。
 - **Windows／Android**：安裝包只上傳到本 repo 的 Release（CI 透過 `tools/upload-release.mjs` 與 `GITHUB_REPOSITORY`）。
+- **發版流程**：先寫 `docs/releases/v<版本>.md`（Release 說明，繁體），合併進 main 後推送標籤 `v<版本>`。CI 找不到 Release 時會自己建立（`tools/upload-release.mjs` 的 `create`，`XERP_RELEASE_CREATE=0` 可關閉），各平台安裝包自動上傳。附件到齊後用 `tools/updates.mjs`、`tools/fnpack.mjs` 產生清單並提交到 main。
 - Unraid 範本、`docker-compose.yml`、`Dockerfile`、Windows 安裝程式的網址都指向本 fork。
 - **同步 upstream 時不要採用原作者的 `fnpack.json`、`updates.json`、`docker.yml` 映像名稱與 Docker Hub 設定**，那些會把使用者導回原版。
 
