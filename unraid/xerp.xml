@@ -19,6 +19,7 @@
   <Requires/>
   <Config Name="WebUI Port" Target="8686" Default="8686" Mode="tcp" Description="Web interface port" Type="Port" Display="always" Required="true" Mask="false">8686</Config>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/xerp" Mode="rw" Description="Database, daily automatic backups and logs" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/xerp</Config>
+  <Config Name="External backup folder" Target="/backup" Default="/mnt/user/backups/xerp" Mode="rw" Description="Daily off-site copies (enable in Settings, Data, Off-site backup). Prefer a different disk or share than the data folder." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/backups/xerp</Config>
   <Config Name="Initial admin password" Target="XERP_ADMIN_PASSWORD" Default="" Mode="" Description="Password of the admin account on the first start (at least 6 characters). Leave empty for admin123. Ignored after the first start." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Time zone" Target="TZ" Default="Asia/Shanghai" Mode="" Description="Time zone for document dates and the daily backup" Type="Variable" Display="advanced" Required="false" Mask="false">Asia/Shanghai</Config>
 </Container>

@@ -1,0 +1,298 @@
+'use strict';
+// Off-site backups (fork addition, see AGENTS.md): copies of the daily database snapshot to an external
+// folder (e.g. a Docker volume mounted at /backup) and to S3-compatible object storage (AWS S3, MinIO,
+// Cloudflare R2, Backblaze B2, ...), plus listing and fetching them back for restore.
+// Only Node.js built-ins are used; S3 requests are signed with AWS Signature V4.
+//
+// Encrypted file format (.xbk): "XERPBAK1" | salt (16) | iv (12) | AES-256-GCM(gzip(database)) | tag (16)
+// The key is scrypt(passphrase, salt). Files sent to S3 are always encrypted; external-folder copies
+// are encrypted whenever a passphrase is configured (the database holds the S3 secret).
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const zlib = require('zlib');
+const http = require('http');
+const https = require('https');
+const { pipeline } = require('stream/promises');
+
+const MAGIC = Buffer.from('XERPBAK1');
+const HEAD = MAGIC.length + 16 + 12, TAG = 16;
+const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 96 * 1024 * 1024 };
+// Names this module creates; listing, retention and restore only ever touch these.
+const NAME_RE = /^erp-(\d{8})-(\d{6})\.(db|xbk)$/;
+
+const deriveKey = (pass, salt) => new Promise((resolve, reject) => crypto.scrypt(String(pass), salt, 32, SCRYPT, (e, k) => e ? reject(e) : resolve(k)));
+
+async function encryptFile(src, dst, pass) {
+  if (!pass) throw new Error('missing passphrase');
+  const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12), key = await deriveKey(pass, salt);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  fs.writeFileSync(dst, Buffer.concat([MAGIC, salt, iv]));
+  await pipeline(fs.createReadStream(src), zlib.createGzip({ level: 6 }), cipher, fs.createWriteStream(dst, { flags: 'a' }));
+  fs.appendFileSync(dst, cipher.getAuthTag());
+  return dst;
+}
+const isEncrypted = file => {
+  const fd = fs.openSync(file, 'r');
+  try { const b = Buffer.alloc(MAGIC.length); fs.readSync(fd, b, 0, b.length, 0); return b.equals(MAGIC); } finally { fs.closeSync(fd); }
+};
+async function decryptFile(src, dst, pass) {
+  const size = fs.statSync(src).size;
+  if (size < HEAD + TAG || !isEncrypted(src)) throw new BackupError('不是 x.erp 加密备份文件');
+  if (!pass) throw new BackupError('请输入备份加密密码');
+  const fd = fs.openSync(src, 'r'), head = Buffer.alloc(HEAD), tag = Buffer.alloc(TAG);
+  try { fs.readSync(fd, head, 0, HEAD, 0); fs.readSync(fd, tag, 0, TAG, size - TAG); } finally { fs.closeSync(fd); }
+  const key = await deriveKey(pass, head.subarray(8, 24));
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, head.subarray(24, 36));
+  decipher.setAuthTag(tag);
+  try {
+    await pipeline(fs.createReadStream(src, { start: HEAD, end: size - TAG - 1 }), decipher, zlib.createGunzip(), fs.createWriteStream(dst));
+  } catch (e) {
+    fs.rmSync(dst, { force: true });
+    throw new BackupError('备份密码错误或文件已损坏');
+  }
+  return dst;
+}
+class BackupError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
+
+/* ---------- S3 (Signature V4) ---------- */
+const enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+const sha256hex = b => crypto.createHash('sha256').update(b).digest('hex');
+const hmac = (k, s) => crypto.createHmac('sha256', k).update(s).digest();
+const EMPTY = sha256hex('');
+
+function s3Target(cfg, key, query) {
+  const u = new URL(cfg.endpoint);
+  if (!/^https?:$/.test(u.protocol)) throw new BackupError('S3 地址必须以 http:// 或 https:// 开头');
+  const bucket = cfg.bucket, pathStyle = cfg.pathStyle !== false;
+  const host = pathStyle ? u.host : bucket + '.' + u.host;
+  const base = (u.pathname || '/').replace(/\/+$/, '');
+  const objectPath = (pathStyle ? '/' + bucket : '') + (key ? '/' + key : '/');
+  const canonicalUri = (base + objectPath).split('/').map(enc).join('/') || '/';
+  const qs = Object.keys(query || {}).sort().map(k => enc(k) + '=' + enc(String(query[k]))).join('&');
+  return { protocol: u.protocol, host, hostname: pathStyle ? u.hostname : bucket + '.' + u.hostname, port: u.port, canonicalUri, qs };
+}
+function s3Sign(cfg, method, t, payloadHash, now = new Date()) {
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, ''), day = amzDate.slice(0, 8);
+  const region = cfg.region || 'us-east-1', scope = `${day}/${region}/s3/aws4_request`;
+  const headers = { host: t.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
+  const names = Object.keys(headers).sort();
+  const canonical = [method, t.canonicalUri, t.qs, names.map(n => n + ':' + headers[n] + '\n').join(''), names.join(';'), payloadHash].join('\n');
+  const toSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256hex(canonical)].join('\n');
+  const kSign = hmac(hmac(hmac(hmac('AWS4' + cfg.secretKey, day), region), 's3'), 'aws4_request');
+  headers.authorization = `AWS4-HMAC-SHA256 Credential=${cfg.accessKey}/${scope}, SignedHeaders=${names.join(';')}, Signature=${crypto.createHmac('sha256', kSign).update(toSign).digest('hex')}`;
+  return headers;
+}
+// One S3 request. `file` streams a request body from disk; `out` streams a 2xx response body to disk.
+function s3Request(cfg, method, key, { query, file, out, timeout = 10 * 60e3 } = {}) {
+  const t = s3Target(cfg, key, query);
+  const headers = s3Sign(cfg, method, t, file ? 'UNSIGNED-PAYLOAD' : EMPTY);
+  if (file) headers['content-length'] = fs.statSync(file).size;
+  const lib = t.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = lib.request({ method, hostname: t.hostname, port: t.port || undefined, path: t.canonicalUri + (t.qs ? '?' + t.qs : ''), headers, timeout }, res => {
+      if (out && res.statusCode >= 200 && res.statusCode < 300) {
+        pipeline(res, fs.createWriteStream(out)).then(() => resolve({ status: res.statusCode, body: Buffer.alloc(0) }), reject);
+        return;
+      }
+      const chunks = []; res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const body = Buffer.concat(chunks);
+        if (res.statusCode >= 300) {
+          const code = /<Code>([^<]*)<\/Code>/.exec(body)?.[1] || '', msg = /<Message>([^<]*)<\/Message>/.exec(body)?.[1] || '';
+          return reject(new BackupError(`S3 返回 ${res.statusCode}${code ? ' ' + code : ''}${msg ? '：' + msg : ''}`, 502));
+        }
+        resolve({ status: res.statusCode, body });
+      });
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new BackupError('连接 S3 超时', 504)));
+    req.on('error', e => reject(e instanceof BackupError ? e : new BackupError('无法连接 S3：' + e.message, 502)));
+    if (file) fs.createReadStream(file).on('error', e => req.destroy(e)).pipe(req); else req.end();
+  });
+}
+const xmlText = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+async function s3List(cfg, prefix) {
+  const items = []; let token = '';
+  for (let page = 0; page < 100; page++) {
+    const query = { 'list-type': 2, prefix, ...(token ? { 'continuation-token': token } : {}) };
+    const xml = (await s3Request(cfg, 'GET', '', { query, timeout: 60e3 })).body.toString('utf8');
+    for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const key = xmlText(/<Key>([\s\S]*?)<\/Key>/.exec(m[1])?.[1] || '');
+      items.push({ key, size: +(/<Size>(\d+)<\/Size>/.exec(m[1])?.[1] || 0), modifiedAt: /<LastModified>([^<]*)<\/LastModified>/.exec(m[1])?.[1] || '' });
+    }
+    if (!/<IsTruncated>true<\/IsTruncated>/.test(xml)) break;
+    token = xmlText(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] || '');
+    if (!token) break;
+  }
+  return items;
+}
+
+/* ---------- settings ---------- */
+const clean = (v, n = 300) => String(v ?? '').trim().slice(0, n);
+const days = (v, d) => { const n = Math.round(Number(v)); return n >= 1 && n <= 3650 ? n : d; };
+function normalize(input, old = {}, defaults = {}) {
+  const i = input || {}, oe = old.ext || {}, os = old.s3 || {}, ie = i.ext || {}, is = i.s3 || {};
+  const out = {
+    hour: Number.isInteger(+i.hour) && +i.hour >= 0 && +i.hour <= 23 ? +i.hour : (old.hour ?? 2),
+    passphrase: i.passphrase ? String(i.passphrase) : (i.clearPassphrase ? '' : old.passphrase || ''),
+    ext: { enabled: !!(ie.enabled ?? oe.enabled), dir: clean(ie.dir ?? oe.dir ?? defaults.extDir ?? '', 500), keepDays: days(ie.keepDays ?? oe.keepDays, 30) },
+    s3: {
+      enabled: !!(is.enabled ?? os.enabled), endpoint: clean(is.endpoint ?? os.endpoint), region: clean(is.region ?? os.region ?? 'us-east-1', 64) || 'us-east-1',
+      bucket: clean(is.bucket ?? os.bucket, 128), prefix: clean(is.prefix ?? os.prefix ?? 'x-erp/', 200).replace(/^\/+/, ''),
+      accessKey: clean(is.accessKey ?? os.accessKey, 256), secretKey: is.secretKey ? String(is.secretKey) : os.secretKey || '',
+      pathStyle: (is.pathStyle ?? os.pathStyle) !== false, keepDays: days(is.keepDays ?? os.keepDays, 90)
+    }
+  };
+  if (out.passphrase && out.passphrase.length < 8) throw new BackupError('加密密码至少 8 个字符');
+  if (out.ext.enabled) {
+    if (!out.ext.dir || !path.isAbsolute(out.ext.dir)) throw new BackupError('外部备份文件夹必须是绝对路径');
+  }
+  if (out.s3.enabled) {
+    if (!out.s3.endpoint || !out.s3.bucket || !out.s3.accessKey || !out.s3.secretKey) throw new BackupError('请填写 S3 地址、存储桶、Access Key 与 Secret Key');
+    s3Target(out.s3, '', {});
+    if (!out.passphrase) throw new BackupError('上传到 S3 的备份必须加密，请先设置加密密码');
+  }
+  if (out.s3.prefix && !out.s3.prefix.endsWith('/')) out.s3.prefix += '/';
+  return out;
+}
+// What the browser may see: no secret key, no passphrase.
+const publicView = c => ({ hour: c.hour, passphraseSet: !!c.passphrase, ext: { ...c.ext }, s3: { ...c.s3, secretKey: '', secretKeySet: !!c.s3.secretKey } });
+
+// Linux: is `dir` (or a parent) a mount point other than the container root? Used in Docker, where a
+// folder that is not mounted from the host lives inside the container and is lost when it is recreated.
+function mountedFromHost(dir) {
+  try {
+    const mounts = fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n').map(l => l.split(' ')[4]).filter(m => m && m !== '/');
+    const d = path.resolve(dir);
+    return mounts.some(m => d === m || d.startsWith(m.endsWith('/') ? m : m + '/'));
+  } catch { return true; }
+}
+/* ---------- the service ---------- */
+function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir = '', docker = false }) {
+  const config = () => normalize(getMeta('offsiteBackup', {}), {}, { extDir: defaultExtDir });
+  const status = () => getMeta('offsiteBackupStatus', {});
+  const setStatus = (target, s) => setMeta('offsiteBackupStatus', { ...status(), [target]: { ...s, at: new Date().toISOString() } });
+  const stamp = d => d.toISOString().replace(/\D/g, '').slice(0, 14).replace(/^(\d{8})(\d{6})$/, '$1-$2');
+  const tmpFile = tag => path.join(dataDir, 'offsite-' + tag + '-' + crypto.randomBytes(6).toString('hex'));
+  const expired = (name, keepDays, now) => {
+    const m = NAME_RE.exec(name); if (!m) return false;
+    const t = Date.UTC(+m[1].slice(0, 4), +m[1].slice(4, 6) - 1, +m[1].slice(6, 8));
+    return now - t > keepDays * 86400e3;
+  };
+  let running = null;
+
+  async function shipTo(target, c, plainDb, encFile, name, now) {
+    if (target === 'ext') {
+      fs.mkdirSync(c.ext.dir, { recursive: true });
+      const final = path.join(c.ext.dir, name), part = final + '.part';
+      fs.copyFileSync(encFile || plainDb, part); fs.renameSync(part, final);
+      for (const n of fs.readdirSync(c.ext.dir)) if (expired(n, c.ext.keepDays, now)) fs.rmSync(path.join(c.ext.dir, n), { force: true });
+    } else {
+      await s3Request(c.s3, 'PUT', c.s3.prefix + name, { file: encFile });
+      for (const o of await s3List(c.s3, c.s3.prefix)) {
+        const n = o.key.slice(c.s3.prefix.length);
+        if (!n.includes('/') && expired(n, c.s3.keepDays, now)) await s3Request(c.s3, 'DELETE', o.key, { timeout: 60e3 });
+      }
+    }
+  }
+  // Ship one snapshot file to every enabled target. Each target records its own result.
+  async function ship(snapshotFile, { only } = {}) {
+    const c = config(), now = new Date(), targets = ['ext', 's3'].filter(t => c[t].enabled && (!only || only === t));
+    if (!targets.length) return {};
+    const encrypt = !!c.passphrase, name = 'erp-' + stamp(now) + (encrypt ? '.xbk' : '.db');
+    const encFile = encrypt ? await encryptFile(snapshotFile, tmpFile('enc'), c.passphrase) : null;
+    const result = {};
+    try {
+      for (const t of targets) {
+        try { await shipTo(t, c, snapshotFile, encFile, name, now.getTime()); setStatus(t, { ok: true, name, date: localDay(now) }); result[t] = { ok: true, name }; log(`异地备份完成（${t}）：${name}`); }
+        catch (e) { setStatus(t, { ok: false, error: e.message, date: localDay(now) }); result[t] = { ok: false, error: e.message }; log(`异地备份失败（${t}）：${e.message}`); }
+      }
+    } finally { if (encFile) fs.rmSync(encFile, { force: true }); }
+    return result;
+  }
+  const localDay = d => new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+  // Hourly tick after the daily local snapshot: ship it once per day, after the configured hour.
+  async function tick(dailyFile, now = new Date()) {
+    const c = config(), st = status(), day = localDay(now);
+    if (now.getHours() < c.hour || !fs.existsSync(dailyFile)) return;
+    const due = ['ext', 's3'].filter(t => c[t].enabled && st[t]?.date !== day);
+    if (!due.length || running) return;
+    running = (async () => { for (const t of due) await ship(dailyFile, { only: t }); })().finally(() => { running = null; });
+    await running;
+  }
+  // Manual "back up now": a fresh snapshot of this moment.
+  async function runNow() {
+    if (running) throw new BackupError('已有备份正在进行，请稍后再试', 409);
+    const c = config();
+    if (!c.ext.enabled && !c.s3.enabled) throw new BackupError('请先启用外部文件夹或 S3 备份');
+    const file = tmpFile('snap') + '.db';
+    running = (async () => { try { await snapshot(file); return await ship(file); } finally { for (const x of ['', '-wal', '-shm']) fs.rmSync(file + x, { force: true }); } })().finally(() => { running = null; });
+    return running;
+  }
+  async function list() {
+    const c = config(), out = { ext: [], s3: [], errors: {} };
+    if (c.ext.enabled || c.ext.dir) {
+      try {
+        if (c.ext.dir && fs.existsSync(c.ext.dir)) for (const name of fs.readdirSync(c.ext.dir)) {
+          if (!NAME_RE.test(name)) continue;
+          const s = fs.lstatSync(path.join(c.ext.dir, name));
+          if (s.isFile() && !s.isSymbolicLink()) out.ext.push({ name, size: s.size, modifiedAt: s.mtime.toISOString(), encrypted: name.endsWith('.xbk') });
+        }
+      } catch (e) { out.errors.ext = e.message; }
+    }
+    if (c.s3.enabled) {
+      try {
+        for (const o of await s3List(c.s3, c.s3.prefix)) {
+          const name = o.key.slice(c.s3.prefix.length);
+          if (NAME_RE.test(name)) out.s3.push({ name, size: o.size, modifiedAt: o.modifiedAt, encrypted: name.endsWith('.xbk') });
+        }
+      } catch (e) { out.errors.s3 = e.message; }
+    }
+    for (const k of ['ext', 's3']) out[k].sort((a, b) => b.name.localeCompare(a.name));
+    return out;
+  }
+  // Fetch a backup into a new plain database file under dataDir and return its path (caller restores and deletes it).
+  async function fetchForRestore(source, name, passphrase) {
+    if (!NAME_RE.test(String(name || ''))) throw new BackupError('备份不存在', 404);
+    const c = config(), raw = tmpFile('get'), plain = tmpFile('restore') + '.db';
+    try {
+      if (source === 'ext') {
+        const f = path.join(c.ext.dir || '', name), s = c.ext.dir && fs.existsSync(f) ? fs.lstatSync(f) : null;
+        if (!s || !s.isFile() || s.isSymbolicLink()) throw new BackupError('备份不存在', 404);
+        fs.copyFileSync(f, raw);
+      } else if (source === 's3') {
+        if (!c.s3.enabled) throw new BackupError('未启用 S3 备份');
+        await s3Request(c.s3, 'GET', c.s3.prefix + name, { out: raw });
+      } else throw new BackupError('备份来源不正确');
+      if (isEncrypted(raw)) await decryptFile(raw, plain, passphrase || c.passphrase);
+      else fs.renameSync(raw, plain);
+      return plain;
+    } catch (e) { fs.rmSync(plain, { force: true }); throw e; }
+    finally { fs.rmSync(raw, { force: true }); }
+  }
+  async function testS3(input) {
+    const c = normalize(input, getMeta('offsiteBackup', {}), { extDir: defaultExtDir });
+    if (!c.s3.endpoint || !c.s3.bucket || !c.s3.accessKey || !c.s3.secretKey) throw new BackupError('请填写 S3 地址、存储桶、Access Key 与 Secret Key');
+    const probe = tmpFile('probe'); fs.writeFileSync(probe, 'x.erp ' + new Date().toISOString());
+    const key = c.s3.prefix + '.xerp-write-test';
+    try { await s3Request(c.s3, 'PUT', key, { file: probe, timeout: 30e3 }); await s3Request(c.s3, 'DELETE', key, { timeout: 30e3 }); await s3List(c.s3, c.s3.prefix); }
+    finally { fs.rmSync(probe, { force: true }); }
+    return { ok: true };
+  }
+  function save(input) {
+    const c = normalize(input, getMeta('offsiteBackup', {}), { extDir: defaultExtDir });
+    if (c.ext.enabled) {
+      if (docker && !mountedFromHost(c.ext.dir)) throw new BackupError('Docker 中外部备份文件夹必须挂载到主机（例如 -v ./xerp-backup:/backup），否则重建容器后备份会丢失');
+      fs.mkdirSync(c.ext.dir, { recursive: true });
+      const probe = path.join(c.ext.dir, '.xerp-write-test');
+      try { fs.writeFileSync(probe, 'ok'); fs.rmSync(probe, { force: true }); } catch (e) { throw new BackupError('外部备份文件夹无法写入：' + e.message); }
+    }
+    setMeta('offsiteBackup', c);
+    return view();
+  }
+  const view = () => { const c = config(); return { ...publicView(c), status: status(), defaultExtDir, docker, extMounted: !docker || !c.ext.dir || mountedFromHost(c.ext.dir), running: !!running }; };
+  return { view, save, tick, runNow, list, fetchForRestore, testS3, BackupError };
+}
+
+module.exports = { createOffsite, mountedFromHost, encryptFile, decryptFile, isEncrypted, s3Request, s3List, s3Sign, s3Target, normalize, publicView, NAME_RE, BackupError };
