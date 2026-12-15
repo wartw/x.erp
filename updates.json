@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "2.21.7.2",
-  "publishedAt": "2026-12-15T17:14:37+08:00",
+  "publishedAt": "2026-12-15T17:14:52+08:00",
   "notes": [
     "修正匯率自動更新失敗（HTTP 404），改用 FinMind v4 API，可選用 XERP_FINMIND_TOKEN 金鑰"
   ],
@@ -23,6 +23,16 @@
       "file": "xerp-scanner-2.21.7.2-android.apk",
       "kind": "apk",
       "versionCode": 2210702
+    },
+    "docker": {
+      "version": "2.21.7.2",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:2.21.7.2",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v2.21.7.2/xerp-2.21.7.2-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v2.21.7.2/xerp-2.21.7.2-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
     }
   }
 }
