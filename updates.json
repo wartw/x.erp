@@ -1,10 +1,40 @@
 {
   "schema": 1,
   "latest": "2.21.5",
-  "publishedAt": "2026-12-15T01:45:33+08:00",
+  "publishedAt": "2026-12-15T11:55:23+08:00",
   "notes": [
-    "wartw/x.erp fork：已移除原作者的付費雲端、啟用碼與遙測，並新增繁體中文。",
-    "本 fork 尚未發布自有安裝包；請勿安裝原作者的版本，否則會裝回付費功能與遙測。"
+    "wartw/x.erp fork 第一版（以原作者 2.21.5 為基礎）",
+    "新增繁體中文介面（設定 → 介面偏好 → 介面語言）",
+    "移除所有付費功能、匿名遙測，以及連到原作者網站的問題回報與打賞",
+    "回應壓縮，資料沒變就不重傳：資料量大時載入與存檔更快",
+    "版本更新只檢查 wartw/x.erp；Docker 映像改為 ghcr.io/wartw/xerp"
   ],
-  "packages": {}
+  "packages": {
+    "fnos": {
+      "version": "2.21.5",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.5/xerp-2.21.5.fpk",
+      "sha256": "1ee7b3e4de121263e1b0f88094d4b371962a3a2ce83668ccb2f41e37cfe156a3",
+      "size": 1661970,
+      "file": "xerp-2.21.5.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "2.21.5",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.5/xerp-2.21.5-windows-x64-setup.exe",
+      "sha256": "4d645ab733d0368daf781dbcfe5fa69d2a32de450b79257bac25316737f6fc53",
+      "size": 24462096,
+      "file": "xerp-2.21.5-windows-x64-setup.exe",
+      "kind": "exe"
+    },
+    "docker": {
+      "version": "2.21.5",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:2.21.5",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v2.21.5/xerp-2.21.5-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v2.21.5/xerp-2.21.5-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
+    }
+  }
 }
