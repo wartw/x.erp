@@ -9,6 +9,5 @@ node_modules/
 windows/build/
 android/build/
 android-scanner/build/
-payrelay/build/
 tools/stats-server/ip2region_v4.xdb
 __pycache__/

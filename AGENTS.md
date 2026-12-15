@@ -43,12 +43,53 @@ This file governs every AI assistant working on this fork. Read it before making
 | 語言資源白名單 | `src/server.js` 的 `VENDOR` 陣列 |
 | 設定頁語言選單 | `src/index.html`（`#sLanguage`，由註冊表動態產生） |
 | 多語系測試 | `tests/i18n-zh-tw.test.mjs`、`tests/i18n-en.test.mjs` |
+| 回應壓縮（gzip／brotli） | `src/server.js` 的 `sendBody`、`COMPRESSIBLE` |
+| `/api/data` 資料雜湊與快取（沒變就不重傳） | `src/server.js` 的 `apiDataFor`、`dbRevision`、`apiDataHead`；`src/index.html` 的 `reload()`、`api()` 的 `opts` |
+| 資料量擴充測試 | `tests/db-scaling.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
   - 英文：補 `src/vendor/i18n-en.json`。
   - 繁中：重跑 `node tools/gen-i18n-zh-tw.mjs <OpenCC/data/dictionary>` 重新產生 `i18n-zh-TW.json`。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
+
+## 3a. 不保留任何付費功能 / No paid features
+
+本 fork 已**移除上游所有付費功能**：雲端服務會把資料或流量交給第三方伺服器，屬資安風險；啟用碼機制會連到作者伺服器並綁定本機。同步 upstream 時**不得重新引入**：
+
+- 雲端備份上傳／下載／還原到作者伺服器（`/api/cloud/*` 路由、`cloudReq`、`cloudBackupNow`、`cloudDownload`、`cloudRestore`、`cloudAutoTick`、`cloudEncrypt`／`cloudDecrypt`、`CLOUD_MAGIC`）。
+- 遠端存取隧道（`cloudTunnelStart`／`cloudTunnelStop`／`tunnelForward`／`cloudTunnelState`，連往 `*.zhaoyoucai.xyz` 的 WebSocket）。
+- 授權碼購買／續費／兌換、套餐、自訂遠端地址（slug）。
+- `config.cloud` 設定、啟動時的 `cloudAutoTick`／`cloudTunnelStart` 計時器。
+- 前端「雲服務」頁（`pageCloud`、`cloudLoad`、`cloudDraw`、`data-act="cloud*"` 處理器、導覽列 `id:'cloud'`）。
+- 整個 `cloud/` 目錄（中繼伺服器）及其測試（`audit-v2180-cloud`、`audit-v2182-tunnel`）。
+- 匿名使用統計／遙測（`statsTick`、`STATS_URL`、設定頁「匿名使用统计」、`tools/stats-server/`）。`tests/api.test.mjs` 有一支測試確認啟動後**不會**送出遙測，不可刪除或改回。
+- 功能啟用碼與付費模板：`/api/settings/redeem`、`XP-`／`PT-` 碼、`FEATURE_PUBKEY`、`parseFeatureCert`／`verifyFeatureCert`、`hasFeature`、`unlockedFeatures`、`featureDetails`、`ENCRYPTED_TPL_VAULT`／`decryptVaultPreset`、`ensureInstallId`／`deviceCode`、設定頁「功能激活」卡片與 `redeemCode` 處理器。
+- 套打模板（preprint）隨啟用機制一併停用：伺服器拒收 `preprint:true` 的模板（403），前端 `hasFeat('preprint')` 永遠為 false。**不可以把它改成免費解鎖**，那等於繞過原作者的付費機制。前端套打的渲染程式碼保留（既有列印測試會用到），但沒有任何開啟途徑。
+
+- 收款助手 App（`payrelay/`，作者用來監聽微信／支付寶到帳以發授權碼）。
+- 連到原作者網站的功能：問題回報（`FEEDBACK_URL`、`fbPost`／`fbTick`、`/api/feedback`、`pageFeedback`）、打賞（`tipModal`、內嵌收款碼 `WECHAT_PAY`、登入頁「請作者喝杯咖啡」）、演示列下載連結，以及 README 的打賞區塊與收款碼圖片。`src/` 內**不得出現 `zhaoyoucai.xyz`**。
+
+### 版本更新只認本 fork
+
+- 伺服器只從 `https://raw.githubusercontent.com/wartw/x.erp/main/updates.json` 讀版本清單（可用 `XERP_UPDATE_REPO` 覆蓋），安裝包網址必須以 `https://github.com/wartw/x.erp/releases/download/` 開頭（`UPDATE_PKG_PREFIX`）；Android 客戶端 `MainActivity.java` 同樣規則。
+- 根目錄 `updates.json` 只能列本 fork 自己發布的安裝包。**同步 upstream 時不要採用原作者的 `updates.json`**，否則使用者會被引導安裝含付費功能與遙測的原版。發布新版時用 `node tools/updates.mjs` 產生。
+
+### 發布與版本控制全部在本 fork 的 GitHub
+
+- **Docker**：只推到 `ghcr.io/wartw/xerp`（`.github/workflows/docker.yml`），離線映像包附在本 repo 的 Release。**不推 Docker Hub**、不提交任何 NAS 官方應用商店。
+- **飛牛 fnOS**：fpk 放本 repo 的 Release；FnDepot 應用源是本 repo 根目錄的 `fnpack.json`（`tools/fnpack.mjs` 產生，只保留本 repo 發布的版本）。**不上架飛牛官方應用中心**。
+- **Windows／Android**：安裝包只上傳到本 repo 的 Release（CI 透過 `tools/upload-release.mjs` 與 `GITHUB_REPOSITORY`）。
+- Unraid 範本、`docker-compose.yml`、`Dockerfile`、Windows 安裝程式的網址都指向本 fork。
+- **同步 upstream 時不要採用原作者的 `fnpack.json`、`updates.json`、`docker.yml` 映像名稱與 Docker Hub 設定**，那些會把使用者導回原版。
+
+`tests/fork-no-paid.test.mjs` 會檢查上述程式碼、網址與路由都不存在；同步後這支測試失敗，代表有付費功能被帶回來，必須先移除再合併。
+
+若 upstream 修改上述任何部分：**丟棄**那部分變更，只吸收其他修正。若 upstream 新功能依賴雲端或啟用碼，先回報使用者。若 upstream 新增**其他**付費機制，同樣移除，並補進本節與 `fork-no-paid` 測試。
+
+> **注意，名字有 cloud 但必須保留**（它們是本地備份／完整歸檔的共用程式，移除會弄壞本地還原）：
+> `CLOUD_TABLES`（還原資料表清單）、`pmCloudRestoreFiles`（歸檔圖紙還原）、`pmRestoreDatabase`（本地歸檔還原）、`cloudSnapshot`／`completeSnapshot`（快照引擎，本地每日備份與歸檔匯出都用）。
+> 刪任何 cloud 相關程式碼前，先用 `grep` 確認它沒有被本地備份／還原路徑呼叫，並跑 `audit-v2182-restore`、`projects`、`ux-v2188-exchange-backup` 測試。
 
 ## 4. 修改 index.html 等介面檔的規則 / Editing UI files
 

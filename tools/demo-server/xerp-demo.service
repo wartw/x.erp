@@ -1,4 +1,4 @@
-# x.erp 在线演示：https://demo.zhaoyoucai.xyz
+# x.erp 在线演示服务（演示模式，每小时重置数据）。部署到自己的服务器时按需修改。
 # 每小时自动重启一次，启动前清空数据目录 → 首次启动写入演示数据，账号 admin / admin123
 # 部署：src/server.js、index.html、vendor/ 放到 /opt/xerp-demo/，本文件放到 /etc/systemd/system/，
 #       systemctl daemon-reload && systemctl enable --now xerp-demo；Caddy 反代 127.0.0.1:8693
