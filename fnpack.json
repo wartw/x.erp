@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "2.21.7.3": {
+          "changelog": "修正檢查更新失敗（清單格式不正確），支援四段式版本號",
+          "updated_at": "2026-12-15T17:21:01+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.3/xerp-2.21.7.3.fpk",
+              "sha256": "3048613047659a23876882fafb525614803cc116ce3c5077309438de9d5daf88",
+              "size": 1721163
+            }
+          }
+        },
         "2.21.7.2": {
           "changelog": "修正匯率自動更新失敗（HTTP 404），改用 FinMind v4 API，可選用 XERP_FINMIND_TOKEN 金鑰",
           "updated_at": "2026-12-15T17:15:09+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.1/xerp-2.21.7.1.fpk",
               "sha256": "4d56baf969a8703501daa0ab3527e687d3044e0451711b383ce6f1347cbcca56",
               "size": 1721046
-            }
-          }
-        },
-        "2.21.7": {
-          "changelog": "同步原作者 2.21.6、2.21.7（Windows 首次安裝管理員密碼、公司名稱同步、對帳單關聯單號與排序、訂單編輯衝突提示、採購明細匯出）；存檔後只傳變更並加上單據讀取快取，大幅降低延遲；新增外部資料夾與 S3 異地備份及還原；新增年度與季度歸檔、歷史查詢與 Excel 匯出；新增兩步驟驗證與通行金鑰登入；預設密碼 admin123 只能在伺服器本機登入",
-          "updated_at": "2026-12-15T15:28:18+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7/xerp-2.21.7.fpk",
-              "sha256": "37a682055eea0c9dc890d437de12fd2048ad84e7a41ecae8c97f365528bd0613",
-              "size": 1708136
             }
           }
         }
