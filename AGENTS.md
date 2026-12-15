@@ -50,6 +50,8 @@ This file governs every AI assistant working on this fork. Read it before making
 | 回應壓縮（gzip／brotli） | `src/server.js` 的 `sendBody`、`COMPRESSIBLE` |
 | `/api/data` 資料雜湊與快取（沒變就不重傳） | `src/server.js` 的 `apiDataFor`、`dbRevision`、`apiDataHead`；`src/index.html` 的 `reload()`、`api()` 的 `opts` |
 | 資料量擴充測試 | `tests/db-scaling.test.mjs` |
+| `/api/data` 只傳變更（協定 2：`X-Data-Proto: 2`、`X-Data-Base`；回 `delta` 或 `dataFull`，完整資料走 `/api/data/full` 並快取壓縮結果） | `src/server.js` 的 `apiDataBuild`、`apiDataDelta`、`apiDataJson`、`/api/data/full`；`src/index.html` 的 `loadData`、`dataStore*`；`tests/data-delta.test.mjs` |
+| 單據讀取快取（觸發器記錄變更到 `doc_changes`，只重讀有變的單據；快取物件凍結，被修改時自動退回一般讀取） | `src/server.js` 的 `DOC_CACHE`、`docCacheSync`、`listV`、`docMemo`；`visibleData` 一律用 `listV` 讀取 |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
@@ -57,6 +59,8 @@ This file governs every AI assistant working on this fork. Read it before making
   - 繁中：重跑 `node tools/gen-i18n-zh-tw.mjs <OpenCC/data/dictionary>` 重新產生 `i18n-zh-TW.json`。
 - upstream 改了 README 時：先合併內容，再跑 `node tools/readme-zh-tw.mjs <OpenCC/data/dictionary>` 轉成繁體，最後人工檢查 Git「儲存庫」與倉儲「倉庫」等需要看語境的用詞。新的台灣用語請加進 `tools/zh-tw-convert.mjs` 的 `OVERRIDES`，不要只在單一檔案手改。
 - 介面預設語言必須維持繁體（`defaultLanguage:'zh-TW'`），不可被 upstream 改回簡體。
+- upstream 若修改 `visibleData`：新加的讀取一律用 `listV(col)`，不要用 `list(col)`；不可修改 `listV` 回傳的物件（要改就先複製，例如 `{...o}`）。驗證時用 `XERP_DOC_CACHE_STRICT=1` 跑全部測試，任何修改共用物件的程式都會直接報錯。`XERP_DOC_CACHE=0` 可關閉讀取快取。
+- upstream 若修改 `/api/data` 或前端 `reload()`：保留協定 2（只傳變更），不要改回每次下載全部資料。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
 
 ## 3a. 不保留任何付費功能 / No paid features

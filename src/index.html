@@ -917,15 +917,65 @@ async function api(method, path, body, opts = {}) {
     return data;
   } finally { busy(false); }
 }
-// /api/data holds every visible document. Send the hash of what we hold; when the server says the data
-// is unchanged, re-parse the last response text (a pristine copy, since pages may decorate db objects)
-// instead of downloading it again.
-let lastDataText = null, lastDataHash = '';
+// /api/data holds every visible document (fork addition, see AGENTS.md). We keep a pristine copy of what
+// the server sent (pages decorate db objects, so db is rebuilt from it on every reload) and send its
+// hash: the server answers "unchanged", a delta with only the changed documents, or "dataFull", in
+// which case the full data is fetched from /api/data/full (compressed once per data version).
+// The copy starts as the full response text and is split into one JSON string per document only when
+// the first delta arrives.
+let dataStore = null, lastDataHash = '';
+const isDocList = v => Array.isArray(v) && v.every(x => x && typeof x === 'object' && typeof x.id === 'string');
+function dataStoreCols(st) {
+  if (st.cols) return st.cols;
+  const cols = {};
+  for (const [k, v] of Object.entries(JSON.parse(st.text))) cols[k] = isDocList(v) ? {ids: v.map(x => x.id), parts: v.map(x => JSON.stringify(x))} : {value: JSON.stringify(v)};
+  st.cols = cols; st.text = null; return cols;
+}
+function dataStoreRead(st) {
+  if (!st.cols) return JSON.parse(st.text);
+  const out = {};
+  for (const [k, c] of Object.entries(st.cols)) out[k] = JSON.parse(c.parts ? '[' + c.parts.join(',') + ']' : c.value);
+  return out;
+}
+function dataStoreApply(st, delta) {
+  const cols = dataStoreCols(st), next = {...cols};
+  for (const [k, ch] of Object.entries(delta)) {
+    if (ch.drop) { delete next[k]; continue; }
+    if ('value' in ch) { next[k] = {value: JSON.stringify(ch.value)}; continue; }
+    const old = cols[k] && cols[k].ids ? cols[k] : {ids: [], parts: []};
+    const set = ch.set.map(([i, doc]) => [i, doc.id, JSON.stringify(doc)]);
+    let ids, parts;
+    if (ch.order) {
+      const byId = new Map(old.ids.map((id, i) => [id, old.parts[i]]));
+      for (const [, id, part] of set) byId.set(id, part);
+      ids = ch.order; parts = ids.map(id => { const p = byId.get(id); if (p === undefined) throw new Error('delta: missing ' + id); return p; });
+    } else {
+      const drop = new Set([...ch.del, ...set.map(x => x[1])]), keep = [];
+      old.ids.forEach((id, i) => { if (!drop.has(id)) keep.push(i); });
+      const n = keep.length + set.length; ids = new Array(n); parts = new Array(n);
+      for (const [i, id, part] of set) { if (i >= n || ids[i] !== undefined) throw new Error('delta: bad index'); ids[i] = id; parts[i] = part; }
+      let j = 0; for (let i = 0; i < n; i++) if (ids[i] === undefined) { ids[i] = old.ids[keep[j]]; parts[i] = old.parts[keep[j]]; j++; }
+    }
+    next[k] = {ids, parts};
+  }
+  st.cols = next;
+}
+async function loadData(retry = true) {
+  const headers = {'X-Data-Proto': '2', ...(dataStore && lastDataHash ? {'X-Data-Base': lastDataHash} : {})};
+  const d = await api('GET', '/api/data', undefined, {headers});
+  if (d.dataUnchanged && dataStore) return {...d, data: dataStoreRead(dataStore)};
+  if (d.delta && dataStore) {
+    try { dataStoreApply(dataStore, d.delta); lastDataHash = d.dataHash; return {...d, data: dataStoreRead(dataStore)}; }
+    catch (e) { dataStore = null; lastDataHash = ''; return loadData(false); }
+  }
+  let text = null, data;
+  try { data = await api('GET', '/api/data/full?h=' + encodeURIComponent(d.dataHash || ''), undefined, {onText: t => { text = t; }}); }
+  catch (e) { if (retry) return loadData(false); throw e; }  // e.g. 409: the data changed in between
+  dataStore = {text}; lastDataHash = d.dataHash;
+  return {...d, data};
+}
 async function reload() {
-  let text = null;
-  let d = await api('GET', '/api/data', undefined, {headers: lastDataHash && lastDataText ? {'X-Data-Hash': lastDataHash} : {}, onText: t => { text = t; }});
-  if (d.dataUnchanged && lastDataText) d = {...d, data: JSON.parse(lastDataText).data};
-  else if (d.dataHash) { lastDataText = text; lastDataHash = d.dataHash; }
+  const d = await loadData();
   comboCache = null;
   ME = d.user; META = d.meta || META;syncBusinessClock(d.meta);
   const sig = (d.dataHash || JSON.stringify(d.data)) + JSON.stringify(d.settings) + JSON.stringify(ME.perms);
@@ -959,6 +1009,7 @@ function isQtyInvalid(i) {
 
 /* ---------- 登录 ---------- */
 function showLogin(msg) {
+  dataStore = null; lastDataHash = '';  // drop the previous account's data copy
   closeSearchCombo(); comboCache = null;
   $('#login').classList.add('show');
   if (typeof syncScanFab === 'function') syncScanFab();

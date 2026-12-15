@@ -1,5 +1,9 @@
 {
   "简体中文": "Simplified Chinese",
+  "读取缓存": "Read cache",
+  "请重新加载": "please reload",
+  "数据已变化": "Data has changed",
+  "数据已变化，请重新加载": "Data has changed, please reload",
   "套打模板功能已移除": "Pre-printed form templates have been removed",
   "已作废": "Voided",
   "备注": "Remarks",

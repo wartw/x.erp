@@ -77,7 +77,7 @@ test('index page and i18n catalogs are compressed; responses under 1 KB are not'
 test('frontend reload sends the data hash and reuses a pristine copy when unchanged', async () => {
   const fs = await import('node:fs');
   const html = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-  assert.match(html, /'X-Data-Hash': lastDataHash/);
-  assert.match(html, /d\.dataUnchanged && lastDataText\) d = \{\.\.\.d, data: JSON\.parse\(lastDataText\)\.data\}/);
+  assert.match(html, /'X-Data-Base': lastDataHash/);
+  assert.match(html, /if \(d\.dataUnchanged && dataStore\) return \{\.\.\.d, data: dataStoreRead\(dataStore\)\}/);
   assert.doesNotMatch(html, /const sig = JSON\.stringify\(d\.data\)/, 'no full-data stringify for change detection');
 });
