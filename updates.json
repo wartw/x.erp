@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "2.21.7.2",
-  "publishedAt": "2026-12-15T17:15:09+08:00",
+  "publishedAt": "2026-12-15T17:15:24+08:00",
   "notes": [
     "修正匯率自動更新失敗（HTTP 404），改用 FinMind v4 API，可選用 XERP_FINMIND_TOKEN 金鑰"
   ],
