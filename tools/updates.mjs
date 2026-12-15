@@ -17,7 +17,7 @@ const base = `https://github.com/${repo}/releases/download/v${ver}/`;
 const dockerImage = process.env.XERP_DOCKER_IMAGE || `ghcr.io/${repo.split('/')[0].toLowerCase()}/xerp`;
 const pkg = (file, kind) => {
   const f = path.join(ROOT, 'dist', file);
-  if (!fs.existsSync(f)) throw new Error('找不到 ' + f + '，先把对应安装包打出来');
+  if (!fs.existsSync(f)) { console.warn('跳过（dist 里没有）：' + file); return null; }
   const buf = fs.readFileSync(f);
   return { version: ver, url: base + file, sha256: crypto.createHash('sha256').update(buf).digest('hex'), size: buf.length, file, kind };
 };
@@ -28,15 +28,16 @@ const out = {
   latest: ver,
   publishedAt: new Date(Date.now() + 8 * 3600e3).toISOString().replace(/\.\d+Z$/, '+08:00'),
   notes,
-  packages: {
-    fnos: pkg(`xerp-${ver}.fpk`, 'fpk'),
-    windows: pkg(`xerp-${ver}-windows-x64-setup.exe`, 'exe'),
-    android: { ...pkg(`xerp-${ver}-android.apk`, 'apk'), versionCode },
-    docker: { version: ver, kind: 'docker', image: `${dockerImage}:${ver}`,
-      offline: [base + `xerp-${ver}-docker-amd64.tar.gz`, base + `xerp-${ver}-docker-arm64.tar.gz`],
-      note: '也可以下载离线包 docker load' }
-  }
+  packages: {}
 };
+// Platforms without a built package in dist/ are left out (e.g. no APK when Android signing is not set up).
+const apk = pkg(`xerp-${ver}-android.apk`, 'apk');
+const found = { fnos: pkg(`xerp-${ver}.fpk`, 'fpk'), windows: pkg(`xerp-${ver}-windows-x64-setup.exe`, 'exe'), android: apk && { ...apk, versionCode } };
+for (const [k, v] of Object.entries(found)) if (v) out.packages[k] = v;
+const tars = ['amd64', 'arm64'].map(a => `xerp-${ver}-docker-${a}.tar.gz`).filter(f => fs.existsSync(path.join(ROOT, 'dist', f)));
+if (tars.length) out.packages.docker = { version: ver, kind: 'docker', image: `${dockerImage}:${ver}`, offline: tars.map(f => base + f), note: '也可以下载离线包 docker load' };
+else console.warn('跳过 docker（dist 里没有离线镜像包）');
+if (!Object.keys(out.packages).length) throw new Error('dist 里一个安装包都没有，先把安装包下载或打出来');
 const file = path.join(ROOT, 'dist', 'updates.json');
 fs.writeFileSync(file, JSON.stringify(out, null, 2) + '\n');
 fs.writeFileSync(path.join(ROOT, 'updates.json'), JSON.stringify(out, null, 2) + '\n');
