@@ -834,7 +834,9 @@ const whName = id => (byId(db.warehouses, id || META.defaultWh) || {}).name || '
 const accts = (all = false) => (db.accounts || []).filter(a => all || !a.off);
 const acctName = f => { const a = f && byId(db.accounts || [], f.account); return a ? a.name : (f && f.method) || '-'; };
 const acctBal = id => { const a = byId(db.accounts, id); if (!a) return 0; const T = db.acctTransfers || [];
-  return +((a.opening || 0) + sum(db.finance.filter(f => f.account === id && !f.nonCash && f.category !== '固定资产折旧'), f => f.type === 'income' ? financeBase(f) : -financeBase(f)) + sum(T.filter(t => t.to === id), t => t.amount) - sum(T.filter(t => t.from === id), t => t.amount)).toFixed(2); };
+  return +((a.opening || 0) + sum(db.finance.filter(f => f.account === id && !f.nonCash && f.category !== '固定资产折旧'), f => f.type === 'income' ? financeBase(f) : -financeBase(f)) + sum(T.filter(t => t.to === id), t => t.amount) - sum(T.filter(t => t.from === id), t => t.amount) + acctCarry(a)).toFixed(2); };
+// Net amount of archived history, per currency (fork addition, see AGENTS.md).
+const acctCarry = a => sum(Object.entries(a.archiveCarry || {}), ([c, v]) => convertCurrency(v, c, 'CNY'));
 const acctOpts = keep => accts(true).filter(a => !a.off || a.id === keep).map(a => [a.id, a.name + (a.off ? '（已停用）' : '')]);
 const acctDefault = () => (accts().find(a => a.kind === '银行转账') || accts()[0] || {}).id || '';
 const whQty = (p, w) => !w ? p.stock : ((p.wh || {})[w] || 0);
@@ -13247,7 +13249,7 @@ function pageFinance() {
     <div class="acct-grid">${accts(true).map(a => { const fs = db.finance.filter(f => f.account === a.id && !f.nonCash && f.category !== '固定资产折旧'), bal = acctBal(a.id);
       return `<div class="acct${a.off ? ' off' : ''}"><div class="acct-h"><b>${esc(a.name)}</b>${badge(a.off ? '已停用' : a.kind === '银行转账' ? '银行' : a.kind, a.off ? 'gray' : 'blue plain')}</div>
       <div class="sub-t">${esc(a.no || a.remark || ' ')}</div><div class="acct-v ${bal < 0 ? 'neg' : ''}">${money(bal)}</div>
-      <div class="sub-t">期初 ${money(a.opening || 0)} · 收 <span class="pos">${money(sum(fs.filter(f => f.type === 'income'), f => financeBase(f)))}</span> · 支 <span class="neg">${money(sum(fs.filter(f => f.type === 'expense'), f => financeBase(f)))}</span></div>
+      <div class="sub-t">期初 ${money(a.opening || 0)}${a.archiveCarry ? ` · 归档结转 ${money(acctCarry(a))}` : ''} · 收 <span class="pos">${money(sum(fs.filter(f => f.type === 'income'), f => financeBase(f)))}</span> · 支 <span class="neg">${money(sum(fs.filter(f => f.type === 'expense'), f => financeBase(f)))}</span></div>
       <div class="ops">${tbtn('明细', 'acctFlow', a.id)}${tbtn('编辑', 'acctEdit', a.id)}${tbtn('删除', 'acctDel', a.id, 'danger-text')}</div></div>`; }).join('')}</div>
     <div class="acct-sum">合计余额 <b>${money(sum(accts(true), a => acctBal(a.id)))}</b></div>
     <p class="sub-t" style="padding:10px 16px 0">期初余额填开始用本软件那天账户里的钱；以后的收付款、记一笔都会自动计入所选账户。取现、存现、提现到银行卡用「账户转账」，不算收入支出。</p>
@@ -16390,7 +16392,8 @@ function uxRenderHelpers(){
     head.dataset.uxReady='1';
     if(isAdmin()&&!db.settings.modulesCustom&&!LS.get('uxSetupSeen:'+String(PORTAL_COMPANY?.code||location.origin))){LS.set('uxSetupSeen:'+String(PORTAL_COMPANY?.code||location.origin),true);setTimeout(uxSetupWizard,0);}
     if(current()==='sales'){const bar=$('#view .page-head .tb-right');if(bar){const b=document.createElement('button');b.className='btn';b.textContent='换货工作台';b.onclick=uxExchangePage;bar.append(b);}}
-    if(current()==='settings'&&ui.setTab==='data'&&isAdmin()){const b=document.createElement('button');b.className='btn primary';b.textContent='本地备份：列表／下载／恢复';b.onclick=uxLocalBackups;const o=document.createElement('button');o.className='btn primary';o.style.marginLeft='8px';o.textContent='异地备份：外部文件夹／S3';o.onclick=uxOffsiteBackups;$('#view .card-body')?.prepend(o);$('#view .card-body')?.prepend(b);}
+    if(current()==='reports'&&(isAdmin()||can('reports.all'))){const h=$('#view .page-head .tb-right')||$('#view .page-head');if(h){const b=document.createElement('button');b.className='btn';b.textContent='历史归档查询';b.onclick=()=>uxArchiveHistory();h.appendChild(b);}}
+    if(current()==='settings'&&ui.setTab==='data'&&isAdmin()){const b=document.createElement('button');b.className='btn primary';b.textContent='本地备份：列表／下载／恢复';b.onclick=uxLocalBackups;const o=document.createElement('button');o.className='btn primary';o.style.marginLeft='8px';o.textContent='异地备份：外部文件夹／S3';o.onclick=uxOffsiteBackups;const ar=document.createElement('button');ar.className='btn';ar.style.marginLeft='8px';ar.textContent='数据归档';ar.onclick=uxArchiveAdmin;$('#view .card-body')?.prepend(ar);$('#view .card-body')?.prepend(o);$('#view .card-body')?.prepend(b);}
     for(const input of $$('[data-filter$="|from"],[data-filter$="|to"]')){const replacement=document.createElement('input'),[key,field]=input.dataset.filter.split('|');replacement.type='date';replacement.className='select';replacement.value=getState(key).f[field]||'';replacement.title=field==='from'?'开始日期':'结束日期';replacement.setAttribute('aria-label',replacement.title);replacement.onchange=()=>{getState(key).f[field]=replacement.value;renderList(key);};input.replaceWith(replacement);}
     if(current()==='finance'){
       const bar=$('#view .page-head .tb-right');if(bar){const bank=document.createElement('button');bank.className='btn';bank.textContent='资金账单勾对';bank.onclick=uxBankPage;bar.prepend(bank);}
@@ -16561,6 +16564,50 @@ async function uxOffsiteBackups(){
  act('#offTest',async()=>{await api('POST','/api/offsite-backups/test-s3',form());toast('S3 连接正常');});
  act('#offRun',async()=>{toast('正在备份，请稍候');const r=await api('POST','/api/offsite-backups/run',{});const bad=Object.values(r).find(x=>!x.ok);toast(bad?bad.error:'备份完成',bad?'error':undefined);uxOffsiteBackups();});
  $$('[data-off-restore]').forEach(b=>b.onclick=()=>{const [source,name]=b.dataset.offRestore.split('|');formModal({title:'从异地备份恢复',fields:[{n:'confirm',l:'填写完整文件名确认：'+name,req:1},...(name.endsWith('.xbk')?[{n:'passphrase',l:'加密密码（留空使用已保存的密码）',type:'password'}]:[])],onSubmit:async x=>{await api('POST','/api/offsite-backups/restore',{source,name,...x});LS.set('token',null);location.reload();}});});
+}
+// Archiving (fork addition, see AGENTS.md and docs/archive.md): admin runs / undoes; history is read-only.
+const AR_COLS=[['sales','销售单'],['purchases','采购单'],['salesReturns','销售退货单'],['purchaseReturns','采购退货单'],['stockDocs','出入库单'],['stockLogs','库存流水'],['finance','收支流水'],['acctTransfers','账户转账'],['partyPayments','往来款']];
+async function uxArchiveAdmin(){
+ const o=await api('GET','/api/archive'),last=o.runs[o.runs.length-1];
+ const y=+o.keepFrom.slice(0,4)-1,opts=[];for(let k=y;k>=y-9;k--){opts.push(String(k));for(let q=4;q>=1;q--)opts.push(k+'-Q'+q);}
+ openModal(modalHead('数据归档')+`<div class="m-body"><p>把已结清的旧单据移到年度归档文件，主库只保留 ${esc(o.keepFrom)} 之后的资料，日常操作更快。未结清、仍被引用的单据不会移动；账户余额与库存成本自动结转。每次归档与撤销前都会先完整备份。</p>
+ <div class="form-grid"><div class="field"><label>归档期间</label><select class="select" id="arPeriod">${opts.map(v=>`<option value="${v}">${v}</option>`).join('')}</select></div></div>
+ <p><button class="btn" id="arPlan">预览</button> <button class="btn primary" id="arRun">开始归档</button> <button class="btn" id="arHist">历史归档查询</button></p><div id="arPlanOut"></div>
+ <h4>归档记录</h4>${o.runs.length?o.runs.slice().reverse().map(r=>`<p><b data-i18n-user>${esc(r.period)}</b> · ${esc(r.at)} · <span data-i18n-user>${esc(r.user)}</span> · ${Object.values(r.counts).reduce((a,b)=>a+b,0)} 张${last&&r.id===last.id?` <button class="btn sm" id="arUndo">撤销</button>`:''}</p>`).join(''):'<p class="muted">尚未归档</p>'}
+ <h4>归档文件</h4>${o.years.length?o.years.map(x=>`<p><b data-i18n-user>${esc(x.year)}</b> · ${AR_COLS.filter(([c])=>x.counts[c]).map(([c,l])=>l+' '+x.counts[c]).join('，')}</p>`).join(''):'<p class="muted">暂无</p>'}</div>`,'lg');
+ const period=()=>$('#arPeriod').value;
+ $('#arPlan').onclick=async()=>{try{const p=await api('POST','/api/archive/plan',{period:period()});$('#arPlanOut').innerHTML=`<p>可归档 <b>${p.total}</b> 张：${AR_COLS.filter(([c])=>p.counts[c]).map(([c,l])=>l+' '+p.counts[c]).join('，')||'无'}</p><p>留在主库：未结清 ${p.kept.open} 张，仍被引用 ${p.kept.referenced} 张，与之后单据关联 ${p.kept.later} 张</p>`;}catch(e){toast(e.message,'error');}};
+ $('#arRun').onclick=()=>formModal({title:'开始归档',fields:[{n:'confirm',l:'填写期间确认：'+period(),req:1}],onSubmit:async v=>{const r=await api('POST','/api/archive/run',{period:period(),...v});toast('已归档 '+r.total+' 张单据');await reload();render();uxArchiveAdmin();}});
+ $('#arHist').onclick=()=>uxArchiveHistory();
+ if($('#arUndo'))$('#arUndo').onclick=()=>confirmBox('撤销最近一次归档，把单据移回主库吗？',async()=>{try{const r=await api('POST','/api/archive/undo',{runId:last.id});toast('已恢复 '+r.restored+' 张单据');await reload();render();uxArchiveAdmin();}catch(e){toast(e.message,'error');}});
+}
+// History: server-side paging (AJAX), search, date range, monthly report, Excel export.
+async function uxArchiveHistory(state={}){
+ const o=await api('GET','/api/archive');
+ if(!o.years.length){openModal(modalHead('历史归档查询')+'<div class="m-body"><p class="muted">尚未归档</p></div>');return;}
+ const st={year:o.years[0].year,col:'sales',q:'',from:'',to:'',page:1,...state},size=50;
+ const name=(col,id)=>{const r=byId(db[col]||[],id);return r?r.name:'';};
+ const party=d=>d.customerId?name('customers',d.customerId):d.supplierId?(name('suppliers',d.supplierId)||name('customers',d.supplierId)):d.partyId?(name('customers',d.partyId)||name('suppliers',d.partyId)):'';
+ const amount=d=>d.items?sum(d.items,i=>(+i.qty||0)*(+i.price||0))-(+d.discount||0)+(+d.shippingFee||0):(d.amount??d.qty??'');
+ const row=d=>[d.no||'',d.date||'',party(d)||(d.productId?name('products',d.productId):'')||d.category||'',amount(d),d.status||d.kind||d.type||'',d.note||''];
+ const head=['单号','日期','对象','金额 / 数量','状态','备注'];
+ const load=()=>api('GET',`/api/archive/${st.year}/docs?`+new URLSearchParams({col:st.col,q:st.q,from:st.from,to:st.to,page:st.page,size}));
+ const r=await load(),pages=Math.max(1,Math.ceil(r.total/size));
+ openModal(modalHead('历史归档查询')+`<div class="m-body"><div class="toolbar"><div class="tb-left">
+  <select class="select" id="ahYear">${o.years.map(x=>`<option ${x.year===st.year?'selected':''}>${esc(x.year)}</option>`).join('')}</select>
+  <select class="select" id="ahCol">${AR_COLS.map(([c,l])=>`<option value="${c}" ${c===st.col?'selected':''}>${l}</option>`).join('')}</select>
+  <input class="input" id="ahQ" placeholder="搜索单号、名称、备注" value="${esc(st.q)}"><input type="date" class="select" id="ahFrom" value="${esc(st.from)}"><span>至</span><input type="date" class="select" id="ahTo" value="${esc(st.to)}">
+  <button class="btn" id="ahGo">查询</button></div><div class="tb-right"><button class="btn" id="ahReport">月度汇总</button> <button class="btn" id="ahXlsx">导出 Excel</button></div></div>
+  <p class="muted">共 ${r.total} 条 · 第 ${st.page} / ${pages} 页（只读）</p>
+  <table class="tbl"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody data-i18n-user>${r.rows.map(d=>`<tr data-ah="${esc(d.id)}">${row(d).map(c=>`<td>${esc(typeof c==='number'?money(c):c)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="6" class="muted">暂无数据</td></tr>'}</tbody></table>
+  <p><button class="btn sm" id="ahPrev" ${st.page<=1?'disabled':''}>上一页</button> <button class="btn sm" id="ahNext" ${st.page>=pages?'disabled':''}>下一页</button></p><div id="ahOut"></div></div>`,'lg');
+ const read=()=>({year:$('#ahYear').value,col:$('#ahCol').value,q:$('#ahQ').value.trim(),from:$('#ahFrom').value,to:$('#ahTo').value});
+ $('#ahGo').onclick=()=>uxArchiveHistory({...read(),page:1});
+ $('#ahYear').onchange=$('#ahCol').onchange=$('#ahGo').onclick;
+ $('#ahPrev').onclick=()=>uxArchiveHistory({...st,page:st.page-1});$('#ahNext').onclick=()=>uxArchiveHistory({...st,page:st.page+1});
+ $$('[data-ah]').forEach(tr=>tr.onclick=async()=>{const d=await api('GET',`/api/archive/${st.year}/doc/${st.col}/${encodeURIComponent(tr.dataset.ah)}`);$('#ahOut').innerHTML=`<h4 data-i18n-user>${esc(d.no||d.id)}</h4>`+(d.items?`<table class="tbl"><thead><tr><th>商品</th><th>数量</th><th>单价</th></tr></thead><tbody data-i18n-user>${d.items.map(i=>`<tr><td>${esc(name('products',i.productId)||i.name||i.productId)}</td><td>${esc(i.qty)}</td><td>${esc(i.price??'')}</td></tr>`).join('')}</tbody></table>`:'')+`<pre data-i18n-user style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(JSON.stringify(d,null,1))}</pre>`;});
+ $('#ahReport').onclick=async()=>{const m=await api('GET',`/api/archive/${st.year}/report`);$('#ahOut').innerHTML=`<table class="tbl"><thead><tr><th>月份</th><th>销售</th><th>销售退货</th><th>采购</th><th>采购退货</th><th>收入</th><th>支出</th></tr></thead><tbody>${m.map(x=>`<tr><td>${esc(x.month)}</td><td>${money(x.sales)}（${x.salesCount}）</td><td>${money(x.salesReturns)}</td><td>${money(x.purchases)}（${x.purchaseCount}）</td><td>${money(x.purchaseReturns)}</td><td>${money(x.income)}</td><td>${money(x.expense)}</td></tr>`).join('')}</tbody></table>`;};
+ $('#ahXlsx').onclick=async()=>{try{const all=await api('GET',`/api/archive/${st.year}/docs?`+new URLSearchParams({col:st.col,q:st.q,from:st.from,to:st.to,page:1,size:20000}));const X=await loadXLSX(),wb=X.utils.book_new();X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([head,...all.rows.map(row)]),st.col);saveFile(`归档_${st.year}_${st.col}.xlsx`,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',X.write(wb,{bookType:'xlsx',type:'array'}));}catch(e){toast(e.message,'error');}};
 }
 async function uxLocalBackups(){const files=await api('GET','/api/local-backups');openModal(modalHead('本地自动备份')+'<div class="m-body"><p>恢复会覆盖当前账套并退出所有登录，恢复前另存现场快照。数据库归档含项目附件；请先下载确认。</p><button class="btn" id="uxBackupNow">检查今日自动备份</button>'+files.map(f=>`<p>${esc(f.name)} · ${esc(f.modifiedAt)} · ${Math.ceil(f.size/1024)} KB <button class="btn" data-backup-download="${f.name}">下载</button> <button class="btn" data-backup-restore="${f.name}">恢复</button></p>`).join('')+'</div>','lg');$('#uxBackupNow').onclick=async()=>{await api('POST','/api/local-backups',{});uxLocalBackups();};$$('[data-backup-download]').forEach(b=>b.onclick=async()=>{const name=b.dataset.backupDownload,r=await fetch('/api/local-backups/'+encodeURIComponent(name)+'/download',{headers:{Authorization:'Bearer '+LS.get('token')}});if(!r.ok)return toast('备份下载失败','error');saveFile(name,'application/octet-stream',await r.arrayBuffer());});$$('[data-backup-restore]').forEach(b=>b.onclick=()=>formModal({title:'恢复覆盖当前账套',fields:[{n:'confirm',l:'填写完整文件名确认：'+b.dataset.backupRestore,req:1}],onSubmit:async v=>{await api('POST','/api/local-backups/'+encodeURIComponent(b.dataset.backupRestore)+'/restore',v);LS.set('token',null);location.reload();}}));}
 function uxAllocationForm(type,id,kind,picked){

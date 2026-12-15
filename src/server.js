@@ -25,6 +25,7 @@ const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
 const OFFSITE=require('./backup-offsite');
+const ARCHIVE_MOD=require('./archive');
 const fxSettings=()=>getMeta('settings',{});
 const fxConvert=(amount,from,to)=>FX.convert(amount,from,to,fxSettings());
 const argv = process.argv.slice(2);
@@ -762,7 +763,8 @@ function pickAccount(b, keep) {
 const acctBalance = id => {
   const a = get('accounts', id); if (!a) return 0;
   return round2((a.opening || 0) + sum(list('finance').filter(f => f.account === id && !f.nonCash && f.category !== '固定资产折旧'), f => fxConvert(f.type === 'income' ? f.amount : -f.amount,FX.finance(fxSettings(),f),'CNY'))
-    + sum(list('acctTransfers').filter(t => t.to === id), t => t.amount) - sum(list('acctTransfers').filter(t => t.from === id), t => t.amount));
+    + sum(list('acctTransfers').filter(t => t.to === id), t => t.amount) - sum(list('acctTransfers').filter(t => t.from === id), t => t.amount)
+    + sum(Object.entries(a.archiveCarry || {}), ([c, v]) => fxConvert(v, c, 'CNY')));  // archived history (fork addition)
 };
 function saveAccount(ctx, id) {
   const b = ctx.body, name = str(b.name, 30) || fail('请填写账户名称');
@@ -784,7 +786,7 @@ function saveAccount(ctx, id) {
 function deleteAccount(ctx, id) {
   return tx(() => {
     const a = get('accounts', id) || fail('账户不存在', 404);
-    if (list('finance').some(f => f.account === id) || list('acctTransfers').some(t => t.from === id || t.to === id)) fail('该账户已有收支或转账记录，不能删除，可以停用');
+    if (a.archiveCarry || list('finance').some(f => f.account === id) || list('acctTransfers').some(t => t.from === id || t.to === id)) fail('该账户已有收支或转账记录，不能删除，可以停用');
     if (!list('accounts').some(x => x.id !== id && !x.off)) fail('至少要留一个启用的账户');
     del('accounts', id); audit(ctx, '删除资金账户', a.name);
   });
@@ -1372,6 +1374,7 @@ function deleteEntity(ctx, col, id) {
         for(const o of list(k))if([o.partyId,o.customerId,o.supplierId,o.stationId].includes(id)||o.splits?.some(x=>x.customerId===id))refs.push((o.no||k+' '+o.id));
       }
     }
+    if (archive.references(id)) refs.push('已归档单据');
     if (refs.length) {
       const preview = refs.slice(0, 5).join('、') + (refs.length > 5 ? ` 等共 ${refs.length} 张单据` : '');
       fail(`该${E.name}已被单据引用，无法删除：${preview}`);
@@ -2718,7 +2721,7 @@ function cleanUnits(raw, base) {
 }
 function productBaseUnitUsed(p) {
   if (!p) return false;
-  return p.stock !== 0 || (p.units || []).length || list('stockLogs').some(l => l.productId === p.id)
+  return p.stock !== 0 || (p.units || []).length || archive.references(p.id) || list('stockLogs').some(l => l.productId === p.id)
     || list('productionOrders').some(o => o.productId === p.id || o.bomSnapshot.some(l => l.productId === p.id))
     || ['sales', 'purchases', 'salesReturns', 'purchaseReturns'].some(col => list(col).some(o => (o.items || []).some(i => i.productId === p.id)));
 }
@@ -6086,6 +6089,9 @@ async function completeSnapshot(target,maxBytes=0){
 }
 // Off-site copies (external folder / S3) of the daily snapshot; see src/backup-offsite.js (fork addition).
 const offsite=OFFSITE.createOffsite({dataDir:DATA_DIR,getMeta,setMeta,log,snapshot:f=>completeSnapshot(f),defaultExtDir:process.env.XERP_BACKUP_DIR||'',docker:process.env.XERP_PLAT==='docker'});
+// Year / quarter archiving of settled history; see src/archive.js (fork addition).
+const archive=ARCHIVE_MOD.createArchive({db,dataDir:DATA_DIR,getMeta,setMeta,uid,log,today,round2,orderTotal,ppRemaining,
+  financeCurrency:o=>FX.finance(fxSettings(),o),convertToCny:(v,c)=>fxConvert(v,c,'CNY'),snapshot:f=>completeSnapshot(f),backupDir:BACKUP_DIR});
 let dailyBackup;
 async function autoBackup(manual=false) {
   try {
@@ -12604,7 +12610,7 @@ openApiTimer.unref();
 const DEMO_BLOCK = [/^POST \/api\/document-files\//,/^POST \/api\/projects\/[^/]+\/uploads(?:\/|$)/, /^POST \/api\/restore\/archive$/,/^POST \/api\/password$/, /^(POST|PUT|DELETE) \/api\/(users|roles)(\/|$)/, /^(PUT|POST) \/api\/settings\/(notify|kdn)(\/|$)/,
   /^(POST|PUT|DELETE) \/api\/integrations(\/|$)/,
   /^POST \/api\/ship\/(eorder|track-all)$/, /^POST \/api\/shipments\/[^/]+\/(track|cancel-eorder)$/, /^POST \/api\/(restore|clear)$/,
-  /^(PUT|DELETE) \/api\/products\/[^/]+\/image$/, /^POST \/api\/expenses\/[^/]+\/images$/, /^\/api\/cloud\//, /^(POST|PUT) \/api\/offsite-backups(\/|$)/];  // 商品图片：公开演示里不让传图，免得有人传不合适的图片给别的访客看
+  /^(PUT|DELETE) \/api\/products\/[^/]+\/image$/, /^POST \/api\/expenses\/[^/]+\/images$/, /^\/api\/cloud\//, /^(POST|PUT) \/api\/offsite-backups(\/|$)/, /^POST \/api\/archive(\/|$)/];  // 商品图片：公开演示里不让传图，免得有人传不合适的图片给别的访客看
 // 在线演示跑在本机 Caddy 后面：只有来自本机的连接才信任 X-Forwarded-For，否则所有访客都是 127.0.0.1，一人输错密码会锁住所有人
 businessExtras=AGRI.create({route,get,list,put,del,tx,fail,uid,str,today,audit,gap,db,RAW,getMeta,setMeta,settings:()=>getMeta('settings',{}),visibleData,canSeeContract,canEditContract:(ctx,o)=>canSeeContract(o,ctx)&&(['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p))),canEditTemplates:ctx=>['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p)),canSeeCustomer,financeAccess:(ctx,o,write)=>financeAttachment({...ctx,params:{...ctx.params,id:o.id}},write),parseUpload:parseDocFileUpload,approveStockDoc,payGrainDoc,maskGrainDoc,unitQty,nextNo,orderTotal,saveContract,saveStockDoc,maskStockDoc,createFarmLog});
 ecommerceAnalytics = EA.create({ db, route, tx, fail, uid, str, audit, getMeta, setMeta, settings: () => getMeta('settings', {}) });
@@ -12926,6 +12932,14 @@ route('GET','/api/local-backups/:name/download',ctx=>({[RAW]:{type:'application/
 route('POST','/api/local-backups/:name/restore',ctx=>{
  const from=uxBackupFile(ctx.params.name);if(ctx.body.confirm!==ctx.params.name)fail('请填写备份文件名确认覆盖恢复');const tmp=path.join(DATA_DIR,'local-restore-'+uid()+'.db');fs.copyFileSync(from,tmp);return pmRestoreDatabase(tmp,ctx);
 },{admin:true});
+// Archiving (fork addition): admin plans, runs and undoes; history is read-only for reports.all.
+route('GET','/api/archive',()=>archive.overview(),{perm:'reports.all'});
+route('POST','/api/archive/plan',ctx=>archive.plan(ctx.body.period),{admin:true});
+route('POST','/api/archive/run',async ctx=>{const p=String(ctx.body.period||'');if(ctx.body.confirm!==p)fail('请填写期间确认归档');const r=await archive.run(p,ctx.user.name);audit(ctx,'归档',p+' '+r.total+' 张');return r;},{admin:true});
+route('POST','/api/archive/undo',async ctx=>{const r=await archive.undo(String(ctx.body.runId||''),ctx.user.name);audit(ctx,'撤销归档',String(ctx.body.runId)+' '+r.restored+' 张');return r;},{admin:true});
+route('GET','/api/archive/:year/docs',ctx=>{const q=ctx.query;return archive.query(ctx.params.year,{col:q.get('col'),q:q.get('q')||'',from:q.get('from')||'',to:q.get('to')||'',page:q.get('page'),size:q.get('size')});},{perm:'reports.all'});
+route('GET','/api/archive/:year/doc/:col/:id',ctx=>archive.getDoc(ctx.params.year,ctx.params.col,ctx.params.id),{perm:'reports.all'});
+route('GET','/api/archive/:year/report',ctx=>archive.report(ctx.params.year),{perm:'reports.all'});
 // Off-site backups (fork addition): external folder and S3-compatible storage, list and restore.
 route('GET','/api/offsite-backups/config',()=>offsite.view(),{admin:true});
 route('PUT','/api/offsite-backups/config',ctx=>{const r=offsite.save(ctx.body);audit(ctx,'修改异地备份设置',`外部文件夹 ${r.ext.enabled?'开':'关'}，S3 ${r.s3.enabled?'开':'关'}`);return r;},{admin:true});
