@@ -491,8 +491,9 @@ function createOpenApi(deps) {
     const held = reserved(p.id, wh, owner);
     if (held > 0 && deps.whQty(p, wh) - held + 1e-8 < qty) reject('STOCK_RESERVED', '库存已被其他业务预占', 409);
   }
+  let fulfillmentStmt;  // prepared once: this runs for every visible sales order on each /api/data build
   function fulfillmentPolicy(sale) {
-    const order = sale && db.prepare('SELECT state FROM open_orders WHERE sale_id=?').get(sale.id);
+    const order = sale && (fulfillmentStmt ||= db.prepare('SELECT state FROM open_orders WHERE sale_id=?')).get(sale.id);
     return order ? { external: true, warehouseId: sale.wh, overTolerancePct: 0, frozen: order.state !== 'accepted' } : null;
   }
   function guardFulfillment(sale, wh) {

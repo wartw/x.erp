@@ -59,6 +59,7 @@ const db = new DatabaseSync(path.join(DATA_DIR, 'erp.db'));
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA busy_timeout = 5000;
+  PRAGMA cache_size = -65536;
   CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT, PRIMARY KEY (col, id));
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
   CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT, role TEXT NOT NULL DEFAULT 'user',
@@ -136,6 +137,65 @@ const S = {
 };
 const list = col => S.list.all(col).map(r => JSON.parse(r.data));
 const get = (col, id) => { const r = S.get.get(col, String(id)); return r ? JSON.parse(r.data) : null; };
+// Read cache of parsed documents (fork addition, see AGENTS.md). /api/data reads every visible document;
+// re-reading and re-parsing them all after each save dominated its cost. Triggers log every change to
+// docs (also from other processes such as the portal), so only changed documents are read again.
+// Cached objects are deep-frozen: code that would modify one throws (strict mode) instead of corrupting
+// the cache, and apiDataFor then falls back to plain reads. Only visibleData uses these (listV).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS doc_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, col TEXT NOT NULL, id TEXT NOT NULL);
+  CREATE TRIGGER IF NOT EXISTS docs_change_ins AFTER INSERT ON docs BEGIN INSERT INTO doc_changes (col, id) VALUES (new.col, new.id); END;
+  CREATE TRIGGER IF NOT EXISTS docs_change_upd AFTER UPDATE ON docs BEGIN
+    INSERT INTO doc_changes (col, id) VALUES (new.col, new.id);
+    INSERT INTO doc_changes (col, id) SELECT old.col, old.id WHERE old.col <> new.col OR old.id <> new.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS docs_change_del AFTER DELETE ON docs BEGIN INSERT INTO doc_changes (col, id) VALUES (old.col, old.id); END;
+`);
+const DOC_CACHE = {
+  maxSeq: db.prepare('SELECT COALESCE(MAX(seq), 0) AS s FROM doc_changes'),
+  since: db.prepare('SELECT col, id FROM doc_changes WHERE seq > ?'),
+  all: db.prepare('SELECT rowid AS r, id, data FROM docs WHERE col = ?'),
+  one: db.prepare('SELECT rowid AS r, data FROM docs WHERE col = ? AND id = ?'),
+  prune: db.prepare('DELETE FROM doc_changes WHERE seq <= ?'),
+  cols: new Map(), seq: -1, on: process.env.XERP_DOC_CACHE !== '0'
+};
+const deepFreeze = o => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const k of Object.keys(o)) deepFreeze(o[k]); } return o; };
+function docCacheSync() {
+  const top = DOC_CACHE.maxSeq.get().s;
+  if (top === DOC_CACHE.seq) return;
+  if (DOC_CACHE.seq < 0 || top < DOC_CACHE.seq) { DOC_CACHE.cols.clear(); DOC_CACHE.seq = top; return; }
+  const changed = new Map();
+  for (const { col, id } of DOC_CACHE.since.all(DOC_CACHE.seq)) if (DOC_CACHE.cols.has(col)) (changed.get(col) || changed.set(col, new Set()).get(col)).add(id);
+  for (const [col, ids] of changed) {
+    const c = DOC_CACHE.cols.get(col);
+    if (ids.size > 200 + c.rows.size / 3) { DOC_CACHE.cols.delete(col); continue; }
+    for (const id of ids) {
+      const r = DOC_CACHE.one.get(col, id);
+      if (!r) c.rows.delete(id);
+      else { const old = c.rows.get(id); if (!old || old.raw !== r.data || old.r !== r.r) c.rows.set(id, { r: r.r, raw: r.data, obj: deepFreeze(JSON.parse(r.data)) }); }
+    }
+    c.views = {};
+  }
+  DOC_CACHE.seq = top;
+}
+// Documents of a collection in list() order (newest row first), optionally sorted with `sort`
+// (cached under `key`). Returns a new array of shared, frozen objects.
+function listV(col, key, sort) {
+  if (!DOC_CACHE.on) { const a = list(col); return sort ? a.sort(sort) : a; }
+  docCacheSync();
+  let c = DOC_CACHE.cols.get(col);
+  if (!c) {
+    c = { rows: new Map(), views: {} };
+    for (const r of DOC_CACHE.all.all(col)) c.rows.set(r.id, { r: r.r, raw: r.data, obj: deepFreeze(JSON.parse(r.data)) });
+    DOC_CACHE.cols.set(col, c);
+  }
+  const base = c.views[''] ||= [...c.rows.values()].sort((a, b) => b.r - a.r).map(x => x.obj);
+  if (!sort) return base.slice();
+  return (c.views[key] ||= base.slice().sort(sort)).slice();
+}
+// The change log only needs entries newer than what the cache has seen; trimmed off the request path
+// (a delete here would bump total_changes and invalidate /api/data once).
+setInterval(() => { try { if (DOC_CACHE.seq > 0) DOC_CACHE.prune.run(DOC_CACHE.seq); } catch {} }, 10 * 60e3).unref();
 const getParty = (col, id) => get(col, id) || (col === 'suppliers' ? get('customers', id) : null);
 const put = (col, obj) => {
   if (!pmRestoring) {
@@ -4735,6 +4795,7 @@ function ecOrders(ctx) {
 }
 
 // 按权限裁剪下发给前端的数据
+const VISIBLE_BY_DATE = (a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || ''));
 function visibleData(ctx) {
   const P = ctx.perms, any = (...k) => k.some(x => P.has(x));
   const want = {
@@ -4772,18 +4833,18 @@ function visibleData(ctx) {
     productionOrders: P.has('production.view'),
     outsourceOrders: P.has('production.view')
   };
-  const byDate = (a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || ''));
+  const byDate = VISIBLE_BY_DATE;
   const data = {};
-  COLS.forEach(c => { data[c] = want[c] ? list(c) : []; if (DATED.includes(c)) data[c].sort(byDate); });
+  COLS.forEach(c => { data[c] = want[c] ? (DATED.includes(c) ? listV(c, 'date', byDate) : listV(c)) : []; });
   for(const col of ['sales','purchases','salesReturns','purchaseReturns','stockDocs','stockLogs','contracts'])data[col]=data[col].filter(o=>pmBusinessVisible(ctx,o));
-  data.repairTechnicians=any('sales','inv.out','finance')?list('employees').map(({id,name,no,status})=>({id,name,no,status})):[];
+  data.repairTechnicians=any('sales','inv.out','finance')?listV('employees').map(({id,name,no,status})=>({id,name,no,status})):[];
   data.leaves = data.leaves.filter(l=>P.has('hr') || l.creatorId===ctx.user.id);
   data.projects = data.projects.filter(p => !p.pmVersion || pmCanSee(ctx, p)).map(p => pmMaskProject(ctx, p));
   data.outsourceOrders=data.outsourceOrders.filter(o=>productionOwn(ctx,o)).map(o=>maskOutsource(ctx,o));
   data.productionOrders = data.productionOrders.filter(o => productionOwn(ctx, o)).map(o => maskProduction(ctx, o));
   if (!want.purchases && ctx.user) {
     const me = ctx.user.username;
-    const assigned = list('purchases').filter(o => (o.cc || []).includes(me) || ((o.approval && o.approval.steps) || []).some(s => (s.approvers || []).includes(me)));
+    const assigned = listV('purchases').filter(o => (o.cc || []).includes(me) || ((o.approval && o.approval.steps) || []).some(s => (s.approvers || []).includes(me)));
     if (assigned.length) { assigned.sort(byDate); data.purchases = assigned; }
   }
   if (!P.has('hr')) data.payrolls = data.payrolls.map(p => visiblePayroll(ctx, p));
@@ -4815,7 +4876,7 @@ function visibleData(ctx) {
   data.salesReturns=data.salesReturns.map(o=>maskOrder(ctx,'salesReturn',o));
   data.stockDocs=data.stockDocs.map(o=>maskStockDoc(ctx,o));
   data.stockLogs=data.stockLogs.map(o=>{
-    if(!get('projects',o.projectId)?.pmVersion||pmCost(ctx))return o;
+    if(!o.projectId||!get('projects',o.projectId)?.pmVersion||pmCost(ctx))return o;
     const {cost,costAfter,costCents,...visible}=o;return visible;
   });
   if (!P.has('bom')) data.products = data.products.map(({ bom, ...p }) => p);
@@ -4871,7 +4932,7 @@ function visibleData(ctx) {
   if (P.has('inv.out') && !P.has('sales')) {
     const canP = seesSalePrice(P) && !hideDocP;
     const existingIds = new Set(data.sales.map(o => o.id));
-    const pendingSales = list('sales').filter(o => o.status === '待发货' && !existingIds.has(o.id) && pmBusinessVisible(ctx, o)).map(o => maskOrder(ctx, 'sales', canP ? o : stripOrderPrice(o)));
+    const pendingSales = listV('sales').filter(o => o.status === '待发货' && !existingIds.has(o.id) && pmBusinessVisible(ctx, o)).map(o => maskOrder(ctx, 'sales', canP ? o : stripOrderPrice(o)));
     if (pendingSales.length) {
       data.sales = [...data.sales, ...pendingSales].sort(byDate);
       const existingCust = new Set(data.customers.map(c => c.id));
@@ -4879,7 +4940,7 @@ function visibleData(ctx) {
       if (needCust.size) data.customers = [...data.customers, ...list('customers').filter(c => needCust.has(c.id)).map(({ id, name, address }) => ({ id, name, address: address || '' }))];
     }
   }
-  if(P.has('purchase')){const seen=new Set(data.customers.map(c=>c.id));data.purchaseParties=list('customers').filter(c=>!seen.has(c.id)).map(({id,name})=>({id,name}));}
+  if(P.has('purchase')){const seen=new Set(data.customers.map(c=>c.id));data.purchaseParties=listV('customers').filter(c=>!seen.has(c.id)).map(({id,name})=>({id,name}));}
   // Only return already visible customer records. Existing purchase documents
   // can still show their counterparty name without the customer contact book.
   if(any('purchase','purchase.approve','inv.in')){
@@ -4890,15 +4951,15 @@ function visibleData(ctx) {
   if (P.has('inv.in') && !P.has('purchase')) {
     const canC = seesCost(P) && !hideDocP;
     const existingIds = new Set(data.purchases.map(o => o.id));
-    const pendingPo = list('purchases').filter(o => o.status === '已审核' && !existingIds.has(o.id) && pmBusinessVisible(ctx, o)).map(o => canC ? o : stripOrderPrice(o));
+    const pendingPo = listV('purchases').filter(o => o.status === '已审核' && !existingIds.has(o.id) && pmBusinessVisible(ctx, o)).map(o => canC ? o : stripOrderPrice(o));
     if (pendingPo.length) {
       data.purchases = [...data.purchases, ...pendingPo].sort(byDate);
       const existingSup = new Set(data.suppliers.map(s => s.id));
       const needSup = new Set(pendingPo.map(o => o.supplierId).filter(id => id && !existingSup.has(id)));
       if (needSup.size) {
-        const foundSups = list('suppliers').filter(s => needSup.has(s.id)).map(({ id, name }) => ({ id, name }));
+        const foundSups = listV('suppliers').filter(s => needSup.has(s.id)).map(({ id, name }) => ({ id, name }));
         const foundIds = new Set(foundSups.map(s => s.id));
-        const foundCusts = list('customers').filter(c => needSup.has(c.id) && !foundIds.has(c.id)).map(({ id, name }) => ({ id, name }));
+        const foundCusts = listV('customers').filter(c => needSup.has(c.id) && !foundIds.has(c.id)).map(({ id, name }) => ({ id, name }));
         data.suppliers = [...data.suppliers, ...foundSups, ...foundCusts];
       }
     }
@@ -4906,12 +4967,12 @@ function visibleData(ctx) {
   if (gap) { data.contracts=data.contracts.map(c=>gap.maskContract(ctx,c)); data.products = data.products.map(p => gap.maskCustom(ctx, p)); data.returnReasons = gap.reasons(); data.productFields = data.productFields.filter(f => !f.readPerm || ctx.perms.has(f.readPerm)); }
   if(!any('inv.view','prod.view','sales','purchase','reports','dashboard','production.view')&&any('inv.check','inv.checkpost'))data.products=data.products.map(({stock,wh,cost,...p})=>p);
   data.checkDocs=data.checkDocs.filter(o=>uxCheckVisible(ctx,o)).map(o=>maskCheckDoc(ctx,o));
-  data.orderDrafts = list('orderDrafts').filter(o=>o.creatorId===ctx.user.id && P.has(o.kind));
-  data.quotations = list('quotations').filter(o=>P.has('sales') && uxQuoteVisible(ctx,o));
-  data.bankStatements = P.has('finance') ? list('bankStatements').map(uxStatementView) : [];
+  data.orderDrafts = listV('orderDrafts').filter(o=>o.creatorId===ctx.user.id && P.has(o.kind));
+  data.quotations = listV('quotations').filter(o=>P.has('sales') && uxQuoteVisible(ctx,o));
+  data.bankStatements = P.has('finance') ? listV('bankStatements').map(uxStatementView) : [];
   data.shipments = data.shipments.filter(s=>!s.lightweight);
   if(any('sales','inv.out')&&data.sales.length){const index=dispatchIndex();data.sales=data.sales.map(o=>({...o,dispatchSummary:salesDispatchSummary(ctx,o,index)}));}
-  data.exchanges = P.has('sales') ? list('exchanges').filter(o=>uxSaleVisible(ctx,get('sales',o.saleId))) : [];
+  data.exchanges = P.has('sales') ? listV('exchanges').filter(o=>uxSaleVisible(ctx,get('sales',o.saleId))) : [];
   return data;
 }
 
@@ -8950,31 +9011,135 @@ const publicSettings = ctx => {
   const safeNotify = notify ? { ...notify, mail: notify.mail ? { ...notify.mail, pass: '', hasPass: !!notify.mail.pass } : undefined } : notify;
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, expenseFlow: expenseFlow || {}, kdn: pub };
 };
-// /api/data carries every visible document, so it grows with history. The client sends the hash of
-// the data it already holds (X-Data-Hash); when nothing changed the response omits `data`.
-// The data is serialized once and spliced into the response to avoid a second stringify.
+// /api/data carries every visible document, so it grows with history (fork addition, see AGENTS.md).
+// Protocol 2 (header X-Data-Proto: 2, sent by the current front end):
+// - X-Data-Base: <hash of the data the client holds>
+// - unchanged -> { dataUnchanged: true }; a known base -> { delta } (only changed documents);
+//   otherwise -> { dataFull: true } and the client fetches GET /api/data/full?h=<hash>, whose
+//   compressed bytes are cached per data version, so repeated page loads do not recompress.
+// Without the header (older clients, tests) the full data is inlined as before; X-Data-Hash still
+// short-circuits unchanged data.
 route('GET', '/api/data', ctx => {
-  const head = apiDataHead(ctx), c = apiDataFor(ctx);
+  const head = apiDataHead(ctx), c = apiDataFor(ctx), H = ctx.headers || {};
   head.dataHash = c.hash;
-  if (ctx.headers?.['x-data-hash'] === c.hash) return { ...head, dataUnchanged: true };
-  const body = JSON.stringify(head).slice(0, -1) + ',"data":' + c.json + '}';
+  const base = H['x-data-base'] || H['x-data-hash'];
+  if (base === c.hash) return { ...head, dataUnchanged: true };
+  if (H['x-data-proto'] === '2') {
+    const delta = base && apiDataDelta(base, c);
+    const body = JSON.stringify(head).slice(0, -1) + (delta != null ? ',"delta":' + delta + '}' : ',"dataFull":true}');
+    return { [RAW]: { type: 'application/json; charset=utf-8', body, headers: { 'Cache-Control': 'no-store' } } };
+  }
+  const body = JSON.stringify(head).slice(0, -1) + ',"data":' + apiDataJson(c) + '}';
   return { [RAW]: { type: 'application/json; charset=utf-8', body, headers: { 'Cache-Control': 'no-store' } } };
 });
-// Serialized visible data per user, reused while the database has not changed. The key combines this
+route('GET', '/api/data/full', async ctx => {
+  const c = apiDataFor(ctx);
+  if (ctx.query.get('h') !== c.hash) fail('数据已变化，请重新加载', 409);
+  const ae = String(ctx.headers?.['accept-encoding'] || ''), enc = /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : '';
+  const headers = { 'Cache-Control': 'no-store', 'X-Data-Hash': c.hash };
+  if (!enc) return { [RAW]: { type: 'application/json; charset=utf-8', body: apiDataJson(c), headers } };
+  const buf = await (c.enc[enc] ||= apiDataCompress(apiDataJson(c), enc));
+  return { [RAW]: { type: 'application/json; charset=utf-8', body: buf, contentEncoding: enc, headers } };
+});
+// Visible data per user, reused while the database has not changed. The key combines this
 // connection's write counter (total_changes) with PRAGMA data_version, which moves when another
 // connection (e.g. the portal process) commits; entries also expire after 30 s as a safety bound.
+// Each collection that is a list of documents with unique ids is kept as one JSON string per
+// document plus its SHA-1, so a later request can be answered with only the documents that changed
+// (apiDataDelta). The data hash is the hash of those per-document hashes.
 const S_REV = { tc: db.prepare('SELECT total_changes() AS t'), dv: db.prepare('PRAGMA data_version') };
 const dbRevision = () => S_REV.tc.get().t + '.' + S_REV.dv.get().data_version;
-const apiDataCache = new Map();
+const apiDataCache = new Map(), apiDataIndex = new Map();
+const docHash = s => crypto.createHash('sha1').update(s).digest('base64').slice(0, 20);
+// Frozen documents come unchanged from the read cache: their JSON and hash are computed once.
+const docMemoMap = new WeakMap();
+const docMemo = o => { let m = docMemoMap.get(o); if (m) return m; const json = JSON.stringify(o); m = [json, docHash(json)]; if (Object.isFrozen(o)) docMemoMap.set(o, m); return m; };
+function apiDataBuild(data) {
+  const cols = {}, top = crypto.createHash('sha256');
+  for (const [k, v] of Object.entries(data)) {
+    if (v === undefined) continue;
+    const ids = Array.isArray(v) && v.every(o => o && typeof o === 'object' && typeof o.id === 'string') ? v.map(o => o.id) : null;
+    if (ids && new Set(ids).size === ids.length) {
+      const parts = [], hashes = [];
+      for (const o of v) { const m = docMemo(o); parts.push(m[0]); hashes.push(m[1]); }
+      cols[k] = { ids, parts, hashes };
+      top.update(k + '\u0000' + hashes.join(',') + '\u0001');
+    } else {
+      const json = JSON.stringify(v), hash = docHash(json);
+      cols[k] = { json, hash };
+      top.update(k + '\u0000' + hash + '\u0002');
+    }
+  }
+  return { cols, hash: top.digest('base64url').slice(0, 32) };
+}
+const apiDataJson = c => c.json ??= '{' + Object.entries(c.cols).map(([k, x]) => JSON.stringify(k) + ':' + (x.parts ? '[' + x.parts.join(',') + ']' : x.json)).join(',') + '}';
+const apiDataCompress = (json, enc) => new Promise((resolve, reject) => {
+  const buf = Buffer.from(json), done = (e, out) => e ? reject(e) : resolve(out);
+  if (enc === 'br') zlib.brotliCompress(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length } }, done);
+  else zlib.gzip(buf, { level: 6 }, done);
+});
 function apiDataFor(ctx) {
   const key = [dbRevision(), today(), ctx.user.id, ctx.user.role, [...ctx.perms].sort().join(',')].join('|');
   const hit = apiDataCache.get(ctx.user.id);
   if (hit && hit.key === key && Date.now() - hit.at < 30e3) return hit;
-  const json = JSON.stringify(visibleData(ctx));
-  const entry = { key, at: Date.now(), json, hash: crypto.createHash('sha256').update(json).digest('base64url').slice(0, 32) };
+  // Rebuild; when the result is identical (e.g. the 30 s bound expired) keep the old entry and its compressed bytes.
+  let visible;
+  try { visible = visibleData(ctx); }
+  catch (e) {
+    // A TypeError here may be code writing to a cached, frozen document: stop sharing and read plainly.
+    if (!(e instanceof TypeError) || !DOC_CACHE.on || process.env.XERP_DOC_CACHE_STRICT) throw e;
+    log('读取缓存', '已停用：' + (e.stack || e.message));
+    DOC_CACHE.on = false; DOC_CACHE.cols.clear(); visible = visibleData(ctx);
+  }
+  const fresh = apiDataBuild(visible);
+  const entry = hit && hit.hash === fresh.hash ? Object.assign(hit, { key, at: Date.now() }) : { key, at: Date.now(), ...fresh, enc: {} };
   apiDataCache.delete(ctx.user.id); apiDataCache.set(ctx.user.id, entry);
   while (apiDataCache.size > 30) apiDataCache.delete(apiDataCache.keys().next().value);
+  // Per-version index (ids and hashes only, no document text) for answering deltas against this version.
+  if (!apiDataIndex.has(entry.hash)) {
+    const cols = {};
+    for (const [k, x] of Object.entries(entry.cols)) cols[k] = x.parts ? { ids: x.ids, hashes: x.hashes } : { hash: x.hash };
+    apiDataIndex.set(entry.hash, cols);
+  } else { const v = apiDataIndex.get(entry.hash); apiDataIndex.delete(entry.hash); apiDataIndex.set(entry.hash, v); }
+  while (apiDataIndex.size > 40) apiDataIndex.delete(apiDataIndex.keys().next().value);
   return entry;
+}
+// Changes from the version the client holds (base) to the current one, as a JSON string, or null when
+// the base is unknown or the change is large enough that the full data is the better answer.
+// Per collection: {"set":[[index,doc],...],"del":[ids]} rebuilds the list by placing the changed
+// documents at their new index and filling the other slots with the remaining old documents in their
+// old order; when that order is not preserved, "order" lists every id. {"value":...} replaces a
+// non-document value; {"drop":true} removes a collection.
+function apiDataDelta(baseHash, c) {
+  const base = apiDataIndex.get(baseHash);
+  if (!base) return null;
+  const out = []; let size = 0, total = 0;
+  for (const [k, x] of Object.entries(c.cols)) {
+    const o = base[k];
+    if (!x.parts) {
+      total += x.json.length;
+      if (!o || o.hash !== x.hash) { out.push(JSON.stringify(k) + ':{"value":' + x.json + '}'); size += x.json.length; }
+      continue;
+    }
+    const oldAt = new Map(), set = [], kept = [];
+    if (o && o.ids) o.ids.forEach((id, i) => oldAt.set(id, i));
+    for (let i = 0; i < x.ids.length; i++) {
+      total += x.parts[i].length;
+      const j = oldAt.get(x.ids[i]);
+      if (j === undefined || o.hashes[j] !== x.hashes[i]) { set.push(i); size += x.parts[i].length; }
+      else kept.push(j);
+    }
+    const now = new Set(x.ids), del = o && o.ids ? o.ids.filter(id => !now.has(id)) : [];
+    let ordered = true; for (let i = 1; i < kept.length; i++) if (kept[i] < kept[i - 1]) { ordered = false; break; }
+    if (o && !o.ids) ordered = false;
+    if (!set.length && !del.length && ordered && o) continue;
+    let part = '{"set":[' + set.map(i => '[' + i + ',' + x.parts[i] + ']').join(',') + '],"del":' + JSON.stringify(del);
+    if (!ordered || !o) { part += ',"order":' + JSON.stringify(x.ids); size += x.ids.length * 24; }
+    out.push(JSON.stringify(k) + ':' + part + '}');
+  }
+  for (const k of Object.keys(base)) if (!(k in c.cols)) out.push(JSON.stringify(k) + ':{"drop":true}');
+  if (size > total * 0.5) return null;
+  return '{' + out.join(',') + '}';
 }
 const apiDataHead = ctx => ({
   version: VERSION, settings: { ...publicSettings(ctx), modules: enabledModules(), platform: PLAT },
@@ -12853,6 +13018,7 @@ const server = http.createServer(async (req, res) => {
     if (out && out[RAW]) {
       const R = out[RAW], H = { 'Content-Type': R.type, 'Cache-Control': 'private, max-age=31536000', ...(R.headers || {}) };
       if (R.file) { res.writeHead(200, H); const file = R.file, stream = fs.createReadStream(file); stream.on('error', () => res.destroy()); res.on('close', () => { stream.destroy(); if (R.temporary) try { fs.unlinkSync(file); } catch {} }); stream.pipe(res); return; }
+      if (R.contentEncoding) { res.writeHead(200, { ...H, 'Content-Encoding': R.contentEncoding, Vary: 'Accept-Encoding' }); return res.end(R.body); }
       if (COMPRESSIBLE.test(String(R.type || ''))) return sendBody(res, 200, R.body, H);
       res.writeHead(200, H); return res.end(R.body);
     }
