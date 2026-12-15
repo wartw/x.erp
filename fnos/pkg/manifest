@@ -1,5 +1,5 @@
 appname               = xerp
-version               = 2.21.5.1
+version               = 2.21.7
 display_name          = x.erp
 desc                  = 轻量级企业资源计划（ERP）系统：商品与库存、销售、采购、客户/供应商往来、财务收支、人事与经营报表，多账号权限与操作日志，数据保存在 NAS 本地并每日自动备份。
 platform              = all
@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 介面預設改為繁體中文，未主動選過語言者一律繁體；介面與說明用詞改為台灣說法（伺服器端、用戶端、相機、閘道、區域網路、帳）；README 改為繁體中文；版本號改用四段以區分本 fork 的修訂版
+changelog             = 同步原作者 2.21.6、2.21.7（Windows 首次安裝管理員密碼、公司名稱同步、對帳單關聯單號與排序、訂單編輯衝突提示、採購明細匯出）；存檔後只傳變更並加上單據讀取快取，大幅降低延遲；新增外部資料夾與 S3 異地備份及還原；新增年度與季度歸檔、歷史查詢與 Excel 匯出

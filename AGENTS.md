@@ -61,6 +61,7 @@ This file governs every AI assistant working on this fork. Read it before making
   - 繁中：重跑 `node tools/gen-i18n-zh-tw.mjs <OpenCC/data/dictionary>` 重新產生 `i18n-zh-TW.json`。
 - upstream 改了 README 時：先合併內容，再跑 `node tools/readme-zh-tw.mjs <OpenCC/data/dictionary>` 轉成繁體，最後人工檢查 Git「儲存庫」與倉儲「倉庫」等需要看語境的用詞。新的台灣用語請加進 `tools/zh-tw-convert.mjs` 的 `OVERRIDES`，不要只在單一檔案手改。
 - 介面預設語言必須維持繁體（`defaultLanguage:'zh-TW'`），不可被 upstream 改回簡體。
+- **原作者自 2.21.7 起也有自己的繁中**（他版本的 `src/vendor/i18n.js`、`src/vendor/i18n-zh-TW.json`、`tests/i18n-zh-tw.test.mjs`）。同步時這三個檔案**一律保留本 fork 的版本**：原作者的詞庫仍有大陸用語（用戶、端口、軟件、智能、二維碼等約 100 條）且少約 4 千筆；他的 i18n.js 沒有語言註冊表、預設繁體與 `languageChosen`。他在 index.html 的語言選單、`setInterfaceLanguage` 改動也以本 fork 的註冊表寫法為準。他新增的介面文字照常重跑詞庫產生器納入。
 - upstream 若修改 `visibleData`：新加的讀取一律用 `listV(col)`，不要用 `list(col)`；不可修改 `listV` 回傳的物件（要改就先複製，例如 `{...o}`）。驗證時用 `XERP_DOC_CACHE_STRICT=1` 跑全部測試，任何修改共用物件的程式都會直接報錯。`XERP_DOC_CACHE=0` 可關閉讀取快取。
 - 新增 `src/*.js` 模組時，要同時加進 `Dockerfile`、`.dockerignore`（白名單）、`windows/build-windows.ps1`、`fnos/build-fnos.ps1` 的複製清單（`backup-offsite` 測試會檢查）。異地備份是使用者自己的儲存，不是原作者的付費雲端，請勿和 3a 節混淆而刪除。
 - upstream 若修改帳戶餘額公式（前端 `acctBal`、伺服器 `acctBalance`）：一定要保留 `archiveCarry`（前端 `acctCarry(a)`），否則歸檔後餘額會少算。upstream 新增會「從全部歷史加總」的計算時，要確認歸檔後仍正確（見 `docs/archive.md`）。
