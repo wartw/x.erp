@@ -9438,6 +9438,8 @@ function orderAct(action, kind, id) {
     let payImgs = [];
     openModal(`${modalHead('登记' + C.payWord + ' · ' + o.no)}<div class="m-body"><div class="form-grid">
       <label class="field"><span>${C.payWord}金额（未结 ${money(unpaid)}） <i>*</i></span><input id="opAmt" type="number" step="0.01" min="0" value="${unpaid}"></label>
+      ${db.settings.currency?.base && currencyOptions().length > 1 ? `<label class="field"><span>${C.payWord}币种</span><select id="opCur">${currencyOptions().map(([c, l]) => `<option value="${c}" ${c === currencyFor(kind, o) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label class="field" id="opFBox" style="display:none"><span>实际${C.payWord}的外币金额</span><input id="opFAmt" type="number" step="0.01" min="0"></label>` : ''}
       ${!C.src ? `<div class="field"><span>优惠 / 抹零（选填）</span><div style="display:flex;gap:6px"><input id="opDisc" type="number" step="0.01" min="0" value="" placeholder="0.00" style="flex:1"><button type="button" class="btn sm" id="opRound" title="抹掉角分；没有角分就抹掉 10 元以下零头">抹零</button></div></div>` : ''}
       <label class="field"><span>日期 <i>*</i></span><input id="opDate" type="date" value="${today()}"></label>
       <label class="field"><span>资金账户</span><select id="opAcct">${acctOpts().map(([k, l]) => `<option value="${k}" ${k === acctDefault() ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
@@ -9479,10 +9481,15 @@ function orderAct(action, kind, id) {
       e.target.value = '';
       $('#opImgPrev').innerHTML = payImgs.map(s => `<img src="${esc(s)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--border)">`).join('');
     };
+    // Fork: payment in another currency, converted into the order currency at today's rate.
+    const orderCur = currencyFor(kind, o), foreignCur = () => ($('#opCur') && $('#opCur').value !== orderCur) ? $('#opCur').value : '';
+    const updForeign = () => { const fc = foreignCur(); $('#opFBox').style.display = fc ? '' : 'none'; $('#opAmt').readOnly = !!fc; if (fc) { try { $('#opAmt').value = convertCurrency(+$('#opFAmt').value || 0, fc, orderCur); } catch (e) { toast(e.message, 'error'); } $('#opAmt').dispatchEvent(new Event('input')); } };
+    if ($('#opCur')) { $('#opCur').onchange = updForeign; $('#opFAmt').oninput = updForeign; }
     $('#opSave').onclick = async () => {
       const amount = +$('#opAmt').value || 0, discount = $('#opDisc') ? (+$('#opDisc').value || 0) : 0;
+      const fc = foreignCur(), fx = fc ? { payCurrency: fc, payAmount: +$('#opFAmt').value || 0 } : {};
       if (amount < 0 || discount < 0 || !(amount + discount > 0) || +(amount + discount).toFixed(2) > unpaid + 0.001) return toast(`${C.payWord}金额与优惠合计需在 0 ~ ${money(unpaid)} 之间`, 'error');
-      const v = { amount, payKey, ...(discount > 0 ? { discount } : {}), date: $('#opDate').value || today(), account: $('#opAcct').value, note: $('#opNote').value.trim() };
+      const v = { amount, payKey, ...fx, ...(discount > 0 ? { discount } : {}), date: $('#opDate').value || today(), account: $('#opAcct').value, note: $('#opNote').value.trim() };
       $('#opSave').disabled = true;
       try {
         const res = await api('POST', url + '/pay', v);

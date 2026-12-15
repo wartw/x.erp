@@ -2185,8 +2185,21 @@ function orderAction(ctx, kind, id, action, noTx = false) {
       o.status = '已作废';
     } else if (action === 'pay') {
       if (o.status === '已作废') fail(`已作废单据不能${C.payWord}`);
+      // Fork: a payment in another currency (customer pays USD for a TWD order). The order is settled with the
+      // amount converted at today's rate; the cash record keeps what was actually received.
+      const orderCur = FX.kind(fxSettings(), kind, o), payCur = b.payCurrency ? str(b.payCurrency, 8).toUpperCase() : orderCur;
+      let payForeign = null;
+      if (payCur !== orderCur) {
+        if (!fxSettings().currency?.base) fail('请先在系统设置中设置币种与汇率');
+        if (!FX.currencies[payCur]) fail('不支持的币种：' + payCur);
+        const pa = round2(Number(b.payAmount) || 0);
+        if (!(pa > 0)) fail('请填写实收的外币金额');
+        let conv; try { conv = FX.convert(pa, payCur, orderCur, fxSettings()); } catch (e) { fail(e.message); }
+        payForeign = { amount: pa, currency: payCur, rate: Math.round(conv / pa * 1e6) / 1e6 };
+        b.amount = conv;
+      }
       const payKey = str(b.payKey, 80);
-      const receiptHash = crypto.createHash('sha256').update(JSON.stringify({amount:round2(Number(b.amount)||0),discount:C.src?0:round2(Number(b.discount)||0),date:b.date||'',account:b.account||'',method:b.method||'',note:str(b.note),paymentMeta:cleanPaymentMeta(b.paymentMeta)||null})).digest('hex');
+      const receiptHash = crypto.createHash('sha256').update(JSON.stringify({...(payForeign?{payCurrency:payForeign.currency,payAmount:payForeign.amount}:{}),amount:round2(Number(b.amount)||0),discount:C.src?0:round2(Number(b.discount)||0),date:b.date||'',account:b.account||'',method:b.method||'',note:str(b.note),paymentMeta:cleanPaymentMeta(b.paymentMeta)||null})).digest('hex');
       const priorReceipt=payKey && (o.payReceipts||[]).find(r=>r.key===payKey);
       if(priorReceipt){if(priorReceipt.hash!==receiptHash)fail('同一收付款重试内容已改变，请刷新核对原收款结果',409);return {...maskOrder(ctx,kind,o),...(priorReceipt.financeId?{lastFinanceId:priorReceipt.financeId}:{})};}
       if (payKey && ((Array.isArray(o.paidKeys) && o.paidKeys.includes(payKey)) || list('finance').some(f => f.ref === o.no && f.payKey === payKey))) return maskOrder(ctx,kind,o);
@@ -2210,7 +2223,7 @@ function orderAction(ctx, kind, id, action, noTx = false) {
         const finId = uid();
         const noteText = [str(b.note), discount > 0 ? `优惠/抹零 ${FX.format(discount,FX.kind(fxSettings(),kind,o))}` : ''].filter(Boolean).join(' · ');
         put('finance', { id: finId, date: isDate(b.date) ? b.date : today(), type: C.fin[0], category: C.fin[1],
-          amount, currency:FX.kind(fxSettings(),kind,o), account: acct.id, method: acct.kind, ref: o.no, note: noteText, operator: ctx.user.name,
+          ...(payForeign ? { amount: payForeign.amount, currency: payForeign.currency, orderAmount: amount, orderCurrency: orderCur, fxRate: payForeign.rate } : { amount, currency: orderCur }), account: acct.id, method: acct.kind, ref: o.no, note: noteText, operator: ctx.user.name,
           ...(payKey ? { payKey } : {}), ...(pMeta ? { paymentMeta: pMeta } : {}) });
         o._lastFinanceId = finId;
       }
@@ -2234,7 +2247,8 @@ function editPay(ctx, kind, id, fid, remove) {
     const f = get('finance', fid);
     if (!f || f.ref !== o.no || !(f.category === C.fin[1] || kind === 'sales' && f.category === '销售定金')) fail(`${C.payWord}记录不存在`, 404);
     if (list('partyPayments').some(pp => pp.financeId === f.id)) fail('该笔流水由往来收付款核销生成，请到往来收付款中修改或删除');
-    const rest = round2((o[C.paidKey] || 0) - f.amount);
+    const rest = round2((o[C.paidKey] || 0) - (f.orderAmount ?? f.amount));  // fork: foreign payments settled orderAmount
+    if (!remove && f.orderCurrency) fail('外币收款不能直接修改，请删除后重新登记');
     if (remove) {
       o[C.paidKey] = Math.max(0, rest); del('finance', f.id);
       if (f.category === '销售定金') o.deposit = round2(sum(list('finance').filter(x => x.ref === o.no && x.category === '销售定金'), x => x.amount));
