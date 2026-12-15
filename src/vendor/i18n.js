@@ -12,7 +12,8 @@
   if(typeof module==='object'&&module.exports){module.exports=factory;module.exports.LANGUAGES=LANGUAGES;}
   else {
     const script=root.document.currentScript,base=script?.src||root.location.href;
-    root.XerpI18n=factory({document:root.document,storage:root.localStorage,languages:LANGUAGES,
+    // This fork is Traditional-Chinese first: zh-TW unless the user picked another language.
+    root.XerpI18n=factory({document:root.document,storage:root.localStorage,languages:LANGUAGES,defaultLanguage:'zh-TW',
       loadCatalog:async(lang)=>{
         const cfg=LANGUAGES[lang];if(!cfg)throw Error('Unknown language: '+lang);
         const url=new URL(cfg.file,base).href,r=await root.fetch(url,{cache:'no-cache'});
@@ -26,9 +27,11 @@
   const LANGUAGES=options.languages||{'en':{join:' ',punct:true},'zh-TW':{join:'',punct:false}};
   const catalogs={},pendingLoad={};
   let dictionary=null,trie,observer,scheduled=false,business=new Set(),businessList=[];
-  let language=SOURCE,active=null;
   const valid=next=>next===SOURCE||Object.hasOwn(LANGUAGES,next);
-  try{const stored=JSON.parse(storage?.getItem('erp_prefs')||'{}').language;if(valid(stored)&&stored!==SOURCE)language=stored;}catch{}
+  let language=valid(options.defaultLanguage)?options.defaultLanguage:SOURCE,active=null;
+  // A stored zh-CN without languageChosen is the page's own default saved along with other
+  // preferences, not a user choice, so it falls back to defaultLanguage.
+  try{const p=JSON.parse(storage?.getItem('erp_prefs')||'{}');if(valid(p.language)&&(p.languageChosen||p.language!==SOURCE))language=p.language;}catch{}
   // A catalog passed directly (tests, or an inlined bundle) serves whichever language is activated.
   if(options.catalog)for(const code of Object.keys(LANGUAGES))catalogs[code]=options.catalog;
   function setDictionary(cat){dictionary=cat||null;trie=null;}
@@ -139,7 +142,7 @@
     let cat=null;
     if(next!==SOURCE)cat=await load(next); // A failed load must not save an unusable preference.
     language=next;active=next===SOURCE?null:LANGUAGES[next];setDictionary(cat);
-    if(persist)try{const prefs=JSON.parse(storage?.getItem('erp_prefs')||'{}');prefs.language=language;storage?.setItem('erp_prefs',JSON.stringify(prefs));}catch{}
+    if(persist)try{const prefs=JSON.parse(storage?.getItem('erp_prefs')||'{}');prefs.language=language;prefs.languageChosen=true;storage?.setItem('erp_prefs',JSON.stringify(prefs));}catch{}
     translateRoot();observe();return language;
   }
   function translateHTML(html){

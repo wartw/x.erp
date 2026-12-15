@@ -49,3 +49,29 @@ test('the Settings dropdown and runtime expose every registered language',()=>{
 test('every Chinese source fragment has a bundled Traditional Chinese catalog entry',()=>{
  const src=new URL('../src/',import.meta.url);for(const file of ['index.html',...fs.readdirSync(src).filter(f=>f.endsWith('.js'))])for(const match of fs.readFileSync(new URL(file,src),'utf8').matchAll(/[一-鿿]+/g))assert.ok(Object.hasOwn(catalog,match[0]),file+': '+match[0]);
 });
+
+// Fork default: Traditional Chinese unless the user explicitly picked another language.
+const tw={'zh-TW':{join:'',punct:false},'en':{join:' ',punct:true}};
+const boot=async prefs=>{const st=storage(prefs===undefined?{}:{erp_prefs:JSON.stringify(prefs)});const api=create({catalog,languages:tw,defaultLanguage:'zh-TW',storage:st});await api.init();return {api,st};};
+test('fresh install defaults to Traditional Chinese',async()=>{
+ const {api}=await boot();assert.equal(api.getLanguage(),'zh-TW');assert.equal(api.text('库存管理'),'庫存管理');
+});
+test('a zh-CN saved only as the page default (no languageChosen) still opens in Traditional Chinese',async()=>{
+ const {api}=await boot({theme:'dark',pageSize:20,language:'zh-CN'});assert.equal(api.getLanguage(),'zh-TW');
+});
+test('an explicit Simplified Chinese choice is respected',async()=>{
+ const {api}=await boot({language:'zh-CN',languageChosen:true});assert.equal(api.getLanguage(),'zh-CN');assert.equal(api.text('库存管理'),'库存管理');
+});
+test('a non-default language saved before the marker existed is kept',async()=>{
+ const {api}=await boot({language:'en'});assert.equal(api.getLanguage(),'en');
+});
+test('switching language records it as an explicit choice',async()=>{
+ const {api,st}=await boot();await api.setLanguage('zh-CN');const p=JSON.parse(st.getItem('erp_prefs'));assert.equal(p.language,'zh-CN');assert.equal(p.languageChosen,true);
+ const again=create({catalog,languages:tw,defaultLanguage:'zh-TW',storage:st});await again.init();assert.equal(again.getLanguage(),'zh-CN');
+});
+test('browser build defaults to zh-TW; Settings shows and records the active language',()=>{
+ const src=fs.readFileSync(new URL('../src/vendor/i18n.js',import.meta.url),'utf8');
+ assert.match(src,/languages:LANGUAGES,defaultLanguage:'zh-TW'/);
+ assert.match(html,/\(globalThis\.XerpI18n\?\.getLanguage\?\.\(\)\|\|prefs\.language\)===code\?'selected':''/);
+ assert.match(html,/prefs\.language=next;prefs\.languageChosen=true;LS\.set\('prefs',prefs\)/);
+});

@@ -12,7 +12,7 @@ for(const [cn,en]of [['库存管理','Inventory'],['商品管理','Products'],['
  const api=create({catalog});assert.equal(api.text(cn),cn);await api.setLanguage('en');assert.equal(api.text(cn),en);await api.setLanguage('zh-CN');assert.equal(api.text(cn),cn);
 });
 test('default Chinese makes no fetch; switching persists only the local language preference and reload restores English',async()=>{
- const st=storage({erp_prefs:JSON.stringify({theme:'dark',pageSize:20})});let loads=0;const api=create({storage:st,loadCatalog:async()=>{loads++;return catalog;}});await api.init();assert.equal(loads,0);assert.equal(api.getLanguage(),'zh-CN');await api.setLanguage('en');assert.equal(loads,1);assert.deepEqual(JSON.parse(st.getItem('erp_prefs')),{theme:'dark',pageSize:20,language:'en'});await api.setLanguage('en');assert.equal(loads,1);
+ const st=storage({erp_prefs:JSON.stringify({theme:'dark',pageSize:20})});let loads=0;const api=create({storage:st,loadCatalog:async()=>{loads++;return catalog;}});await api.init();assert.equal(loads,0);assert.equal(api.getLanguage(),'zh-CN');await api.setLanguage('en');assert.equal(loads,1);assert.deepEqual(JSON.parse(st.getItem('erp_prefs')),{theme:'dark',pageSize:20,language:'en',languageChosen:true});await api.setLanguage('en');assert.equal(loads,1);
  const reloaded=create({storage:st,catalog});await reloaded.init();assert.equal(reloaded.getLanguage(),'en');await reloaded.setLanguage('zh-CN');assert.equal(JSON.parse(st.getItem('erp_prefs')).language,'zh-CN');
 });
 test('a missing catalog does not overwrite a working language preference; no business text is sent to the loader',async()=>{
