@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "2.21.7.4",
-  "publishedAt": "2026-12-15T17:56:07+08:00",
+  "publishedAt": "2026-12-15T17:56:19+08:00",
   "notes": [
     "系統預設資料改為繁體（管理員、內建角色、主倉庫、預設帳戶、預設單位、採購審核節點），舊安裝自動改名並先備份",
     "訊息通知新增 Telegram（自動設定）與 LINE"
@@ -46,7 +46,8 @@
       "kind": "docker",
       "image": "ghcr.io/wartw/xerp:2.21.7.4",
       "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4-docker-amd64.tar.gz"
+        "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4-docker-arm64.tar.gz"
       ],
       "note": "也可以下载离线包 docker load"
     }
