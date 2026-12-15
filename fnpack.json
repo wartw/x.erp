@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "2.21.7.2": {
+          "changelog": "修正匯率自動更新失敗（HTTP 404），改用 FinMind v4 API，可選用 XERP_FINMIND_TOKEN 金鑰",
+          "updated_at": "2026-12-15T17:15:09+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.2/xerp-2.21.7.2.fpk",
+              "sha256": "4e08b5c6e1c8a623c32c616613e9714ea4fe423fcc0e77a3f0590476476506c1",
+              "size": 1721205
+            }
+          }
+        },
         "2.21.7.1": {
           "changelog": "本位幣改為新台幣（舊資料改標 NT$，數字不換算，改前自動備份），新增匯率設定與 FinMind 臺灣銀行牌告自動匯率，總帳自動核算支援所有幣別，同一張訂單可用不同幣別付款；預設帳套名稱改為預設公司；管理員名稱與列印簽名欄跟著介面語言顯示",
           "updated_at": "2026-12-15T16:59:31+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7/xerp-2.21.7.fpk",
               "sha256": "37a682055eea0c9dc890d437de12fd2048ad84e7a41ecae8c97f365528bd0613",
               "size": 1708136
-            }
-          }
-        },
-        "2.21.5.1": {
-          "changelog": "介面預設改為繁體中文，未主動選過語言者一律繁體；介面與說明用詞改為台灣說法（伺服器端、用戶端、相機、閘道、區域網路、帳）；README 改為繁體中文；版本號改用四段以區分本 fork 的修訂版",
-          "updated_at": "2026-12-15T13:18:41+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.5.1/xerp-2.21.5.1.fpk",
-              "sha256": "ceb2d2d0df21d2c292443dd943f435106b411037288f4ffc8181e0ccc2d5a888",
-              "size": 1662439
             }
           }
         }

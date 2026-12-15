@@ -1,11 +1,27 @@
 {
   "schema": 1,
   "latest": "2.21.7.2",
-  "publishedAt": "2026-12-15T17:14:52+08:00",
+  "publishedAt": "2026-12-15T17:15:09+08:00",
   "notes": [
     "修正匯率自動更新失敗（HTTP 404），改用 FinMind v4 API，可選用 XERP_FINMIND_TOKEN 金鑰"
   ],
   "packages": {
+    "fnos": {
+      "version": "2.21.7.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.2/xerp-2.21.7.2.fpk",
+      "sha256": "4e08b5c6e1c8a623c32c616613e9714ea4fe423fcc0e77a3f0590476476506c1",
+      "size": 1721205,
+      "file": "xerp-2.21.7.2.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "2.21.7.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.2/xerp-2.21.7.2-windows-x64-setup.exe",
+      "sha256": "2380f006a27a774f8c570f70d53794c77889d9b274b1703a7ea2651ee8f2d381",
+      "size": 24500247,
+      "file": "xerp-2.21.7.2-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "2.21.7.2",
       "url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.2/xerp-2.21.7.2-android.apk",
