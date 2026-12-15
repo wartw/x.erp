@@ -617,7 +617,9 @@ html.mobile .spec-sub{display:block;margin-top:2px}
     <div id="coBox" style="display:none"><label class="field"><span>公司（账套）</span><select id="lCompany"></select></label></div>
     <label class="field"><span>用户名</span><input id="lUser" autocomplete="username"></label>
     <label class="field"><span>密码</span><input id="lPass" type="password" autocomplete="current-password"></label>
+    <label class="field" id="lOtpBox" style="display:none"><span>两步验证码</span><input id="lOtp" inputmode="numeric" autocomplete="one-time-code" placeholder="验证器 App 的 6 位数字，或备用码"></label>
     <button class="btn primary" id="lBtn">登 录</button>
+    <button class="btn" id="lPasskey" type="button" style="display:none;width:100%;margin-top:8px">使用通行金钥登录</button>
     <p id="loginHint" style="color:var(--muted);font-size:12px;text-align:center;margin-top:16px">首次使用账号 admin，密码为安装时设置的密码；未设置时默认密码 admin123 只能在服务器本机登录</p>
   </form>
 </div>
@@ -1037,6 +1039,27 @@ async function testServer() {
     return true;
   } catch (e) { st.className = 'srv-state bad'; label.textContent = e.message; return false; }
 }
+// Sign-in factors (fork addition, see src/auth-factors.js): authenticator code and passkeys.
+const loginOtp = () => { const v = $('#lOtp')?.value.trim(); return v ? { otp: v } : {}; };
+async function afterLogin(p, user) {
+  LS.set('token', p.token); LS.set('lastUser', user || p.user?.username || '');
+  if (PORTAL) { LS.set('portalCompany', JSON.stringify(p.company || null)); LS.set('portalCompanies', JSON.stringify(p.companies || [])); LS.set('portalAdmin', p.user && p.user.admin ? '1' : ''); }
+  if ($('#lOtpBox')) { $('#lOtpBox').style.display = 'none'; $('#lOtp').value = ''; }
+  await enterApp();
+  toast('欢迎回来，' + (ME.name || user || ''));
+}
+const pkB64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const pkBuf = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const passkeyUsable = () => !!(window.PublicKeyCredential && window.isSecureContext && !/^[\d.]+$|:/.test(location.hostname));
+async function passkeyLogin() {
+  try {
+    const o = await api('POST', '/api/auth/passkey/login/options', {});
+    const c = await navigator.credentials.get({ publicKey: { ...o, challenge: pkBuf(o.challenge), allowCredentials: [] } });
+    const r = c.response, company = PORTAL ? (($('#coBox') && $('#coBox').style.display !== 'none' && $('#lCompany')?.value) || LS.get('defaultCompany', '') || '') : '';
+    const p = await api('POST', '/api/auth/passkey/login', { ...(company ? { company } : {}), credential: { id: c.id, response: { clientDataJSON: pkB64(r.clientDataJSON), authenticatorData: pkB64(r.authenticatorData), signature: pkB64(r.signature), userHandle: r.userHandle ? pkB64(r.userHandle) : '' } } });
+    await afterLogin(p, p.user?.username);
+  } catch (e) { if (e.name !== 'NotAllowedError') toast(e.message, 'error'); }
+}
 async function doLogin() {
   const btn = $('#lBtn'), user = $('#lUser').value.trim();
   if (!user || !$('#lPass').value) return toast('请输入用户名和密码', 'error');
@@ -1045,20 +1068,12 @@ async function doLogin() {
     if (CLIENT_MODE && !(await testServer())) throw new Error('无法连接服务器，请检查服务器地址');
     if (PORTAL) {
       const company = ($('#coBox') && $('#coBox').style.display !== 'none' && $('#lCompany') && $('#lCompany').value) || LS.get('defaultCompany', '') || '';
-      const p = await api('POST', '/api/portal/login', { ...(company ? { company } : {}), username:user, password:$('#lPass').value });
-      LS.set('token', p.token); LS.set('lastUser', user);
-      LS.set('portalCompany', JSON.stringify(p.company || null));
-      LS.set('portalCompanies', JSON.stringify(p.companies || []));
-      LS.set('portalAdmin', p.user && p.user.admin ? '1' : '');
-      await enterApp();
-      toast('欢迎回来，' + (ME.name || user));
-      return;
+      const p = await api('POST', '/api/portal/login', { ...(company ? { company } : {}), username:user, password:$('#lPass').value, ...loginOtp() });
+      return await afterLogin(p, user);
     }
-    const r = await api('POST', '/api/login', {username:user, password:$('#lPass').value});
-    LS.set('token', r.token); LS.set('lastUser', user);
-    await enterApp();
-    toast('欢迎回来，' + ME.name);
-  } catch (e) { toast(e.message, 'error'); }
+    const r = await api('POST', '/api/login', {username:user, password:$('#lPass').value, ...loginOtp()});
+    return await afterLogin(r, user);
+  } catch (e) { if (e.data?.needOtp) { $('#lOtpBox').style.display = ''; $('#lOtp').value = ''; $('#lOtp').focus(); } toast(e.message, 'error'); }
   finally { btn.disabled = false; btn.textContent = '登 录'; }
 }
 async function enterApp() {
@@ -14513,6 +14528,7 @@ function pageSettings() {
       <div style="display:flex;gap:14px;align-items:center;margin-bottom:6px"><div class="avatar" style="width:52px;height:52px;font-size:20px">${esc(ME.name.slice(0, 1))}</div>
         <div><b style="font-size:16px">${esc(ME.name)}</b><div class="sub-t">账号：${esc(ME.username)} · ${isAdmin() ? '系统管理员' : esc(ME.roleName || '操作员')}</div></div></div>
       <div class="setting-row"><div class="sr-group"><b>登录密码</b><small>定期修改密码可提升账户安全</small></div><button class="btn" data-act="changePwd">修改密码</button></div>
+      <div class="setting-row"><div class="sr-group"><b>两步验证与通行金钥</b><small>登录时多一道验证，或用指纹、脸部、PIN 直接登录</small></div><button class="btn" data-act="authFactors">设置</button></div>
       <div class="setting-row"><div class="sr-group"><b>退出登录</b><small>${CLIENT_MODE ? '退出后可切换账号或服务器地址' : '退出当前账号'}</small></div><button class="btn" data-act="logout">退出登录</button></div>
       <div class="setting-row"><div class="sr-group"><b>服务器</b><small>${esc(SERVER_ADDR)}</small></div><span style="display:flex;gap:8px;align-items:center"><span class="badge green">服务端 v${esc(st.version || '-')}</span>${NATIVE ? `<button class="btn sm" data-act="nativeServer">切换服务器</button>` : ''}</span></div>
     </div></div>
@@ -16599,6 +16615,30 @@ function uxProcurementReport(){if(!canCost()||isPersonalRpt()||!can('purchase'))
 // Off-site backups (fork addition, see AGENTS.md): external folder (Docker /backup volume) and S3-compatible storage.
 // After a restore: warn when archive years the restored data needs are missing on this machine (fork addition).
 function uxAfterRestore(r){const m=r?.archiveCheck?.missing||[];if(!m.length)return location.reload();toast('恢复完成，但缺少这些年度的归档文件：'+m.join('、')+'。请从外部文件夹或 S3 的异地备份恢复以取回','error');setTimeout(()=>location.reload(),6000);}
+// Account security (fork addition): authenticator app (TOTP) with recovery codes, passkeys, admin reset.
+function qrSvg(text){const m=qrMatrix(text);if(!m)return '';const n=m.length,q=2,size=n+q*2;let d='';m.forEach((row,y)=>row.forEach((v,x)=>{if(v)d+=`M${x+q} ${y+q}h1v1h-1z`;}));return `<svg viewBox="0 0 ${size} ${size}" width="200" height="200" style="background:#fff" shape-rendering="crispEdges"><path d="${d}" fill="#000"/></svg>`;}
+async function uxAuthFactors(){
+ const st=await api('GET','/api/auth/factors');
+ openModal(modalHead('两步验证与通行金钥')+`<div class="m-body">
+  <h4>验证器 App（两步验证）</h4><p>${st.totp?'已启用 · 剩余备用码 '+st.recoveryLeft+' 组':'未启用。启用后登录时除了密码，还要输入手机验证器 App（Google Authenticator、Microsoft Authenticator 等）显示的 6 位数字。'}</p>
+  <p>${st.totp?'<button class="btn" id="afRecovery">重新产生备用码</button> <button class="btn danger-text" id="afTotpOff">停用</button>':'<button class="btn primary" id="afTotpOn">启用</button>'}</p><div id="afTotpOut"></div>
+  <h4>通行金钥</h4><p>${passkeyUsable()?'用设备的指纹、脸部或 PIN 直接登录，不必输入密码。':'通行金钥需要用网域名称并通过 HTTPS 访问（例如 https://erp.example.com），目前的网址无法使用。'}</p>
+  ${st.passkeys.map(k=>`<p><b data-i18n-user>${esc(k.name)}</b> · ${esc(k.created.slice(0,10))}${k.lastUsed?' · 最近使用 '+esc(k.lastUsed.slice(0,10)):''} <button class="btn sm danger-text" data-af-del="${esc(k.id)}">删除</button></p>`).join('')||'<p class="muted">尚未添加</p>'}
+  ${passkeyUsable()?'<p><button class="btn primary" id="afPkAdd">添加通行金钥</button></p>':''}
+  ${isAdmin()?'<h4>管理员</h4><p>员工手机遗失时，可以清除他的两步验证与通行金钥，让他用密码登录后重新设置。</p><p><button class="btn" id="afReset">清除其他账号的两步验证</button></p>':''}</div>`,'lg');
+ const withPwd=(title,fn)=>formModal({title,fields:[{n:'password',l:'当前密码',type:'password',req:1}],onSubmit:async v=>{await fn(v.password);}});
+ const showCodes=codes=>openModal(modalHead('备用码')+`<div class="m-body"><p>手机遗失时可用备用码登录，每组只能用一次。请抄下或打印后妥善保存，关闭后就看不到了。</p><pre data-i18n-user style="font-size:16px;line-height:1.8">${codes.map(esc).join('\n')}</pre></div><div class="m-foot"><button class="btn primary" data-act="closeModal">我已保存</button></div>`);
+ if($('#afTotpOn'))$('#afTotpOn').onclick=async()=>{try{const s=await api('POST','/api/auth/totp/setup',{});$('#afTotpOut').innerHTML=`<p>用验证器 App 扫描下方条码，或手动输入密钥：<b data-i18n-user style="letter-spacing:1px">${esc(s.secret.replace(/(.{4})/g,'$1 ').trim())}</b></p><div>${qrSvg(s.uri)}</div><div class="form-grid"><div class="field"><label>App 显示的 6 位数字</label><input class="input" id="afCode" inputmode="numeric" autocomplete="one-time-code"></div></div><p><button class="btn primary" id="afConfirm">确认启用</button></p>`;$('#afConfirm').onclick=async()=>{try{const r=await api('POST','/api/auth/totp/enable',{code:$('#afCode').value});showCodes(r.recoveryCodes);}catch(e){toast(e.message,'error');}};}catch(e){toast(e.message,'error');}};
+ if($('#afTotpOff'))$('#afTotpOff').onclick=()=>withPwd('停用两步验证',async pw=>{await api('POST','/api/auth/totp/disable',{password:pw});toast('已停用两步验证');uxAuthFactors();});
+ if($('#afRecovery'))$('#afRecovery').onclick=()=>withPwd('重新产生备用码',async pw=>{const r=await api('POST','/api/auth/recovery',{password:pw});showCodes(r.recoveryCodes);});
+ $$('[data-af-del]').forEach(b=>b.onclick=()=>withPwd('删除通行金钥',async pw=>{await api('POST','/api/auth/passkey/remove',{id:b.dataset.afDel,password:pw});toast('已删除');uxAuthFactors();}));
+ if($('#afPkAdd'))$('#afPkAdd').onclick=()=>formModal({title:'添加通行金钥',fields:[{n:'name',l:'名称（例如 公司电脑、iPhone）',req:1}],onSubmit:async v=>{
+  const o=await api('POST','/api/auth/passkey/register/options',{});
+  const c=await navigator.credentials.create({publicKey:{...o,challenge:pkBuf(o.challenge),user:{...o.user,id:pkBuf(o.user.id)},excludeCredentials:o.excludeCredentials.map(x=>({...x,id:pkBuf(x.id)}))}});
+  await api('POST','/api/auth/passkey/register',{name:v.name,credential:{id:c.id,response:{clientDataJSON:pkB64(c.response.clientDataJSON),attestationObject:pkB64(c.response.attestationObject)}}});
+  toast('已添加通行金钥');uxAuthFactors();}});
+ if($('#afReset'))$('#afReset').onclick=()=>formModal({title:'清除其他账号的两步验证',fields:[{n:'username',l:'用户名',req:1}],onSubmit:async v=>{await api('POST','/api/auth/reset',v);toast('已清除，对方可用密码登录后重新设置');closeModal();}});
+}
 async function uxOffsiteBackups(){
  const [c,lists]=await Promise.all([api('GET','/api/offsite-backups/config'),api('GET','/api/offsite-backups').catch(e=>({ext:[],s3:[],errors:{all:e.message}}))]);
  const v=x=>esc(x??''),chk=x=>x?'checked':'',st=c.status||{};
@@ -17144,6 +17184,7 @@ const A = {
     }
   }, { title: '下载更新包', danger: false, okText: '确认下载' }),
   saveCompany: async () => { const name = $('#sCompany').value.trim(); await mutate('PUT', '/api/settings', {company:name}, '公司名称已保存'); syncPortalCompanyName(name); },
+  authFactors: () => uxAuthFactors(),
   changePwd: () => formModal({title:'修改密码', okText:'确认修改', fields:[
     {n:'old', l:'当前密码', type:'password', req:1}, {n:'pwd', l:'新密码（至少 6 位）', type:'password', req:1}, {n:'pwd2', l:'确认新密码', type:'password', req:1}],
     onSubmit:async v => {
@@ -18045,6 +18086,7 @@ async function eaOpenImportWizard() {
 }
 
 $('#lBtn').onclick = doLogin;
+if (passkeyUsable() && !CLIENT_MODE) { $('#lPasskey').style.display = ''; $('#lPasskey').onclick = passkeyLogin; }
 $('#srvTest').onclick = testServer;
 boot();
 </script>

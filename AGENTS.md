@@ -54,6 +54,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | 單據讀取快取（觸發器記錄變更到 `doc_changes`，只重讀有變的單據；快取物件凍結，被修改時自動退回一般讀取） | `src/server.js` 的 `DOC_CACHE`、`docCacheSync`、`listV`、`docMemo`；`visibleData` 一律用 `listV` 讀取 |
 | 異地備份（外部資料夾、S3 相容儲存，AES-256-GCM 加密、保留天數、還原；Docker 預設 `XERP_BACKUP_DIR=/backup`，沒掛載到主機不准啟用） | `src/backup-offsite.js`（SigV4、加密、排程）；`src/server.js` 的 `offsite`、`/api/offsite-backups*` 路由、`autoBackup` 裡的 `offsite.tick`、`pmRestoreDatabase` 保留 `offsiteBackup` 設定；`src/index.html` 的 `uxOffsiteBackups`；`tools/backup-decrypt.mjs`；`docs/backup.md`；`tests/backup-offsite.test.mjs` |
 | 預設密碼 `admin123` 只能從伺服器本機登入（遠端用它登入一律 403，改過密碼即解除；示範模式除外） | `src/server.js` 的 `login`（`DEFAULT_ADMIN_PWD`、`isLoopbackIp`）；`src/portal.js` 的 `/api/portal/login`；`tests/fork-default-password.test.mjs` |
+| 兩步驟驗證（TOTP＋備用碼）與通行金鑰（WebAuthn），入口與帳套伺服器各自檢查 | `src/auth-factors.js`；`src/server.js` 的 `factors`、`login` 的 `secondFactor`、`issueSession`、`/api/auth/*`；`src/portal.js` 的 `factors`、`portalAuthFactors`、`finishPortalLogin`（入口自己處理 `/api/auth/*`，不轉給帳套）；`src/index.html` 的 `afterLogin`、`passkeyLogin`、`uxAuthFactors`；`docs/login-security.md`；`tests/auth-factors.test.mjs` |
 | 年度／季度歸檔（已結清單據移到 `archive/<年>.db`；互相引用的單據一起移動；帳戶 `archiveCarry` 結轉、庫存 `归档结转` 流水；先備份、可撤銷最近一次；歷史查詢分頁、月度匯總、Excel） | `src/archive.js`（含 `backupFiles`／`reconcile`／`importYear`）；`src/server.js` 的 `archive`、`/api/archive*`、`pmRestoreDatabase` 結尾的 `archive.reconcile()`、異地還原取回缺少的歸檔年度、`acctBalance` 加 `archiveCarry`、主檔刪除檢查 `archive.references`；`src/index.html` 的 `acctCarry`、`uxArchiveAdmin`、`uxArchiveHistory`；`docs/archive.md`；`tests/archive.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
@@ -66,6 +67,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - upstream 若修改 `visibleData`：新加的讀取一律用 `listV(col)`，不要用 `list(col)`；不可修改 `listV` 回傳的物件（要改就先複製，例如 `{...o}`）。驗證時用 `XERP_DOC_CACHE_STRICT=1` 跑全部測試，任何修改共用物件的程式都會直接報錯。`XERP_DOC_CACHE=0` 可關閉讀取快取。
 - 新增 `src/*.js` 模組時，要同時加進 `Dockerfile`、`.dockerignore`（白名單）、`windows/build-windows.ps1`、`fnos/build-fnos.ps1` 的複製清單（`backup-offsite` 測試會檢查）。異地備份是使用者自己的儲存，不是原作者的付費雲端，請勿和 3a 節混淆而刪除。
 - upstream 若修改帳戶餘額公式（前端 `acctBal`、伺服器 `acctBalance`）：一定要保留 `archiveCarry`（前端 `acctCarry(a)`），否則歸檔後餘額會少算。upstream 新增會「從全部歷史加總」的計算時，要確認歸檔後仍正確（見 `docs/archive.md`）。
+- upstream 若修改登入（伺服器 `login`、入口 `/api/portal/login`、前端 `doLogin`）：要保留兩步驟驗證檢查（`secondFactor`）與預設密碼的本機限制；入口登入成功後的流程在 `finishPortalLogin`，原作者改那段時要搬進去。
 - upstream 若修改 `/api/data` 或前端 `reload()`：保留協定 2（只傳變更），不要改回每次下載全部資料。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
 

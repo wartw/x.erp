@@ -10,5 +10,6 @@
 !src/ecommerce-analytics.js
 !src/backup-offsite.js
 !src/archive.js
+!src/auth-factors.js
 !src/index.html
 !src/vendor/
