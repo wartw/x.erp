@@ -280,7 +280,46 @@ function createArchive({ db, dataDir, getMeta, setMeta, uid, log, today, round2,
       try { return { year: y, counts: Object.fromEntries(a.prepare('SELECT col, COUNT(*) n FROM docs GROUP BY col').all().map(r => [r.col, r.n])) }; } finally { a.close(); }
     }) };
   }
-  return { plan: period => summary(plan(period)), run, undo, references, query, getDoc, report, overview, HIST, ArchiveError };
+  // ---- Backup and restore of the archive files ----
+  // A version token per year changes only when a run or an undo touches that year.
+  const yearToken = y => runs().filter(r => (r.years || []).includes(y)).map(r => r.id).join(',');
+  function backupFiles() {
+    return years().map(y => ({ name: 'archive-' + y, token: yearToken(y) || 'empty', make: dst => { const a = openYear(y); try { a.prepare('VACUUM INTO ?').run(dst); } finally { a.close(); } } }));
+  }
+  // After the main database was restored: archive rows of runs the restored database does not know
+  // are dropped (at backup time those documents were still in the main database), and years whose
+  // rows are missing are reported so the caller can fetch them.
+  function reconcile() {
+    const keep = new Set(runs().map(r => r.id)), missing = new Set();
+    for (const y of years()) {
+      const a = openYear(y); let left = 0;
+      try {
+        for (const { run_id } of a.prepare('SELECT DISTINCT run_id FROM docs').all()) if (!keep.has(run_id)) a.prepare('DELETE FROM docs WHERE run_id = ?').run(run_id);
+        left = a.prepare('SELECT COUNT(*) n FROM docs').get().n;
+      } finally { a.close(); }
+      if (!left) for (const x of ['', '-wal', '-shm']) fs.rmSync(archiveFile(y) + x, { force: true });
+    }
+    for (const r of runs()) for (const y of r.years || []) {
+      const a = openYear(y);
+      if (!a) { missing.add(y); continue; }
+      try { if (!a.prepare('SELECT 1 FROM docs WHERE run_id = ? LIMIT 1').get(r.id)) missing.add(y); } finally { a.close(); }
+    }
+    return { missing: [...missing].sort() };
+  }
+  // Merge the rows of known runs from a fetched archive file (plain SQLite) into the local one.
+  function importYear(file, year) {
+    if (!/^\d{4}$/.test(String(year))) throw new ArchiveError('年份不正确');
+    const keep = new Set(runs().map(r => r.id)), src = new DatabaseSync(file, { readOnly: true }), dst = openYear(year, true);
+    let n = 0;
+    try {
+      const ins = dst.prepare('INSERT OR IGNORE INTO docs (col, id, data, updated_at, date, run_id) VALUES (?, ?, ?, ?, ?, ?)');
+      dst.exec('BEGIN');
+      for (const r of src.prepare('SELECT col, id, data, updated_at, date, run_id FROM docs').iterate()) if (keep.has(r.run_id)) n += Number(ins.run(r.col, r.id, r.data, r.updated_at, r.date, r.run_id).changes);
+      dst.exec('COMMIT');
+    } finally { src.close(); dst.close(); }
+    return n;
+  }
+  return { plan: period => summary(plan(period)), run, undo, references, query, getDoc, report, overview, backupFiles, reconcile, importYear, HIST, ArchiveError };
 }
 
 module.exports = { createArchive, periodRange, HIST, ArchiveError };
