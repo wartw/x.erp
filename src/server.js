@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.21.7.2';
+const VERSION = '2.21.7.3';
 const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
@@ -12777,7 +12777,7 @@ async function fetchUpdates() {
       const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'x.erp/' + VERSION } });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const j = await res.json();
-      if (!j || j.schema !== 1 || !/^\d+\.\d+\.\d+$/.test(String(j.latest || '')) || !j.packages || typeof j.packages !== 'object') throw new Error('清单格式不正确');
+      if (!j || j.schema !== 1 || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(String(j.latest || ''))  /* fork: four-part versions such as 2.21.7.2 */ || !j.packages || typeof j.packages !== 'object') throw new Error('清单格式不正确');
       updateCache = { at: Date.now(), data: j };
       return j;
     } catch (e) { lastErr = e; }
