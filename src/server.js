@@ -25,6 +25,7 @@ const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
 const OFFSITE=require('./backup-offsite');
+const CHAT=require('./notify-chat');  // fork: Telegram / LINE reminder channels
 const ARCHIVE_MOD=require('./archive');
 const AUTHF=require('./auth-factors');
 const fxSettings=()=>getMeta('settings',{});
@@ -9192,7 +9193,9 @@ route('POST', '/api/logout', ctx => { db.prepare('DELETE FROM sessions WHERE tok
 const publicSettings = ctx => {
   const { notify, kdn, expenseFlow, ...s } = getMeta('settings', {}), k = kdn || {}, ready = !!(k.ebid && k.key);
   const pub = { ready, eorder: ready && kdnSenderOk(k), sandbox: !!k.sandbox, autoTrack: !!k.autoTrack };
-  const safeNotify = notify ? { ...notify, mail: notify.mail ? { ...notify.mail, pass: '', hasPass: !!notify.mail.pass } : undefined } : notify;
+  const safeNotify = notify ? { ...notify, mail: notify.mail ? { ...notify.mail, pass: '', hasPass: !!notify.mail.pass } : undefined,
+    telegram: notify.telegram ? { ...notify.telegram, token: '', hasToken: !!notify.telegram.token } : undefined,
+    line: notify.line ? { ...notify.line, token: '', hasToken: !!notify.line.token } : undefined } : notify;
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, expenseFlow: expenseFlow || {}, kdn: pub };
 };
 // /api/data carries every visible document, so it grows with history (fork addition, see AGENTS.md).
@@ -9517,11 +9520,12 @@ route('PUT', '/api/settings/notify', ctx => {
   for (const k of Object.keys(NOTIFY_EVENTS)) events[k] = b.events ? !!b.events[k] : k === 'lowStock';
   if (!Object.values(events).some(Boolean)) fail('至少要选一个提醒内容');
   const webhook = { enabled: (b.events ? wb.enabled !== false : true) && !!url, url };
-  if (b.enabled && !webhook.enabled && !mail.enabled) fail('请至少开启一个通知通道');
+  const { telegram, line } = chatChannels(b, s.notify || {});
+  if (b.enabled && !webhook.enabled && !mail.enabled && !telegram.enabled && !line.enabled) fail('请至少开启一个通知通道');
   s.notify = {
     enabled: !!b.enabled, time, skipEmpty: b.skipEmpty !== false,
     overdueDays: Math.max(1, Math.min(365, +b.overdueDays || 30)),
-    events, url, webhook, mail,
+    events, url, webhook, mail, telegram, line,
   };
   setMeta('settings', s);
   if (hhmm() >= time && getMeta('notifyLast', '') !== today()) setMeta('notifyLast', today());  // 今天的时间已过就从明天开始，不在保存时立刻发
@@ -9550,14 +9554,24 @@ route('POST', '/api/settings/notify/test', async ctx => {
   const hookUrl = str((b.webhook && b.webhook.url) || b.url, 500);
   if (hookUrl) conf.webhook = { enabled: true, url: hookUrl };
   if (b.mail) conf.mail = { ...conf.mail, ...b.mail, pass: str(b.mail.pass, 300) || conf.mail.pass };
+  if (b.telegram || b.line) Object.assign(conf, chatChannels({ telegram: b.telegram || conf.telegram, line: b.line || conf.line }, conf));
   const m = notifyText(conf);
   const results = await deliverNotify(conf, '【测试】' + m.text);
-  if (!results.length) fail('请先开启一个通知通道（群机器人或邮件）');
-  if (!results.some(x => x.ok)) fail(results.map(x => (x.channel === 'mail' ? '邮件' : '群机器人') + '：' + x.error).join('；'));
+  if (!results.length) fail('请先开启一个通知通道（群机器人、邮件、Telegram 或 LINE）');
+  if (!results.some(x => x.ok)) fail(results.map(x => NOTIFY_CHANNEL_NAMES[x.channel] + '：' + x.error).join('；'));
   audit(ctx, '测试消息通知');
   return { results, text: m.text };
 }, { admin: true });
 route('GET', '/api/settings/notify/preview', () => notifyText(), { admin: true });
+// Fork: Telegram auto setup (finds the chat that last wrote to the bot) and LINE token check.
+route('POST', '/api/settings/notify/telegram-detect', async ctx => {
+  const token = str((ctx.body || {}).token, 120) || notifyConf().telegram.token || fail('请先填写 Telegram 机器人 Token');
+  try { return await CHAT.telegramDetect(token); } catch (e) { fail(e.message); }
+}, { admin: true });
+route('POST', '/api/settings/notify/line-check', async ctx => {
+  const token = str((ctx.body || {}).token, 400) || notifyConf().line.token || fail('请先填写 LINE Channel access token');
+  try { return await CHAT.lineCheck(token); } catch (e) { fail(e.message); }
+}, { admin: true });
 
 // 打印模板：每种单据一份（标题、抬头、表头项目、明细列的显示 / 顺序 / 名称、签字栏、底部说明、字号），所有用户共用
 const PRINT_KINDS = { in: '入库单', out: '出库单', transfer: '调拨单', sales: '销售单', purchase: '采购单', salesReturn: '销售退货单', purchaseReturn: '采购退货单', expense: '费用报销单', eng: '工程结算单', repair: '维修工单' };
@@ -12517,6 +12531,8 @@ function notifyConf() {
   const hasNew = !!n.webhook || !!n.mail || !!n.events;
   const webhook = { enabled: !!n.url, url: n.url || '', ...(n.webhook || {}) };
   const mail = { enabled: false, host: '', port: 465, secure: true, user: '', pass: '', from: '', to: '', ...(n.mail || {}) };
+  const telegram = { enabled: false, token: '', chatId: '', chatTitle: '', ...(n.telegram || {}) };
+  const line = { enabled: false, token: '', to: '', ...(n.line || {}) };
   return {
     enabled: !!n.enabled,
     time: /^([01]\d|2[0-3]):[0-5]\d$/.test(n.time) ? n.time : '08:30',
@@ -12525,7 +12541,21 @@ function notifyConf() {
     events: { lowStock: true, overdue: false, birthday: false, pendingApproval: false, daily: false, ...(hasNew ? n.events || {} : {}) },
     webhook,
     mail,
+    telegram,
+    line,
   };
+}
+// Fork: Telegram / LINE settings from a request body; a blank token keeps the saved one.
+function chatChannels(b, old = {}) {
+  const tb = b.telegram || {}, lb = b.line || {}, ot = old.telegram || {}, ol = old.line || {};
+  const telegram = { enabled: !!tb.enabled, token: str(tb.token, 120) || ot.token || '', chatId: str(tb.chatId, 40) || '', chatTitle: str(tb.chatTitle, 120) || (str(tb.chatId, 40) === ot.chatId ? ot.chatTitle || '' : '') };
+  if (telegram.token && !CHAT.TG_TOKEN.test(telegram.token)) fail('Telegram 机器人 Token 格式不正确');
+  if (telegram.chatId && !CHAT.TG_CHAT.test(telegram.chatId)) fail('Telegram 聊天 ID 格式不正确');
+  if (telegram.enabled && (!telegram.token || !telegram.chatId)) fail('开启 Telegram 需要机器人 Token 和聊天 ID（可按「自动设置」取得）');
+  const line = { enabled: !!lb.enabled, token: str(lb.token, 400) || ol.token || '', to: str(lb.to, 40) || '' };
+  if (line.to && !CHAT.LINE_TO.test(line.to)) fail('LINE 接收对象 ID 格式不正确');
+  if (line.enabled && !line.token) fail('开启 LINE 需要 Channel access token');
+  return { telegram, line };
 }
 function idBirthdaySrv(id) {
   const s = String(id || '').trim().toUpperCase();
@@ -12751,8 +12781,18 @@ async function deliverNotify(conf, text) {
     try { await sendMail(ml, 'x.erp 经营提醒', text); out.push({ channel: 'mail', ok: true }); }
     catch (e) { out.push({ channel: 'mail', ok: false, error: e.message }); }
   }
+  const tg = conf.telegram || {}, ln = conf.line || {};
+  if (tg.enabled && tg.token && tg.chatId) {
+    try { await CHAT.telegramSend(tg, text); out.push({ channel: 'telegram', ok: true }); }
+    catch (e) { out.push({ channel: 'telegram', ok: false, error: e.message }); }
+  }
+  if (ln.enabled && ln.token) {
+    try { await CHAT.lineSend(ln, text); out.push({ channel: 'line', ok: true }); }
+    catch (e) { out.push({ channel: 'line', ok: false, error: e.message }); }
+  }
   return out;
 }
+const NOTIFY_CHANNEL_NAMES = { webhook: '群机器人', mail: '邮件', telegram: 'Telegram', line: 'LINE' };
 let notifyBusy = false;
 const PLAT = process.env.XERP_PLAT || (process.env.TRIM_PKGVAR ? 'fnos' : process.platform);  // Docker 是 docker，飞牛包是 fnos
 /* ---------- 在线更新：只检查版本、下载安装包；是否安装由用户自己在应用中心 / 安装程序里确认 ---------- */
@@ -12788,7 +12828,7 @@ async function fetchUpdates() {
 async function notifyTick() {
   const n = notifyConf();
   if (notifyBusy || !n.enabled || hhmm() < n.time || getMeta('notifyLast', '') === today()) return;
-  if (!(n.webhook.enabled && n.webhook.url) && !(n.mail.enabled && n.mail.host && n.mail.to)) return;
+  if (!(n.webhook.enabled && n.webhook.url) && !(n.mail.enabled && n.mail.host && n.mail.to) && !(n.telegram.enabled && n.telegram.chatId) && !(n.line.enabled && n.line.token)) return;
   notifyBusy = true; setMeta('notifyLast', today());
   try {
     const m = notifyText(n);

@@ -9,6 +9,7 @@
 !src/agri-grain.js
 !src/ecommerce-analytics.js
 !src/backup-offsite.js
+!src/notify-chat.js
 !src/archive.js
 !src/auth-factors.js
 !src/index.html
