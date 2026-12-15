@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 系統預設資料改為繁體（管理員、內建角色、主倉庫、預設帳戶、預設單位、採購審核節點），舊安裝自動改名並先備份
+changelog             = 系統預設資料改為繁體（管理員、內建角色、主倉庫、預設帳戶、預設單位、採購審核節點），舊安裝自動改名並先備份；訊息通知新增 Telegram（自動設定）與 LINE

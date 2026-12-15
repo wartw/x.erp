@@ -14254,13 +14254,21 @@ async function updateCheck() {
   catch (e) { box.innerHTML = `<div class="tip-line" style="color:var(--red)">${esc(e.message)}</div>`; }
   finally { if (b) { b.disabled = false; b.innerHTML = ic('refresh') + '检查更新'; } }
 }
+function notifyChatBody() {
+  if (!$('#nfTgOn')) return {};
+  return {
+    telegram: { enabled: $('#nfTgOn').checked, token: $('#nfTgToken').value.trim(), chatId: $('#nfTgChat').value.trim(), chatTitle: $('#nfTgChat').dataset.title || '' },
+    line: { enabled: $('#nfLineOn').checked, token: $('#nfLineToken').value.trim(), to: $('#nfLineTo').value.trim() },
+  };
+}
 function notifyCard(st) {
   const nf = st.notify || {};
   const ev = { lowStock: true, overdue: false, birthday: false, pendingApproval: false, daily: false, license: false, ...(nf.events || {}) };
   const wh = { enabled: !!nf.url, url: nf.url || '', ...(nf.webhook || {}) };
   const ml = { enabled: false, host: '', port: 465, user: '', from: '', to: '', hasPass: false, ...(nf.mail || {}) };
+  const tg = { enabled: false, chatId: '', chatTitle: '', hasToken: false, ...(nf.telegram || {}) }, ln = { enabled: false, to: '', hasToken: false, ...(nf.line || {}) };
   const LABEL = { lowStock: '库存预警', overdue: '应收逾期', birthday: '生日提醒', pendingApproval: '待审批', daily: '经营日报', license: '证照到期' };
-  return `<div class="card" style="margin-top:16px"><div class="card-head"><h3>消息通知</h3><span class="sub-t">每天定时推送到群机器人和邮箱</span></div><div class="card-body">
+  return `<div class="card" style="margin-top:16px"><div class="card-head"><h3>消息通知</h3><span class="sub-t">每天定时推送到群机器人、邮箱、Telegram、LINE</span></div><div class="card-body">
     <p class="sub-t" style="margin-bottom:10px">每天早上把要处理的事推给老板、财务或仓管。群机器人支持企业微信、钉钉、飞书，也能填任意接收 JSON 的地址；邮件支持 QQ / 163 / 企业邮箱。需要服务器能连外网。</p>
     <div class="form-grid">
       <label class="field"><span>每天推送时间</span><input type="time" id="nfTime" value="${esc(nf.time || '08:30')}"></label>
@@ -14280,6 +14288,18 @@ function notifyCard(st) {
       <label class="field"><span>授权码${ml.hasPass ? '（已保存，留空不修改）' : ''}</span><input id="nfPass" type="password" autocomplete="new-password" placeholder="${ml.hasPass ? '已保存' : 'QQ 邮箱授权码'}"></label>
       <label class="field"><span>发件邮箱</span><input id="nfFrom" value="${esc(ml.from || ml.user || '')}" placeholder="you@qq.com"></label>
       <label class="field"><span>收件人（逗号分隔）</span><input id="nfTo" value="${esc(ml.to || '')}" placeholder="boss@company.com"></label>
+    </div>
+    <div class="setting-row" style="margin-top:14px"><div class="sr-group"><b>Telegram</b><small>在 Telegram 找 @BotFather 建立机器人取得 Token；对机器人按「开始」或传一则消息（群组：把机器人加进群并发言），再按「自动设置」</small></div><label class="chk"><input type="checkbox" id="nfTgOn" ${tg.enabled ? 'checked' : ''}>启用</label></div>
+    <div class="form-grid">
+      <label class="field"><span>机器人 Token${tg.hasToken ? '（已保存，留空不修改）' : ''}</span><input id="nfTgToken" type="password" autocomplete="new-password" placeholder="${tg.hasToken ? '已保存' : '123456789:AA...'}"></label>
+      <label class="field"><span>聊天 ID</span><div style="display:flex;gap:6px"><input id="nfTgChat" value="${esc(tg.chatId || '')}" placeholder="自动设置后填入" style="flex:1"><button class="btn sm" data-act="notifyTgDetect">自动设置</button></div></label>
+      <div class="field span2 sub-t" id="nfTgInfo">${tg.chatTitle ? '发送到：' + esc(tg.chatTitle) : ''}</div>
+    </div>
+    <div class="setting-row" style="margin-top:14px"><div class="sr-group"><b>LINE</b><small>LINE Notify 已于 2025 年停止服务，这里用 LINE 官方账号的 Messaging API：在 LINE Developers 建立 Messaging API 频道，发行 Channel access token。接收对象留空会发给官方账号的所有好友；每月免费讯息数依方案而定</small></div><label class="chk"><input type="checkbox" id="nfLineOn" ${ln.enabled ? 'checked' : ''}>启用</label></div>
+    <div class="form-grid">
+      <label class="field"><span>Channel access token${ln.hasToken ? '（已保存，留空不修改）' : ''}</span><div style="display:flex;gap:6px"><input id="nfLineToken" type="password" autocomplete="new-password" placeholder="${ln.hasToken ? '已保存' : 'Channel access token（长期）'}" style="flex:1"><button class="btn sm" data-act="notifyLineCheck">检查</button></div></label>
+      <label class="field"><span>接收对象 ID（可留空）</span><input id="nfLineTo" value="${esc(ln.to || '')}" placeholder="留空 = 所有好友；或 U / C / R 开头的 ID"></label>
+      <div class="field span2 sub-t" id="nfLineInfo"></div>
     </div>
     <div class="tip-line" style="margin-top:10px">短信通道需要短信服务商账号（签名和模板要审核），下一步单独接入；现在先用群机器人和邮件，完全免费。</div>
     <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center">
@@ -16949,11 +16969,12 @@ const A = {
         from: $('#nfFrom').value.trim(),
         to: $('#nfTo').value.trim(),
       },
+      ...notifyChatBody(),
     }, '通知设置已保存');
   },
   notifyTest: async () => {
     const url = $('#nfUrl').value.trim(), mailOn = $('#nfMailOn').checked && $('#nfHost').value.trim();
-    if (!url && !mailOn) return toast('请先填写群机器人地址，或开启邮件并填好服务器', 'error');
+    if (!url && !mailOn && !$('#nfTgOn')?.checked && !$('#nfLineOn')?.checked) return toast('请先填写群机器人地址，或开启邮件、Telegram、LINE', 'error');
     busy(true);
     try {
       const r = await api('POST', '/api/settings/notify/test', {
@@ -16962,11 +16983,34 @@ const A = {
           enabled: $('#nfMailOn').checked, host: $('#nfHost').value.trim(), port: +$('#nfPort').value || 465, secure: true,
           user: $('#nfUser').value.trim(), pass: $('#nfPass').value, from: $('#nfFrom').value.trim(), to: $('#nfTo').value.trim(),
         },
+        ...notifyChatBody(),
       });
-      const okList = (r.results || []).filter(x => x.ok).map(x => x.channel === 'mail' ? '邮件' : '群机器人');
+      const NAME = { mail: '邮件', webhook: '群机器人', telegram: 'Telegram', line: 'LINE' };
+      const okList = (r.results || []).filter(x => x.ok).map(x => NAME[x.channel] || x.channel);
       const bad = (r.results || []).filter(x => !x.ok);
-      if (!okList.length) toast(bad.map(x => (x.channel === 'mail' ? '邮件' : '群机器人') + '：' + x.error).join('；'), 'error');
+      if (!okList.length) toast(bad.map(x => (NAME[x.channel] || x.channel) + '：' + x.error).join('；'), 'error');
       else toast('测试已发送：' + okList.join('、') + (bad.length ? '（' + bad.length + ' 个通道失败）' : ''));
+    } catch (e) { toast(e.message, 'error'); } finally { busy(false); }
+  },
+  // Fork: Telegram auto setup and LINE token check.
+  notifyTgDetect: async () => {
+    busy(true);
+    try {
+      const r = await api('POST', '/api/settings/notify/telegram-detect', { token: $('#nfTgToken').value.trim() });
+      $('#nfTgChat').value = r.chatId; $('#nfTgChat').dataset.title = r.chatTitle || ''; $('#nfTgOn').checked = true;
+      const others = (r.chats || []).filter(c => c.id !== r.chatId);
+      $('#nfTgInfo').innerHTML = '机器人 ' + esc(r.bot) + '，发送到：<b data-i18n-user>' + esc(r.chatTitle) + '</b>' + (others.length ? '<br>其他最近的聊天：' + others.map(c => `<a href="javascript:void 0" data-tgchat="${esc(c.id)}" data-i18n-user>${esc(c.title)}</a>`).join('、') : '') + '<br>记得按「保存设置」';
+      document.querySelectorAll('[data-tgchat]').forEach(a => a.onclick = () => { $('#nfTgChat').value = a.dataset.tgchat; $('#nfTgChat').dataset.title = a.textContent; });
+      toast('已找到聊天：' + r.chatTitle);
+    } catch (e) { toast(e.message, 'error'); } finally { busy(false); }
+  },
+  notifyLineCheck: async () => {
+    busy(true);
+    try {
+      const r = await api('POST', '/api/settings/notify/line-check', { token: $('#nfLineToken').value.trim() });
+      const q = r.quota && r.quota.limit != null ? '，本月已用 ' + (r.quota.used ?? 0) + ' / ' + r.quota.limit + ' 则' : '';
+      $('#nfLineInfo').innerHTML = '官方账号：<b data-i18n-user>' + esc(r.name) + '</b> ' + esc(r.basicId) + q;
+      toast('LINE 设置正确');
     } catch (e) { toast(e.message, 'error'); } finally { busy(false); }
   },
   notifyPreview: async () => {
