@@ -82,3 +82,26 @@ test('FinMind refresh updates the rates of the currencies in use', async t => {
   const c = (await h.ok('GET', '/api/data')).settings.currency;
   assert.equal(c.rates.USD, 31.45); assert.equal(c.rates.JPY, 0.2, 'a failed currency keeps its rate'); assert.ok(c.auto.updatedAt && c.auto.enabled);
 });
+
+test('a customer pays part of a TWD order in USD and the rest in TWD; removing the USD payment reverses it', async t => {
+  const { start } = await import('./helpers/open-api.mjs');
+  const h = await start('server', { env: { XERP_BASE_CURRENCY: 'TWD' } }); t.after(() => h.close());
+  await h.ok('PUT', '/api/settings', { modules: Object.keys((await h.ok('GET', '/api/data')).meta.modules) });
+  await h.ok('PUT', '/api/settings', { currency: { base: 'TWD', sales: 'TWD', rates: { USD: '31.5' } } });
+  const c = await h.ok('POST', '/api/customers', { name: '多幣別客戶' });
+  const p = await h.ok('POST', '/api/products', { sku: 'FX-1', name: '外銷品', unit: '個', stock: 100, cost: 1000, price: 3150 });
+  const d = (await h.ok('GET', '/api/data')).data, wh = d.warehouses[0].id, acct = d.accounts[0].id;
+  const o = await h.ok('POST', '/api/orders/sales', { partyId: c.id, warehouseId: wh, date: '2026-12-01', items: [{ productId: p.id, qty: 1, price: 3150 }] });
+  assert.equal(o.currency || 'TWD', 'TWD');
+  const r1 = await h.ok('POST', `/api/orders/sales/${o.id}/pay`, { payCurrency: 'USD', payAmount: 50, amount: 1, account: acct, date: '2026-12-02' });
+  assert.equal(r1.received, 1575, 'US$50 settles NT$1,575 (the server converts, the posted amount is ignored)');
+  const f = (await h.ok('GET', '/api/data')).data.finance.find(x => x.ref === o.no);
+  assert.equal(f.amount, 50); assert.equal(f.currency, 'USD'); assert.equal(f.orderAmount, 1575); assert.equal(f.orderCurrency, 'TWD'); assert.equal(f.fxRate, 31.5);
+  assert.equal((await h.admin('POST', `/api/orders/sales/${o.id}/pay`, { payCurrency: 'EUR', payAmount: 10, account: acct })).status, 400, 'no EUR rate');
+  assert.equal((await h.admin('POST', `/api/orders/sales/${o.id}/pay`, { payCurrency: 'USD', payAmount: 60, account: acct })).status, 400, 'more than the open amount');
+  const r2 = await h.ok('POST', `/api/orders/sales/${o.id}/pay`, { amount: 1575, account: acct, date: '2026-12-03' });
+  assert.equal(r2.received, 3150);
+  assert.equal((await h.admin('PUT', `/api/orders/sales/${o.id}/pays/${f.id}`, { amount: 10 })).status, 400, 'foreign payments are not edited in place');
+  const r3 = await h.ok('DELETE', `/api/orders/sales/${o.id}/pays/${f.id}`);
+  assert.equal(r3.received, 1575, 'removing the USD payment takes back NT$1,575');
+});
