@@ -1,0 +1,30 @@
+// Fork guard: upstream's paid features (cloud backup, remote tunnel, activation codes, bundled
+// encrypted template presets) and telemetry are removed in this fork and must not come back on sync.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { start } from './helpers/open-api.mjs';
+
+const read = f => fs.readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
+
+test('no paid or telemetry endpoints, keys or vendor URLs in the shipped source', () => {
+  const server = read('server.js'), html = read('index.html');
+  for (const [name, re] of [
+    ['cloud API', /\/api\/cloud\//], ['tunnel client', /cloudTunnelStart|tunnelForward/],
+    ['cloud backup crypto', /cloudEncrypt|cloudDecrypt|CLOUD_MAGIC/], ['activation route', /\/api\/settings\/redeem/],
+    ['feature-unlock public key', /FEATURE_PUBKEY/], ['encrypted template vault', /ENCRYPTED_TPL_VAULT|decryptVaultPreset/],
+    ['telemetry', /statsTick|STATS_URL|101\.201\.141\.121/], ['upstream cloud/redeem/ping URLs', /zhaoyoucai\.xyz\/(xerp-cloud|xerp\/api\/(redeem|ping))/],
+  ]) { assert.doesNotMatch(server, re, 'server.js: ' + name); assert.doesNotMatch(html, re, 'index.html: ' + name); }
+  assert.doesNotMatch(html, /data-act="cloud|pageCloud|redeemCode|sRedeemCode/, 'no cloud page or activation UI');
+  assert.equal(fs.existsSync(new URL('../cloud', import.meta.url)), false, 'cloud/ relay server removed');
+});
+
+test('paid endpoints are gone at runtime and pre-printed templates are refused', async t => {
+  const h = await start(); t.after(() => h.close());
+  for (const [m, u] of [['GET', '/api/cloud/status'], ['POST', '/api/cloud/activate'], ['POST', '/api/settings/redeem']])
+    assert.equal((await h.admin(m, u, m === 'POST' ? { code: 'XP-AAAA-BBBB-CCCC' } : undefined)).status, 404, u);
+  const d = await h.ok('GET', '/api/data');
+  assert.equal('features' in d.settings, false); assert.equal('featureDetails' in d.settings, false); assert.equal('deviceCode' in d.settings, false);
+  const r = await h.admin('PUT', '/api/settings/print', { kind: 'sales', tpl: { preprint: true } });
+  assert.equal(r.status, 403);
+});
