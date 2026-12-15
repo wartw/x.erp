@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const manifest = Object.fromEntries(fs.readFileSync(path.join(ROOT, 'fnos/pkg/manifest'), 'utf8').split(/\r?\n/)
+const manifest = Object.fromEntries(fs.readFileSync(process.env.XERP_MANIFEST || path.join(ROOT, 'fnos/pkg/manifest'), 'utf8').split(/\r?\n/)
   .map(l => /^(\w+)\s*=\s*(.*)$/.exec(l)).filter(Boolean).map(m => [m[1], m[2].trim()]));
 const ver = manifest.version;
 const repo = process.env.XERP_UPDATE_REPO || 'wartw/x.erp';

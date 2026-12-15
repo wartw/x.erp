@@ -79,7 +79,7 @@ This file governs every AI assistant working on this fork. Read it before making
 ### 版本更新只認本 fork
 
 - 伺服器只從 `https://raw.githubusercontent.com/wartw/x.erp/main/updates.json` 讀版本清單（可用 `XERP_UPDATE_REPO` 覆蓋），安裝包網址必須以 `https://github.com/wartw/x.erp/releases/download/` 開頭（`UPDATE_PKG_PREFIX`）；Android 客戶端 `MainActivity.java` 同樣規則。
-- 根目錄 `updates.json` 只能列本 fork 自己發布的安裝包。**同步 upstream 時不要採用原作者的 `updates.json`**，否則使用者會被引導安裝含付費功能與遙測的原版。發布新版時用 `node tools/updates.mjs` 產生。
+- 根目錄 `updates.json` 只能列本 fork 自己發布的安裝包。**同步 upstream 時不要採用原作者的 `updates.json`**，否則使用者會被引導安裝含付費功能與遙測的原版。它由 `release-manifests` 工作流程自動產生，不需手動編輯。
 
 ### 版本號規則（四段）
 
@@ -92,7 +92,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - **Docker**：只推到 `ghcr.io/wartw/xerp`（`.github/workflows/docker.yml`），離線映像包附在本 repo 的 Release。**不推 Docker Hub**、不提交任何 NAS 官方應用商店。
 - **飛牛 fnOS**：fpk 放本 repo 的 Release；FnDepot 應用源是本 repo 根目錄的 `fnpack.json`（`tools/fnpack.mjs` 產生，只保留本 repo 發布的版本）。**不上架飛牛官方應用中心**。
 - **Windows／Android**：安裝包只上傳到本 repo 的 Release（CI 透過 `tools/upload-release.mjs` 與 `GITHUB_REPOSITORY`）。
-- **發版流程**：先寫 `docs/releases/v<版本>.md`（Release 說明，繁體），合併進 main 後推送標籤 `v<版本>`。CI 找不到 Release 時會自己建立（`tools/upload-release.mjs` 的 `create`，`XERP_RELEASE_CREATE=0` 可關閉），各平台安裝包自動上傳。附件到齊後用 `tools/updates.mjs`、`tools/fnpack.mjs` 產生清單並提交到 main。
+- **發版流程**：先寫 `docs/releases/v<版本>.md`（Release 說明，繁體），合併進 main 後推送標籤 `v<版本>`。CI 找不到 Release 時會自己建立（`tools/upload-release.mjs` 的 `create`，`XERP_RELEASE_CREATE=0` 可關閉），各平台安裝包自動上傳。`updates.json`、`fnpack.json` 由 `.github/workflows/release-manifests.yml` 在各平台建置跑完後**自動**產生並提交到 main（版本與更新說明取自標籤當時的 `fnos/pkg/manifest`，所以發版前要把 `changelog` 寫好；不會讓清單倒退）。需要時可在 Actions 手動執行並填標籤。
 - Unraid 範本、`docker-compose.yml`、`Dockerfile`、Windows 安裝程式的網址都指向本 fork。
 - **同步 upstream 時不要採用原作者的 `fnpack.json`、`updates.json`、`docker.yml` 映像名稱與 Docker Hub 設定**，那些會把使用者導回原版。
 
