@@ -799,15 +799,9 @@ test('订单分批执行：销售分批发货、采购分批入库，库存只�
   assert.equal(d.stockDocs.filter(x => x.srcOrderId === po.id && x.status === '正常').length, 3);
 });
 
-test('匿名使用统计：启动后报一次安装编号、版本、平台，不带业务数据；管理员可关闭', async () => {
-  for (let i = 0; i < 50 && !statsReqs.length; i++) await new Promise(r => setTimeout(r, 100));
-  assert.equal(statsReqs.length, 1, '同一天只报一次');
-  assert.deepEqual(Object.keys(statsReqs[0]).sort(), ['id', 'plat', 'v']);
-  assert.match(statsReqs[0].id, /^[0-9a-f]{32}$/);
-  assert.equal(statsReqs[0].v, (await ok(null, 'GET', '/api/ping')).version);
-  await ok(admin, 'PUT', '/api/settings', { stats: false });
-  assert.equal((await ok(admin, 'GET', '/api/data')).settings.stats, false);
-  await ok(admin, 'PUT', '/api/settings', { stats: true });
+test('本 fork 已移除匿名使用统计：启动后不向任何统计地址发送数据', async () => {
+  await new Promise(r => setTimeout(r, 1500));  // 原本的统计会在启动后很快发出（XERP_STATS_DELAY）
+  assert.equal(statsReqs.length, 0, '不应发送任何匿名统计');
 });
 
 test('问题反馈：留言转发给作者服务器（带版本号、不带业务数据），取回作者回复', async () => {

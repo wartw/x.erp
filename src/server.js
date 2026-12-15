@@ -50,11 +50,6 @@ try { Object.assign(config, JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').repl
 catch (e) { fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2)); }
 if (arg('port')) config.port = +arg('port');
 if (arg('host')) config.host = arg('host');
-config.cloud = Object.assign({
-  device: crypto.randomBytes(16).toString('hex'), token: '', account: null,
-  salt: '', key: '', keyCheck: '', auto: false, lastUpload: '',
-  tunnelSecret: '', slug: '', remote: false,
-}, config.cloud || {});
 const saveConfig = () => fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
 
 /* ================= 数据库 ================= */
@@ -6041,7 +6036,6 @@ async function autoBackup(manual=false) {
   }catch(e){log('自动备份失败：'+e.message);if(manual)throw e;}
 }
 
-/* ================= 云备份（付费云服务；数据在本机加密后上传） ================= */
 /* ================= 项目管理：同库事务、稳定 ID、持久化幂等 ================= */
 const PM_TABLES = [
   'members',
@@ -8759,20 +8753,6 @@ function pmSnapshotFiles(snapshot) {
     d.close();
   }
 }
-function pmCloudRestoreFiles(src) {
-  const exists = src.prepare("SELECT 1 FROM sqlite_master WHERE name='project_file_objects'").get();
-  if (!exists) return;
-  for (const row of src.prepare('SELECT data FROM project_file_objects').all()) {
-    const f = JSON.parse(row.data);
-    let b;
-    try {
-      b = src.prepare('SELECT data FROM project_backup_files WHERE sha256=?').get(f.sha256)?.data;
-    } catch {}
-    if (!b || b.length !== f.size) fail('云备份缺少图纸文件');
-    pmValidateFile(Buffer.from(b), f.ext);
-    pmStoreFile(Buffer.from(b), f.sha256);
-  }
-}
 
 function pmDerivedLinks(p) {
   const links = pmRows('links', p.id);
@@ -8836,105 +8816,29 @@ function pmDetail(ctx) {
 }
 pmReady = true;
 
-const CLOUD_API = (process.env.XERP_CLOUD_URL || 'https://www.zhaoyoucai.xyz/xerp-cloud/api').replace(/\/+$/, '');
-const TUNNEL_DOMAIN = process.env.XERP_TUNNEL_DOMAIN || 'xerp.zhaoyoucai.xyz';
-const TUNNEL_WS_URL = (process.env.XERP_TUNNEL_URL || 'wss://tunnel.zhaoyoucai.xyz/tunnel').replace(/\/+$/, '');
-const CLOUD_MAGIC = Buffer.from('XERPCLOUD1');
-const CLOUD_TABLES = ['docs', 'meta', 'users', 'roles', 'images', 'cost_layers', 'audit', ...Object.keys(EC_TABLES), ...PM_TABLES.map(k => 'project_' + k)];
-const cloudState = () => ({
-  activated: !!(config.cloud.token && config.cloud.account),
-  account: config.cloud.account || null,
-  local: { hasKey: !!config.cloud.key, salt: !!config.cloud.salt, auto: !!config.cloud.auto, lastUpload: config.cloud.lastUpload || '', device: config.cloud.device },
-  remote: cloudTunnelState(),
-});
-async function cloudReq(pathname, { method = 'GET', body, token, raw } = {}) {
-  let r;
-  try {
-    r = await fetch(CLOUD_API + pathname, {
-      method,
-      headers: {
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
-        ...(body !== undefined ? { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' } : {}),
-      },
-      body: body === undefined ? undefined : (raw ? body : JSON.stringify(body)),
-      signal: AbortSignal.timeout(120e3),
-    });
-  } catch (e) {
-    throw new HttpError('连不上云备份服务，请检查这台设备能不能上网', 502);
-  }
-  if (!r.ok) {
-    let d = {};
-    try { d = await r.json(); } catch (e) {}
-    throw new HttpError(d.error || `云备份服务返回 ${r.status}`, r.status === 401 ? 401 : 400);
-  }
-  return r;
-}
-function cloudKey(pass) {
-  if (config.cloud.key) return Buffer.from(config.cloud.key, 'base64');
-  if (!pass) fail('请输入云备份密码');
-  if (!config.cloud.salt) { config.cloud.salt = crypto.randomBytes(16).toString('hex'); saveConfig(); }
-  return crypto.scryptSync(String(pass), Buffer.from(config.cloud.salt, 'hex'), 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
-}
-function cloudEncrypt(buf, pass) {
-  if (!config.cloud.salt) { config.cloud.salt = crypto.randomBytes(16).toString('hex'); saveConfig(); }
-  const key = cloudKey(pass), iv = crypto.randomBytes(12);
-  const salt = Buffer.from(config.cloud.salt, 'hex');
-  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const body = Buffer.concat([c.update(buf), c.final()]);
-  return Buffer.concat([CLOUD_MAGIC, Buffer.from([1]), salt, iv, c.getAuthTag(), body]);
-}
-function cloudDecrypt(buf, pass) {
-  if (buf.length < 65 || !buf.subarray(0, 10).equals(CLOUD_MAGIC) || buf[10] !== 1) fail('备份文件格式不正确');
-  const salt = buf.subarray(11, 27), iv = buf.subarray(27, 39), tag = buf.subarray(39, 55), body = buf.subarray(55);
-  const key = !pass && config.cloud.key && salt.toString('hex')===config.cloud.salt ? Buffer.from(config.cloud.key, 'base64')
-    : crypto.scryptSync(String(pass || fail('请输入这台设备当初设置的云备份密码')), salt, 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
-  try {
-    const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    d.setAuthTag(tag);
-    return Buffer.concat([d.update(body), d.final()]);
-  } catch (e) {
-    fail('无法解密，请输入制作该备份时的密码。如果密码正确，请重新下载或选择其他完整备份');
-  }
-}
 function cloudSnapshot(maxBytes) {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const f = path.join(BACKUP_DIR, `cloud-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.db`);
   return completeSnapshot(f,maxBytes);
 }
-async function cloudBackupNow(pass) {
-  if (!config.cloud.token || !config.cloud.account) fail('还没有开通云备份，请先输入授权码');
-  const limit=190*1024*1024;
-  if(pmRows('file_objects').reduce((n,f)=>n+f.size,0)>limit)fail('含图纸的云备份超过云端单包限制，请导出本地完整备份');
-  const snap = await cloudSnapshot(limit);
-  try {
-    if(fs.statSync(snap).size>190*1024*1024) fail('含图纸的云备份超过云端单包限制，请导出本地完整备份');
-    const plain = await fs.promises.readFile(snap);
-    const enc = cloudEncrypt(plain, pass);
-    const name = `xerp-${today()}-${new Date().toTimeString().slice(0, 5).replace(':', '')}.db.enc`;
-    const r = await cloudReq('/backup/' + name, { method: 'PUT', token: config.cloud.token, body: enc, raw: true });
-    const d = await r.json();
-    config.cloud.account = d.account;
-    config.cloud.lastUpload = new Date().toISOString();
-    saveConfig();
-    log(`云备份上传完成：${name}（${(enc.length / 1024 / 1024).toFixed(2)} MB）`);
-    return { ok: true, name, size: enc.length, account: d.account, backups: d.backups };
-  } finally {
-    try { fs.unlinkSync(snap); } catch (e) {}
+
+// Tables included in a full-archive snapshot/restore (local backup & archive export).
+const CLOUD_TABLES = ['docs', 'meta', 'users', 'roles', 'images', 'cost_layers', 'audit', ...Object.keys(EC_TABLES), ...PM_TABLES.map(k => 'project_' + k)];
+function pmCloudRestoreFiles(src) {
+  const exists = src.prepare("SELECT 1 FROM sqlite_master WHERE name='project_file_objects'").get();
+  if (!exists) return;
+  for (const row of src.prepare('SELECT data FROM project_file_objects').all()) {
+    const f = JSON.parse(row.data);
+    let b;
+    try {
+      b = src.prepare('SELECT data FROM project_backup_files WHERE sha256=?').get(f.sha256)?.data;
+    } catch {}
+    if (!b || b.length !== f.size) fail('云备份缺少图纸文件');
+    pmValidateFile(Buffer.from(b), f.ext);
+    pmStoreFile(Buffer.from(b), f.sha256);
   }
 }
-async function cloudDownload(id, pass) {
-  if (!config.cloud.token) fail('还没有开通云备份，请先输入授权码');
-  const r = await cloudReq('/backup/' + encodeURIComponent(id), { token: config.cloud.token });
-  const enc = Buffer.from(await r.arrayBuffer());
-  return { plain: cloudDecrypt(enc, pass), size: enc.length };
-}
-async function cloudRestore(id, pass, ctx) {
-  const { plain } = await cloudDownload(id, pass);
-  const tmp = path.join(BACKUP_DIR, `restore-${Date.now()}.db`);
-  fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  fs.writeFileSync(tmp, plain);
-  return pmRestoreDatabase(tmp,ctx);
-}
+
 function pmRestoreDatabase(tmp,ctx) {
   let src;
   try {
@@ -8984,102 +8888,6 @@ function pmRestoreDatabase(tmp,ctx) {
     try { if (src) src.close(); } catch (e) {}
     try { fs.unlinkSync(tmp); } catch (e) {}
   }
-}
-let cloudBusy = false;
-async function cloudAutoTick() {
-  if (cloudBusy || !config.cloud.auto || !config.cloud.token || !config.cloud.key) return;
-  try {
-    if (config.cloud.lastUpload && fmtDate(config.cloud.lastUpload) === today()) return;
-    if (new Date().getHours() < 3) return;
-    cloudBusy = true;
-    await cloudBackupNow(null);
-  } catch (e) {
-    log('云备份自动上传失败：' + e.message);
-  } finally { cloudBusy = false; }
-}
-
-/* ================= 远程访问：NAS 主动连云，云端子域名反代 ================= */
-let tunnelWs = null, tunnelRetry = null, tunnelPing = null, tunnelOnline = false, tunnelDelay = 5000;
-function cloudTunnelState() {
-  return {
-    enabled: !!config.cloud.remote,
-    online: tunnelOnline,
-    url: config.cloud.slug ? `https://${config.cloud.slug}.${TUNNEL_DOMAIN}` : '',
-    slug: config.cloud.slug || '',
-    domain: TUNNEL_DOMAIN,
-    slugUpdated: config.cloud.slugUpdated || 0,
-    nextSlugAt: config.cloud.nextSlugAt || 0,
-  };
-}
-const tunnelRequests=new Map();
-function tunnelForward(msg, ws) {
-  const body=Buffer.from(String(msg.body||''),'base64'),headers={...(msg.headers||{}),host:'127.0.0.1:'+config.port};
-  delete headers['accept-encoding'];let started=false,finished=false,throttle;
-  const send=value=>{if(ws.readyState!==1)throw Error('隧道已断开');ws.send(JSON.stringify({id:msg.id,...value}));};
-  const error=()=>{if(finished)return;finished=true;clearTimeout(throttle);try{send(started?{type:'res-error'}:{type:'res',status:502,headers:{'content-type':'text/plain; charset=utf-8'},body:Buffer.from('本机 x.erp 服务没有完整响应').toString('base64')});}catch{}};
-  const r=http.request({host:'127.0.0.1',port:config.port,path:msg.path||'/',method:msg.method||'GET',headers},resp=>{
-    if(msg.stream===true){
-      let seq=0,bytes=0;
-      try{send({type:'res-start',status:resp.statusCode,headers:resp.headers});started=true;}catch{r.destroy();return;}
-      const resume=()=>{if(ws.readyState!==1){r.destroy();return;}if(ws.bufferedAmount>1024*1024){throttle=setTimeout(resume,10);return;}resp.resume();};
-      resp.on('data',c=>{try{for(let at=0;at<c.length;at+=65536){const part=c.subarray(at,at+65536);bytes+=part.length;send({type:'res-chunk',seq:seq++,body:part.toString('base64')});}if(ws.bufferedAmount>1024*1024){resp.pause();throttle=setTimeout(resume,10);}}catch{r.destroy();}});
-      resp.on('end',()=>{if(finished)return;finished=true;clearTimeout(throttle);try{send({type:'res-end',seq,bytes});}catch{}});
-      resp.on('aborted',error);resp.on('error',error);return;
-    }
-    // Older gateways cannot receive streaming frames; fail explicitly instead of silently timing out.
-    const chunks=[];let size=0;
-    resp.on('data',c=>{size+=c.length;if(size<=25*1024*1024)chunks.push(c);});
-    resp.on('end',()=>{if(finished)return;finished=true;
-      const tooLarge=()=>send({type:'res',status:413,headers:{'content-type':'text/plain; charset=utf-8'},body:Buffer.from('远程网关版本不支持此大文件，请升级网关或从局域网下载').toString('base64')});
-      try{if(size>25*1024*1024){tooLarge();return;}const raw=Buffer.concat(chunks),gz=raw.length>=1024,payload=gz?zlib.gzipSync(raw,{level:6}):raw;
-        if(payload.length*4/3>29*1024*1024){tooLarge();return;}send({type:'res',status:resp.statusCode,headers:resp.headers,gz:gz||undefined,body:payload.toString('base64')});}catch{}
-    });resp.on('aborted',error);resp.on('error',error);
-  });
-  tunnelRequests.set(msg.id,{request:r,ws});
-  r.on('close',()=>{if(tunnelRequests.get(msg.id)?.request===r)tunnelRequests.delete(msg.id);clearTimeout(throttle);});
-  r.on('error',error);r.setTimeout(30000,()=>r.destroy());r.end(body);
-}
-function cloudTunnelStop() {
-  for(const x of tunnelRequests.values())x.request.destroy();tunnelRequests.clear();
-  clearTimeout(tunnelRetry); tunnelRetry = null;
-  clearInterval(tunnelPing); tunnelPing = null;
-  tunnelOnline = false;
-  try { if (tunnelWs) tunnelWs.close(); } catch (e) {}
-  tunnelWs = null;
-}
-function cloudTunnelStart() {
-  if (!config.cloud.remote || !config.cloud.token || !config.cloud.tunnelSecret) return;
-  if (tunnelWs) return;
-  if (typeof WebSocket !== 'function') { log('当前 Node 不支持 WebSocket，无法启动远程访问'); return; }
-  const url = TUNNEL_WS_URL + '?device=' + encodeURIComponent(config.cloud.device) + '&secret=' + encodeURIComponent(config.cloud.tunnelSecret);
-  let ws;
-  try { ws = new WebSocket(url); }
-  catch (e) { log('远程访问连接失败：' + e.message); return; }
-  tunnelWs = ws;
-  ws.onopen = () => {
-    tunnelOnline = true; tunnelDelay = 5000;
-    log('远程访问隧道已连接' + (config.cloud.slug ? '：https://' + config.cloud.slug + '.' + TUNNEL_DOMAIN : ''));
-    clearInterval(tunnelPing);
-    tunnelPing = setInterval(() => { try { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' })); } catch (e) {} }, 30000);
-  };
-  ws.onmessage = ev => {
-    let msg;
-    try { msg = JSON.parse(String(ev.data)); } catch (e) { return; }
-    if (msg.type === 'req') tunnelForward(msg, ws);
-    else if(msg.type==='cancel'&&tunnelRequests.get(msg.id)?.ws===ws)tunnelRequests.get(msg.id).request.destroy();
-  };
-  ws.onerror = () => {};
-  ws.onclose = ev => {
-    log(`远程访问隧道断开（code ${ev.code}${ev.reason ? '，' + ev.reason : ''}），稍后重连`);
-    tunnelOnline = false;
-    clearInterval(tunnelPing); tunnelPing = null;
-    if (tunnelWs === ws) tunnelWs = null;
-    if (config.cloud.remote) {
-      clearTimeout(tunnelRetry);
-      tunnelRetry = setTimeout(cloudTunnelStart, tunnelDelay);
-      tunnelDelay = Math.min(60000, tunnelDelay * 2);
-    }
-  };
 }
 
 /* ================= 初始化 ================= */
@@ -9350,7 +9158,6 @@ route('PUT', '/api/settings', ctx => {
     s.basicDicts = next;
     changes.push('更新基础资料常用信息字典');
   }
-  if ('stats' in b) { s.stats = !!b.stats; changes.push('匿名使用统计：' + (s.stats ? '开启' : '关闭')); }
   let rebuild = false;
   if ('costMethod' in b) {
     const m = b.costMethod === 'fifo' ? 'fifo' : 'avg', old = s.costMethod || 'avg';
@@ -12388,117 +12195,6 @@ route('DELETE', '/api/users/:id', ctx => {
 route('GET', '/api/audit', ctx => db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT ?').all(Math.min(1000, +ctx.query.get('limit') || 200)), { admin: true });
 route('GET', '/api/backup', ctx => { audit(ctx, '导出备份'); return backup(); }, { admin: true });
 route('POST', '/api/restore', ctx => restore(ctx), { admin: true });
-route('GET', '/api/cloud/status', async ctx => {
-  if (!config.cloud.token) return cloudState();
-  try {
-    const r = await cloudReq('/status', { token: config.cloud.token });
-    const d = await r.json();
-    config.cloud.account = d.account;
-    if (d.slug) config.cloud.slug = d.slug;
-    if (d.remote) {
-      config.cloud.slugUpdated = d.remote.slugUpdated || 0;
-      config.cloud.nextSlugAt = d.remote.nextSlugAt || 0;
-    }
-    saveConfig();
-    return { ...cloudState(), backups: d.backups || [] };
-  } catch (e) {
-    if (e.status === 401) { config.cloud.token = ''; config.cloud.account = null; config.cloud.auto = false; saveConfig(); return { ...cloudState(), error: '云备份授权已失效，请重新输入授权码' }; }
-    throw e;
-  }
-}, { admin: true });
-route('POST', '/api/cloud/activate', async ctx => {
-  const code = str(ctx.body.code, 40);
-  if (!code) fail('请输入授权码');
-  const r = await cloudReq('/activate', { method: 'POST', body: { code, device: config.cloud.device, name: os.hostname(), transfer: ctx.body.transfer === true } });
-  const d = await r.json();
-  config.cloud.token = d.token;
-  config.cloud.account = d.account;
-  if (d.slug) config.cloud.slug = d.slug;
-  if (d.tunnelSecret) config.cloud.tunnelSecret = d.tunnelSecret;
-  config.cloud.remote = true;
-  saveConfig();
-  cloudTunnelStart();
-  audit(ctx, '开通云备份', `${d.account.planName}，到期 ${fmtDate(new Date(d.account.expires * 1000))}`);
-  return { ...cloudState(), backups: [], tunnelSecret: d.tunnelSecret || undefined };
-}, { admin: true });
-route('POST', '/api/cloud/passphrase', ctx => {
-  const pass = String(ctx.body.pass || '');
-  if (pass.length < 6) fail('备份密码至少 6 位');
-  const salt = config.cloud.salt || crypto.randomBytes(16).toString('hex');
-  const key = crypto.scryptSync(pass, Buffer.from(salt, 'hex'), 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
-  const check = crypto.createHash('sha256').update(key).digest('hex');
-  if (config.cloud.keyCheck && config.cloud.keyCheck !== check && config.cloud.account && config.cloud.account.backups > 0)
-    fail('云端已有备份，修改密码会导致旧备份无法解密。请先删除旧备份，或继续使用原来的密码');
-  config.cloud.salt = salt;
-  config.cloud.keyCheck = check;
-  if (ctx.body.remember === false) { delete config.cloud.key; config.cloud.auto = false; }
-  else config.cloud.key = key.toString('base64');
-  saveConfig();
-  audit(ctx, '设置云备份密码', ctx.body.remember === false ? '不记住密码' : '已记住密码');
-  return { ok: true, ...cloudState() };
-}, { admin: true });
-route('POST', '/api/cloud/backup', async ctx => {
-  const d = await cloudBackupNow(ctx.body.pass);
-  audit(ctx, '云备份上传', d.name);
-  return { ...d, ...cloudState() };
-}, { admin: true });
-route('POST', '/api/cloud/download/:id', async ctx => {
-  const d = await cloudDownload(ctx.params.id, ctx.body.pass);
-  return { [RAW]: { type: 'application/octet-stream', body: d.plain } };
-}, { admin: true });
-route('POST', '/api/cloud/restore', async ctx => {
-  const d = await cloudRestore(ctx.params.id || ctx.body.id, ctx.body.pass, ctx);
-  audit(ctx, '从云备份恢复', `文档 ${d.docs} 条`);
-  return d;
-}, { admin: true });
-route('DELETE', '/api/cloud/backups/:id', async ctx => {
-  const r = await cloudReq('/backup/' + encodeURIComponent(ctx.params.id), { method: 'DELETE', token: config.cloud.token });
-  const d = await r.json();
-  config.cloud.account = d.account; saveConfig();
-  audit(ctx, '删除云备份', ctx.params.id);
-  return { ...cloudState(), backups: d.backups || [] };
-}, { admin: true });
-route('POST', '/api/cloud/auto', ctx => {
-  const on = !!ctx.body.enabled;
-  if (on && !config.cloud.key) fail('请先设置并记住备份密码，自动备份需要它');
-  config.cloud.auto = on; saveConfig();
-  audit(ctx, on ? '开启云备份自动上传' : '关闭云备份自动上传');
-  return { ok: true, ...cloudState() };
-}, { admin: true });
-route('POST', '/api/cloud/remote', async ctx => {
-  const on = !!ctx.body.enabled;
-  if (on && !config.cloud.token) fail('还没有开通云服务，请先输入授权码');
-  if (on && !config.cloud.tunnelSecret) {
-    const r = await cloudReq('/tunnel/init', { method: 'POST', token: config.cloud.token, body: {} });
-    const d = await r.json();
-    if (d.tunnelSecret) { config.cloud.tunnelSecret = d.tunnelSecret; config.cloud.slug = d.slug; }
-  }
-  if (on && !config.cloud.tunnelSecret) fail('远程访问初始化失败，请稍后再试');
-  config.cloud.remote = on; saveConfig();
-  if (on) cloudTunnelStart(); else cloudTunnelStop();
-  audit(ctx, on ? '开启远程访问' : '关闭远程访问');
-  return { ok: true, ...cloudState() };
-}, { admin: true });
-route('GET', '/api/cloud/slug/check', async ctx => {
-  if (!config.cloud.token) fail('还没有开通云服务，请先输入授权码');
-  const slug = str(ctx.query.get('slug'), 32).toLowerCase();
-  if (!slug) return { available: false, reason: '请输入自定义前缀' };
-  const r = await cloudReq('/tunnel/slug/check?slug=' + encodeURIComponent(slug), { token: config.cloud.token });
-  return await r.json();
-}, { admin: true });
-route('POST', '/api/cloud/slug', async ctx => {
-  if (!config.cloud.token) fail('还没有开通云服务，请先输入授权码');
-  const slug = str(ctx.body.slug, 32).toLowerCase();
-  if (!slug) fail('请输入自定义地址前缀');
-  const r = await cloudReq('/tunnel/slug', { method: 'POST', token: config.cloud.token, body: { slug } });
-  const d = await r.json();
-  config.cloud.slug = d.slug;
-  config.cloud.slugUpdated = d.slugUpdated || 0;
-  config.cloud.nextSlugAt = d.nextSlugAt || 0;
-  saveConfig();
-  audit(ctx, '修改远程访问地址', d.url);
-  return { ok: true, ...cloudState(), url: d.url };
-}, { admin: true });
 route('POST', '/api/reset-demo', ctx => tx(() => { writeAll(seed()); setMeta('counters', {}); audit(ctx, '重置演示数据'); }), { admin: true });
 // 清空前要再输一次当前账号的登录密码，防止误点或别人用你没锁的电脑清掉数据
 route('POST', '/api/clear', ctx => {
@@ -12850,18 +12546,6 @@ route('POST', '/api/feedback', async ctx => {
   return { fid: r.fid };
 }, { admin: true });
 
-/* ---------- 匿名使用统计：每天报一次 安装 ID（首次启动随机生成）、版本号、系统类型，不含任何业务数据和个人信息 ----------
- * 默认开启，系统设置里可关闭；连不上外网就静默跳过，不影响使用。环境变量 XERP_STATS_URL 可改地址，设为空字符串则完全不发 */
-const STATS_URL = process.env.XERP_STATS_URL ?? 'http://101.201.141.121/xerp/api/ping';
-async function statsTick() {
-  if (!STATS_URL || getMeta('settings', {}).stats === false || getMeta('statsLast', '') === today()) return;
-  let id = getMeta('installId', '');
-  if (!/^[0-9a-f]{32}$/.test(id)) { id = crypto.randomBytes(16).toString('hex'); setMeta('installId', id); }
-  try {
-    const r = await fetch(STATS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, v: VERSION, plat: PLAT }), signal: AbortSignal.timeout(10000) });
-    if (r.ok) setMeta('statsLast', today());
-  } catch (e) {}
-}
 async function notifyTick() {
   const n = notifyConf();
   if (notifyBusy || !n.enabled || hhmm() < n.time || getMeta('notifyLast', '') === today()) return;
@@ -13323,13 +13007,8 @@ server.listen(config.port, listenHost, () => {
   log('访问地址：' + ['127.0.0.1', ...ips].map(ip => `http://${ip}:${config.port}`).join('  '));
   setTimeout(autoBackup, 10e3);
   setInterval(autoBackup, 3600e3);
-  setTimeout(cloudAutoTick, 5 * 60e3);
-  setInterval(cloudAutoTick, 3600e3);
-  setTimeout(cloudTunnelStart, 4e3);
   setInterval(notifyTick, 60e3);
   setInterval(trackTick, 5 * 60e3);
-  setTimeout(statsTick, Number(process.env.XERP_STATS_DELAY) || 60e3);
-  setInterval(statsTick, 3600e3);
   setTimeout(fbTick, 90e3);
   setInterval(fbTick, 3600e3);
 });
