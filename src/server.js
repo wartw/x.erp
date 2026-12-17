@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.1.3';
+const VERSION = '2.22.1.4';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
@@ -9587,6 +9587,7 @@ const publicSettings = ctx => {
     telegram: notify.telegram ? { ...notify.telegram, token: '', hasToken: !!notify.telegram.token } : undefined,
     line: notify.line ? { ...notify.line, token: '', hasToken: !!notify.line.token } : undefined } : notify;
   s.cnFeatures = cnEnabled();
+  s.defaultUnit = s.defaultUnit || DEF_UNIT;  // Fork: always send the locale-correct default unit so the UI never falls back to its hard-coded default.
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, expenseFlow: expenseFlow || {}, kdn: pub };
 };
 // /api/data carries every visible document, so it grows with history (fork addition, see AGENTS.md).

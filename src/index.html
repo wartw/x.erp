@@ -633,7 +633,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v2.22.1.3</a> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v2.22.1.4</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -2030,13 +2030,16 @@ async function editEntity(type, id) {
   if (canEmpAcc && !ROLES.length) { try { ROLES = await api('GET', '/api/roles'); } catch (e) {} }
   const co = canCost(), sp = canSalePrice();
   const fields = cfg.fields.filter(f => (!f.costOnly || co) && (!f.money || sp) && (!f.ship || shipOn()) && (!f.med || medOn())).map(f => ({...f, disabled:rec && f.lockOnEdit || f.n === 'cost' && costLocked || f.n === 'unit' && unitLocked,
-    l:f.n === 'cost' ? (rec ? `成本价（元，${costWord}自动计算${costLocked ? '' : '，无库存时可改'}）` : '期初成本价（CNY）') : f.n === 'unit' ? `基本单位（库存、成本按它核算${unitLocked ? '，已使用后不可修改' : ''}）` : f.l}));
+    l:f.n === 'cost' ? (rec ? `成本价（元，${costWord}自动计算${costLocked ? '' : '，无库存时可改'}）` : `期初成本价（${baseCurrency()}）`) : f.n === 'unit' ? `基本单位（库存、成本按它核算${unitLocked ? '，已使用后不可修改' : ''}）` : f.l}));
   if (type === 'employees') {
     const usedUids = new Set(db.employees.filter(e => e.id !== id && e.userId).map(e => e.userId));
     const empUserOpts = [['', '不关联现有账号'], ...(PEOPLE || []).filter(u => !usedUids.has(u.id)).map(u => [u.id, `${u.name}（${u.username}）`])];
     fields.unshift({n:'userId', l:'关联登录账号（姓名以登录用户为准）', type:'select', opts:empUserOpts});
   }
-  if (type === 'products' && !rec && co) {
+  // Fork: the CNY/PHP initial-cost currency selector is the upstream RMB-vs-peso path; only show it when the
+  // base currency is CNY. For any other base (e.g. the fork's TWD release), initial cost is just in the base
+  // currency and the label above already shows it — no selector, no hard-coded CNY.
+  if (type === 'products' && !rec && co && baseCurrency() === 'CNY') {
     const phpRate = +(db.settings?.currency?.cnyToPhp || 0);
     const ci = fields.findIndex(f => f.n === 'cost');
     if (ci >= 0) {
