@@ -631,7 +631,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><span id="sideVer">v2.22.1.1</span> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v2.22.1.1</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -17334,7 +17334,10 @@ function qrSvg(text){const m=qrMatrix(text);if(!m)return '';const n=m.length,q=2
 // Fork: branding (src/branding.js): system name, icon, login text, footer and copyright. The server already put
 // the title and icon in the page and the brand in window.XERP_BRAND. A small link to this program's source code
 // stays in the footer: x.erp is AGPL-3.0, which asks that users of a network service can get its source.
-const SOURCE_URL = 'https://github.com/wartw/x.erp';
+// Fork: x.erp is AGPL-3.0, so the footer keeps a small credit to both the original author and this fork, each
+// linking to its own source, as the license asks for network users.
+const SOURCE_UPSTREAM = 'https://github.com/Zyc009234/x.erp', SOURCE_FORK = 'https://github.com/wartw/x.erp';
+const SOURCE_CREDIT = `<a href="${SOURCE_UPSTREAM}" target="_blank" rel="noopener" translate="no">x.erp</a> by <span translate="no">Zyc009234</span> · <a href="${SOURCE_FORK}" target="_blank" rel="noopener" translate="no">wartw</a> fork · <span translate="no">AGPL-3.0</span>`;
 function applyBrand(b = globalThis.XERP_BRAND || {}) {
   const set = (id, v, html) => { const el = document.getElementById(id); if (el && v != null) el[html ? 'innerHTML' : 'textContent'] = v; };
   const iconHref = b.icon ? (typeof b.icon === 'string' ? b.icon : document.querySelector('link[rel="icon"]')?.getAttribute('href')) : '';
@@ -17342,11 +17345,20 @@ function applyBrand(b = globalThis.XERP_BRAND || {}) {
   if (b.systemName) { set('lName', b.systemName); set('sName', b.systemName); document.title = b.systemName; for (const id of ['lName', 'sName']) document.getElementById(id)?.setAttribute('data-i18n-user', ''); }
   if (b.subtitle) { set('lSub', b.subtitle); document.getElementById('lSub')?.setAttribute('data-i18n-user', ''); }
   const n = document.getElementById('lNotice'); if (n) { n.textContent = b.loginNotice || ''; n.style.display = b.loginNotice ? '' : 'none'; }
-  const src = `<a href="${SOURCE_URL}" target="_blank" rel="noopener" translate="no">x.erp</a> <span translate="no">AGPL-3.0</span>`;
   const own = [b.footer, b.copyright].filter(Boolean).map(esc).join('<br>');
-  set('loginFoot', (own ? `<span data-i18n-user>${own}</span><br>` : '') + `<span class="muted">${src}</span>`, true);
+  set('loginFoot', (own ? `<span data-i18n-user>${own}</span><br>` : '') + `<span class="muted">${SOURCE_CREDIT}</span>`, true);
   const sf = document.querySelector('.side-foot');
   if (sf) { sf.querySelector('.brand-copy')?.remove(); if (b.footer || b.copyright) sf.insertAdjacentHTML('beforeend', `<span class="brand-copy" data-i18n-user>${[b.footer, b.copyright].filter(Boolean).map(esc).join('<br>')}</span>`); }
+}
+// Fork: about dialog — version and the dual authorship (original author + this fork), AGPL-3.0.
+function uxAbout() {
+  const b = globalThis.XERP_BRAND || {}, name = b.systemName || 'x.erp';
+  openModal(modalHead('关于') + `<div class="m-body" style="text-align:center">
+   <h3 style="margin:6px 0" data-i18n-user>${esc(name)}</h3>
+   <p class="muted">v${esc((db.settings && db.settings.version) || '')}</p>
+   <p style="margin-top:14px">本系统基于开源进销存 ERP <a href="${SOURCE_UPSTREAM}" target="_blank" rel="noopener" translate="no">x.erp</a>（原作者 <span translate="no">Zyc009234</span>），由 <a href="${SOURCE_FORK}" target="_blank" rel="noopener" translate="no">wartw</a> 分支维护（繁体中文、台湾在地化与安全强化）。</p>
+   <p class="muted" style="margin-top:10px">依 <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener" translate="no">GNU AGPL-3.0</a> 授权。两位作者的著作权均保留；原始码可于上述连结取得。</p>
+  </div><div class="m-foot"><button class="btn primary" data-act="closeModal">关闭</button></div>`);
 }
 async function uxBrand() {
   let b; try { b = await api('GET', guardBase() + '/brand'); } catch (e) { return toast(e.message, 'error'); }
@@ -18067,6 +18079,7 @@ const A = {
   authFactors: () => uxAuthFactors(),
   loginLog: () => uxLoginLog(),
   brand: () => uxBrand(),
+  about: () => uxAbout(),
   loginGuard: () => uxLoginGuard(),
   changePwd: () => formModal({title:'修改密码', okText:'确认修改', fields:[
     {n:'old', l:'当前密码', type:'password', req:1}, {n:'pwd', l:'新密码（至少 6 位）', type:'password', req:1}, {n:'pwd2', l:'确认新密码', type:'password', req:1}],
