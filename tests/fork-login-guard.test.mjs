@@ -23,7 +23,7 @@ for (const kind of ['server', 'portal']) {
   test(`${kind}: records, new-device flag, account lock, Turnstile`, async t => {
     const ts = await turnstileMock(); t.after(() => ts.srv.close());
     const { start } = await import('./helpers/open-api.mjs');
-    const h = await start(kind, { env: { XERP_TURNSTILE_URL: ts.url } }); t.after(() => h.close());
+    const h = await start(kind, { env: { XERP_TURNSTILE_URL: ts.url, XERP_RECAPTCHA_URL: ts.url } }); t.after(() => h.close());
     const base = kind === 'portal' ? '/api/portal' : '/api', loginPath = kind === 'portal' ? '/api/portal/login' : '/api/login';
     await h.ok('POST', '/api/users', { username: 'staff7', name: 'staff7', password: 'right-pass-7', roleId: 'r_wh' });
     const login = (password, extra = {}) => fetch(h.base + loginPath, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
@@ -49,8 +49,8 @@ for (const kind of ['server', 'portal']) {
     assert.ok(rows.every(r => r.ip), 'IP recorded');
 
     // Turnstile: shown on the login page, required and checked with Cloudflare.
-    assert.equal((await h.admin('PUT', base + '/login-guard', { turnstile: { enabled: true, siteKey: '0x4AAAAAAAsitekey' } })).status, 400, 'needs the secret');
-    await h.ok('PUT', base + '/login-guard', { maxPerAccount: 5, turnstile: { enabled: true, siteKey: '0x4AAAAAAAsitekey', secretKey: 'secret-key-123' } });
+    assert.equal((await h.admin('PUT', base + '/login-guard', { captchaProvider: 'turnstile', turnstile: { siteKey: '0x4AAAAAAAsitekey' } })).status, 400, 'needs the secret');
+    await h.ok('PUT', base + '/login-guard', { maxPerAccount: 5, captchaProvider: 'turnstile', turnstile: { siteKey: '0x4AAAAAAAsitekey', secretKey: 'secret-key-123' } });
     const g = await h.ok('GET', base + '/login-guard');
     assert.equal(g.turnstile.secretKey, undefined); assert.equal(g.turnstile.secretKeySet, true);
     const page = await (await fetch(h.base + (kind === 'portal' ? '/api/portal/info' : '/api/ping'))).json();
@@ -61,6 +61,11 @@ for (const kind of ['server', 'portal']) {
     assert.equal((await l8({ turnstile: 'bad-token' })).status, 400);
     assert.equal((await l8({ turnstile: 'good-token' })).status, 200);
     assert.ok(ts.seen.some(x => x.response === 'good-token' && x.secret === 'secret-key-123' && x.remoteip));
+
+    // Switch the human check to Google reCAPTCHA; the server now checks tokens with Google instead.
+    await h.ok('PUT', base + '/login-guard', { captchaProvider: 'recaptcha', recaptcha: { siteKey: '6LcRECAPTCHAsitekey', secretKey: 'secret-key-123' } });
+    const page2 = await (await fetch(h.base + (kind === 'portal' ? '/api/portal/info' : '/api/ping'))).json();
+    assert.equal(page2.captchaProvider, 'recaptcha'); assert.equal(page2.captchaSiteKey, '6LcRECAPTCHAsitekey'); assert.equal(page2.turnstileSiteKey, undefined);
 
     // Non-admins only see their own records.
     const tok = await (await l8({ turnstile: 'good-token' })).json();
