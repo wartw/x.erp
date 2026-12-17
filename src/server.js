@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.1.2';
+const VERSION = '2.22.1.3';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
@@ -71,6 +71,11 @@ function zhTwFull(text) {
   return zhTwText(t);
 }
 const sysName = name => DATA_TW ? zhTwText(name) : name;
+// Fork: convert seeded demo *business* free-text (product/party/people names, categories, units, carriers…) to
+// Traditional in a zh-TW release. These fields are rendered data-i18n-user (not translated at runtime), so they
+// must be stored in Traditional. Enum values (order status, stock-doc kind, payment method, employee status,
+// finance DOC_KINDS categories) are NOT passed through here — they stay canonical and the i18n layer displays them.
+const twD = s => DATA_TW ? zhTwText(s) : s;
 const DEF_UNIT = sysName('个');
 const ADMIN_NAME = '\u7ba1\u7406\u5458', ADMIN_NAMES = new Set([ADMIN_NAME, zhTwText(ADMIN_NAME)]);
 
@@ -681,19 +686,19 @@ function seed() {
     ['每日坚果礼盒', '食品饮料', '盒', 56, 118], ['进口干红葡萄酒', '食品饮料', '瓶', 120, 268]
   ];
   const W = [0.15, 1.1, 6.5, 0.1, 0.3, 0.45, 12.5, 0.3, 0.5, 18, 35, 0.9, 0.4, 1.6, 8, 1.05, 1.2, 9, 0.9, 1.4];  // 演示重量（kg / 基本单位）
-  const products = P.map((p, i) => ({ id: 'p' + (i + 1), sku: 'SKU' + (1001 + i), name: p[0], category: p[1], unit: p[2], cost: p[3], price: p[4], stock: ri(30, 280), safety: ri(20, 40), weight: W[i], remark: '', createdAt: dayAgo(200) }));
+  const products = P.map((p, i) => ({ id: 'p' + (i + 1), sku: 'SKU' + (1001 + i), name: twD(p[0]), category: twD(p[1]), unit: twD(p[2]), cost: p[3], price: p[4], stock: ri(30, 280), safety: ri(20, 40), weight: W[i], remark: '', createdAt: dayAgo(200) }));
   // 演示多单位：鼠标、中性笔、葡萄酒可按箱进出
-  Object.assign(products[3], { units: [{ name: '箱', rate: 20 }] }); Object.assign(products[7], { units: [{ name: '箱', rate: 40 }] }); Object.assign(products[19], { units: [{ name: '箱', rate: 6 }] });
+  Object.assign(products[3], { units: [{ name: twD('箱'), rate: 20 }] }); Object.assign(products[7], { units: [{ name: twD('箱'), rate: 40 }] }); Object.assign(products[19], { units: [{ name: twD('箱'), rate: 6 }] });
   products[2].stock = 8; products[9].stock = 12; products[14].stock = 0; products[19].stock = 15;
   const names = ['星辰科技有限公司', '蓝海贸易有限公司', '远航物流集团', '恒信商贸有限公司', '青松教育科技', '金桥实业有限公司', '云图数据服务', '和美家居连锁', '乐享餐饮管理', '启明管理咨询'];
   const people = ['张伟', '李娜', '王强', '刘洋', '陈静', '杨帆', '赵磊', '黄敏', '周杰', '吴芳', '徐鹏', '孙丽', '马超', '朱婷', '胡斌', '郭琳'];
   const cities = ['北京市朝阳区', '上海市浦东新区', '深圳市南山区', '杭州市西湖区', '广州市天河区', '成都市高新区', '南京市鼓楼区', '武汉市洪山区'];
-  const customers = names.map((n, i) => ({ id: 'c' + (i + 1), name: n, contact: people[i], phone: phone(), email: 'contact' + (i + 1) + '@example.com', level: pick(LEVELS), address: pick(cities) + ri(1, 300) + '号', remark: '', createdAt: dayAgo(220) }));
+  const customers = names.map((n, i) => ({ id: 'c' + (i + 1), name: twD(n), contact: twD(people[i]), phone: phone(), email: 'contact' + (i + 1) + '@example.com', level: pick(LEVELS), address: twD(pick(cities) + ri(1, 300) + '号'), remark: '', createdAt: dayAgo(220) }));
   const suppliers = [['鼎盛电子供应链', '电子产品'], ['华泰办公用品厂', '办公用品'], ['美居家居制造', '家居用品'], ['绿源食品贸易', '食品饮料'], ['迅捷数码配件', '电子产品'], ['优选综合供应商', '综合']]
-    .map((x, i) => ({ id: 's' + (i + 1), name: x[0], category: x[1], contact: people[10 + i], phone: phone(), email: 'sales' + (i + 1) + '@example.com', address: pick(cities) + ri(1, 300) + '号', remark: '', createdAt: dayAgo(230) }));
+    .map((x, i) => ({ id: 's' + (i + 1), name: twD(x[0]), category: twD(x[1]), contact: twD(people[10 + i]), phone: phone(), email: 'sales' + (i + 1) + '@example.com', address: twD(pick(cities) + ri(1, 300) + '号'), remark: '', createdAt: dayAgo(230) }));
   const emp = [['林晓', '女', '销售部', '销售总监', 18000], ['陈浩', '男', '销售部', '销售经理', 12000], ['王悦', '女', '销售部', '销售专员', 7000], ['赵刚', '男', '采购部', '采购经理', 11000], ['孙倩', '女', '采购部', '采购专员', 6500],
     ['周磊', '男', '仓储部', '仓库主管', 8000], ['吴迪', '男', '仓储部', '仓管员', 5500], ['郑爽', '女', '财务部', '财务经理', 13000], ['冯雪', '女', '财务部', '会计', 7500], ['何平', '男', '行政部', '行政主管', 8500], ['许杰', '男', '技术部', 'IT 工程师', 14000], ['邓佳', '女', '销售部', '销售专员', 6800]];
-  const employees = emp.map((e, i) => ({ id: 'e' + (i + 1), no: 'E' + (1001 + i), name: e[0], gender: e[1], dept: e[2], position: e[3], phone: phone(), salary: e[4], joinDate: dayAgo(ri(60, 1500)), status: i === 11 ? '试用期' : '在职' }));
+  const employees = emp.map((e, i) => ({ id: 'e' + (i + 1), no: 'E' + (1001 + i), name: twD(e[0]), gender: e[1], dept: twD(e[2]), position: twD(e[3]), phone: phone(), salary: e[4], joinDate: dayAgo(ri(60, 1500)), status: i === 11 ? '试用期' : '在职' }));
   const sales = [], purchases = [], stockLogs = [], finance = [];
   const items = (priceKey, qmin, qmax) => {
     const n = ri(1, 3), used = new Set(), r = [];
@@ -710,7 +715,7 @@ function seed() {
     const o = { id: 'so' + i, no: 'SO' + date.replace(/-/g, '') + String(i + 1).padStart(3, '0'), customerId: pick(customers).id, date, items: its, status, received, remark: '', createdAt: date };
     sales.push(o);
     if (received > 0) finance.push({ id: 'fs' + i, date: dayAgo(Math.max(0, age - ri(0, 6))), type: 'income', category: '销售收款', amount: received, method: pick(METHODS), ref: o.no, note: '' });
-    if (status === '已发货' || status === '已完成') its.forEach((x, k) => stockLogs.push({ id: 'ls' + i + '_' + k, date: dayAgo(Math.max(0, age - 1)), time: t(), productId: x.productId, kind: '销售出库', qty: -x.qty, ref: o.no, note: '', operator: '周磊' }));
+    if (status === '已发货' || status === '已完成') its.forEach((x, k) => stockLogs.push({ id: 'ls' + i + '_' + k, date: dayAgo(Math.max(0, age - 1)), time: t(), productId: x.productId, kind: '销售出库', qty: -x.qty, ref: o.no, note: '', operator: twD('周磊') }));
   }
   for (let i = 0; i < 26; i++) {
     const age = ri(0, 180), date = dayAgo(age), its = items('cost', 20, 80);
@@ -720,26 +725,26 @@ function seed() {
     const o = { id: 'po' + i, no: 'PO' + date.replace(/-/g, '') + String(i + 1).padStart(3, '0'), supplierId: pick(suppliers).id, date, items: its, status, paid, remark: '', createdAt: date };
     purchases.push(o);
     if (paid > 0) finance.push({ id: 'fp' + i, date: dayAgo(Math.max(0, age - ri(0, 5))), type: 'expense', category: '采购付款', amount: paid, method: '银行转账', ref: o.no, note: '' });
-    if (status === '已入库') its.forEach((x, k) => stockLogs.push({ id: 'lp' + i + '_' + k, date: dayAgo(Math.max(0, age - 2)), time: t(), productId: x.productId, kind: '采购入库', qty: x.qty, ref: o.no, note: '', operator: '吴迪' }));
+    if (status === '已入库') its.forEach((x, k) => stockLogs.push({ id: 'lp' + i + '_' + k, date: dayAgo(Math.max(0, age - 2)), time: t(), productId: x.productId, kind: '采购入库', qty: x.qty, ref: o.no, note: '', operator: twD('吴迪') }));
   }
   const salaryTotal = sum(employees, e => e.salary), now = new Date();
   for (let m = 5; m >= 0; m--) {
     const d0 = new Date(now.getFullYear(), now.getMonth() - m, 1), mk = d0.getFullYear() + '-' + pad(d0.getMonth() + 1);
     [['房租', 18000, 5], ['工资', salaryTotal, 10], ['水电', ri(1800, 3200), 15], ['办公费', ri(800, 2500), 18], ['营销推广', ri(3000, 9000), 20]].forEach(([c, a, d], k) => {
-      const date = mk + '-' + pad(d);
-      if (date <= today()) finance.push({ id: 'fe' + mk + k, date, type: 'expense', category: c, amount: a, method: '银行转账', ref: '', note: mk + ' ' + c });
+      const date = mk + '-' + pad(d), cc = twD(c);
+      if (date <= today()) finance.push({ id: 'fe' + mk + k, date, type: 'expense', category: cc, amount: a, method: '银行转账', ref: '', note: mk + ' ' + cc });
     });
   }
   // 演示快递报价：一家按重量段（电商件常见），一家按首重 + 续重
-  const zone = (name, provinces, extra) => ({ name, provinces, first: 1, firstFee: 0, addStep: 1, addFee: 0, bands: [], extra: 0, min: 0, ...extra });
+  const zone = (name, provinces, extra) => ({ name: twD(name), provinces: provinces.map(twD), first: 1, firstFee: 0, addStep: 1, addFee: 0, bands: [], extra: 0, min: 0, ...extra });
   const bands = (...f) => [0.5, 1, 2, 3].map((upTo, i) => ({ upTo, fee: f[i] }));
   const carriers = [
-    { id: 'k1', name: '中通快递', code: 'ZTO', enabled: true, step: 0.1, volDiv: 8000, pack: 0.1, insureRate: 0, insureMin: 0, tol: 0.5, remark: '演示报价，请按合同改成自己的价格', createdAt: dayAgo(200), zones: [
+    { id: 'k1', name: twD('中通快递'), code: 'ZTO', enabled: true, step: 0.1, volDiv: 8000, pack: 0.1, insureRate: 0, insureMin: 0, tol: 0.5, remark: twD('演示报价，请按合同改成自己的价格'), createdAt: dayAgo(200), zones: [
       zone('江浙沪', ['上海', '江苏', '浙江'], { bands: bands(2.8, 3.2, 4, 5), addFee: 1 }),
       zone('一区', ['安徽', '福建', '江西', '山东', '河南', '湖北', '湖南', '广东', '北京', '天津', '河北'], { bands: bands(3.2, 3.8, 5.5, 7.5), addFee: 2 }),
       zone('二区（其余省份）', [], { bands: bands(4, 5, 7.5, 10), addFee: 3 }),
       zone('偏远', ['新疆', '西藏'], { firstFee: 15, addFee: 12 })] },
-    { id: 'k2', name: '顺丰速运', code: 'SF', enabled: true, step: 0.1, volDiv: 6000, pack: 0.1, insureRate: 0.5, insureMin: 1, tol: 0.5, remark: '演示报价', createdAt: dayAgo(200), zones: [
+    { id: 'k2', name: twD('顺丰速运'), code: 'SF', enabled: true, step: 0.1, volDiv: 6000, pack: 0.1, insureRate: 0.5, insureMin: 1, tol: 0.5, remark: twD('演示报价'), createdAt: dayAgo(200), zones: [
       zone('江浙沪', ['上海', '江苏', '浙江'], { firstFee: 13, addFee: 2 }),
       zone('其余省份', [], { firstFee: 18, addFee: 6 }),
       zone('偏远', ['新疆', '西藏'], { firstFee: 23, addFee: 15 })] }
@@ -9329,7 +9334,7 @@ if (!getMeta('initialized', false)) {
     tx(() => { writeAll({}); setMeta('settings', { company: process.env.XERP_COMPANY || '我的公司' }); setMeta('counters', {}); setMeta('initialized', true); });
     log('首次启动：已创建空账套');
   } else {
-    tx(() => { writeAll(seed()); setMeta('settings', { company: '示例科技有限公司' }); setMeta('counters', {}); setMeta('initialized', true); });
+    tx(() => { writeAll(seed()); setMeta('settings', { company: twD('示例科技有限公司') }); setMeta('counters', {}); setMeta('initialized', true); });
     log('首次启动：已写入演示数据');
   }
 }
