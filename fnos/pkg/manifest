@@ -1,5 +1,5 @@
 appname               = xerp
-version               = 2.22.1.1
+version               = 2.22.1.2
 display_name          = x.erp
 desc                  = 轻量级企业资源计划（ERP）系统：商品与库存、销售、采购、客户/供应商往来、财务收支、人事与经营报表，多账号权限与操作日志，数据保存在 NAS 本地并每日自动备份。
 platform              = all
@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）；網址列預覽不再出現簡體；S3 備份直接選 AWS S3、Cloudflare R2、Vultr；登入記錄、登入失敗鎖定、Cloudflare Turnstile；品牌與登入頁自訂；中國大陸專用功能可開關；雙作者標記；隱藏維護管理員（YubiKey）
+changelog             = 第三方帳號登入（Google／LINE／Facebook，只綁定）；二次驗證政策（未驗證裝置才需第二因素、管理員強制、通行金鑰可當第二因素）；維護管理員可限定各帳套能用的模組，一般管理員不可超出；登入人機驗證新增 Google reCAPTCHA v2；CI 升級 Node 24

@@ -633,7 +633,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v2.22.1.1</a> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v2.22.1.2</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -15040,7 +15040,8 @@ function pageSettings() {
     </div></div>`:''}
     ${isAdmin() ? `<div class="card" style="margin-top:16px"><div class="card-head"><h3>启用的功能模块</h3></div><div class="card-body">
       <p class="sub-t" style="margin-bottom:10px">未启用的模块对所有账号（包括管理员）隐藏，相关接口也会拒绝访问；数据不会删除，重新启用即可恢复。</p>
-      <div style="display:flex;flex-wrap:wrap;gap:6px 22px">${Object.entries(META.modules).map(([k, l]) => `<label class="chk"><input type="checkbox" name="mod" value="${k}" ${(st.modules || []).includes(k) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>
+      ${Array.isArray(st.moduleCap) && st.moduleCap.length ? '<p class="sub-t" style="margin-bottom:10px">🔒 部分模块已被维护管理员限制，无法在此启用。</p>' : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:6px 22px">${Object.entries(META.modules).map(([k, l]) => { const capped = Array.isArray(st.moduleCap) && st.moduleCap.length && !st.moduleCap.includes(k); return `<label class="chk"${capped ? ' style="opacity:.5" title="维护管理员未开放此模块"' : ''}><input type="checkbox" name="mod" value="${k}" ${(st.modules || []).includes(k) ? 'checked' : ''}${capped ? ' disabled' : ''}>${esc(l)}${capped ? ' 🔒' : ''}</label>`; }).join('')}</div>
       <div style="margin-top:14px;text-align:right"><button class="btn primary" data-act="saveModules">${ic('check')}保存模块设置</button></div>
     </div></div>
     <div class="card" style="margin-top:16px"><div class="card-head"><h3>基础资料</h3></div><div class="card-body">
@@ -17445,7 +17446,11 @@ async function uxMaintenance() {
    ${st.keys.map(k => `<p><b data-i18n-user>${esc(k.name)}</b> · ${esc(k.created.slice(0,10))}${k.lastUsed?' · 最近使用 '+esc(k.lastUsed.slice(0,10)):''} <button class="btn sm danger-text" data-mk-del="${esc(k.id)}">删除</button></p>`).join('') || '<p class="muted">尚未登记。请先登记一把，否则此账号无法登录。</p>'}
    ${st.enrollOpen ? '<p style="margin-top:12px"><button class="btn primary" id="mkAdd">登记安全金钥</button></p>' : ''}
    <p class="muted" style="margin-top:12px">忘记带金钥、或全部遗失：在服务器本机打开本页即可重新登记；要清除全部金钥也只能在服务器本机。</p>
+   <h4 style="margin-top:18px">账套模块上限</h4>
+   <p class="muted">维护管理员高于一般管理员：可限定每个账套能用哪些模块，一般管理员在「系统设置」里只能在这个范围内开关，不能超出。</p>
+   <p><button class="btn" id="mcOpen">设置账套模块上限</button></p>
   </div><div class="m-foot"><button class="btn primary" data-act="closeModal">关闭</button></div>`, 'lg');
+  if ($('#mcOpen')) $('#mcOpen').onclick = () => uxModuleCap();
   if ($('#mkAdd')) $('#mkAdd').onclick = () => formModal({ title: '登记安全金钥', fields: [{ n: 'name', l: '名称（例如 维护 YubiKey A）', req: 1 }], onSubmit: async v => {
     const o = await api('POST', '/api/portal/maintenance/enroll/options', {});
     const c = await navigator.credentials.create({ publicKey: { ...o, challenge: pkBuf(o.challenge), user: { ...o.user, id: pkBuf(o.user.id) }, excludeCredentials: (o.excludeCredentials || []).map(x => ({ ...x, id: pkBuf(x.id) })) } });
@@ -17453,6 +17458,34 @@ async function uxMaintenance() {
     toast('已登记安全金钥'); closeModal(); uxMaintenance();
   } });
   $$('[data-mk-del]').forEach(b => b.onclick = () => confirmBox('删除这把安全金钥？', async () => { try { await api('DELETE', '/api/portal/maintenance/key/' + b.dataset.mkDel); toast('已删除'); uxMaintenance(); } catch (e) { toast(e.message, 'error'); } }));
+}
+// Fork: maintenance admin sets each company's module ceiling; a normal admin can only stay within it.
+async function uxModuleCap() {
+  if (!PORTAL) return toast('只在多账套入口可用', 'error');
+  let companies; try { companies = (await api('GET', '/api/portal/companies')).companies || []; } catch (e) { return toast(e.message, 'error'); }
+  if (!companies.length) return toast('没有可管理的账套', 'error');
+  openModal(modalHead('账套模块上限') + `<div class="m-body">
+   <p class="muted">勾选允许该账套使用的模块。<b>全部不勾＝不限制</b>（该账套可用全部模块）。一般管理员无法启用未勾选的模块。</p>
+   <label class="field"><span>账套</span><select class="select" id="mcCo">${companies.map(c => `<option value="${esc(c.code)}">${esc(c.name)}（${esc(c.code)}）</option>`).join('')}</select></label>
+   <div id="mcMods" class="muted" style="margin-top:10px">载入中…</div>
+  </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="mcSave">保存</button></div>`, 'lg');
+  const load = async () => {
+    const code = $('#mcCo').value;
+    $('#mcMods').innerHTML = '载入中…';
+    try {
+      const r = await api('GET', '/api/portal/maintenance/module-cap?company=' + encodeURIComponent(code));
+      const cap = r.cap, mods = r.modules || {};
+      $('#mcMods').innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:6px 22px">' + Object.entries(mods).map(([k, l]) =>
+        `<label class="chk"><input type="checkbox" name="mcMod" value="${k}" ${cap && cap.includes(k) ? 'checked' : ''}>${esc(l)}</label>`).join('') + '</div>' +
+        (cap ? '' : '<p class="sub-t" style="margin-top:8px">目前不限制（可用全部模块）。</p>');
+    } catch (e) { $('#mcMods').innerHTML = '<span class="danger-text">' + esc(e.message) + '</span>'; }
+  };
+  $('#mcCo').onchange = load; await load();
+  $('#mcSave').onclick = async () => {
+    const code = $('#mcCo').value, modules = $$('[name=mcMod]:checked').map(x => x.value);
+    try { await api('PUT', '/api/portal/maintenance/module-cap?company=' + encodeURIComponent(code), { modules }); toast(modules.length ? '已设置模块上限' : '已取消模块限制'); }
+    catch (e) { toast(e.message, 'error'); }
+  };
 }
 if (typeof window !== 'undefined') window.addEventListener('hashchange', () => { if (location.hash === '#maint') { history.replaceState(null, '', location.pathname + location.search); uxMaintenance(); } });
 // Fork: about dialog — version and the dual authorship (original author + this fork), AGPL-3.0.

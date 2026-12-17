@@ -16,6 +16,9 @@ const PORT = +arg('port', process.env.ERP_PORTAL_PORT || 8686);
 const BASE_PORT = Math.max(1, +arg('base-port', process.env.ERP_BASE_PORT || 9001));
 const SERVER = path.resolve(__dirname, 'server.js');
 const SESSION_DAYS = 7;
+// Fork: per-run secret shared with company children, so only the portal (for the maintenance admin) can set a
+// company's module cap via the child's /api/module-cap. Never leaves this process except to our own children.
+const PORTAL_SECRET = crypto.randomBytes(32).toString('hex');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const log = (...m) => console.log(new Date().toLocaleString('zh-CN', { hour12: false }), ...m);
 
@@ -251,7 +254,7 @@ function startCompany(c) {
   if (!c || !c.enabled || stopping) return;
   if (childOf.has(c.id)) return;
   const child = spawn(process.execPath, [...CHILD_EXEC_ARGS, SERVER, '--data', c.dir, '--port', String(c.port), '--host', '127.0.0.1'], {
-    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, XERP_PORTAL_CHILD: '1', XERP_COMPANY_CODE: c.code, XERP_PORTAL_PARENT: String(process.pid) },
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, XERP_PORTAL_CHILD: '1', XERP_COMPANY_CODE: c.code, XERP_PORTAL_PARENT: String(process.pid), XERP_PORTAL_SECRET: PORTAL_SECRET },
   });
   child.stdout.on('data', d => process.stdout.write(`[${c.code}] ${d}`));
   child.stderr.on('data', d => process.stderr.write(`[${c.code}] ${d}`));
@@ -727,6 +730,29 @@ const server = http.createServer(async (req, res) => {
         reg.prepare("DELETE FROM auth_factors WHERE user_id = ? AND kind = 'passkey'").run(MAINTMOD.MAINT_ID);
         log('清除所有维护安全金钥');
         return json(res, 200, { keys: [] });
+      }
+      // Fork: the maintenance admin caps which modules a company may use; the normal admin can never exceed it.
+      // Stored in the company itself and enforced there; the portal reaches it with the shared secret.
+      if (p === '/api/portal/maintenance/module-cap' && (req.method === 'GET' || req.method === 'PUT')) {
+        if (!maint.mayManage(ip, asMaint)) return json(res, 404, { error: '接口不存在' });
+        const c = companyByCode(url.searchParams.get('company') || '');
+        if (!c) return json(res, 404, { error: '公司不存在或已停用' });
+        startCompany(c);
+        if (!await waitCompany(c.port)) return json(res, 503, { error: '账套服务暂不可用' });
+        const call = (method, bodyObj) => new Promise((resolve, reject) => {
+          const data = bodyObj === undefined ? null : Buffer.from(JSON.stringify(bodyObj));
+          const r = http.request({ host: '127.0.0.1', port: c.port, path: '/api/module-cap', method,
+            headers: { 'content-type': 'application/json', 'x-xerp-portal-secret': PORTAL_SECRET, ...(data ? { 'content-length': data.length } : {}) } },
+            rr => { const ch = []; rr.on('data', x => ch.push(x)); rr.on('end', () => { let j = {}; try { j = JSON.parse(Buffer.concat(ch)); } catch {} resolve({ status: rr.statusCode, data: j }); }); });
+          r.on('error', reject); if (data) r.write(data); r.end();
+        });
+        try {
+          if (req.method === 'GET') { const r = await call('GET'); return json(res, r.status, r.data); }
+          const b = await body(req);
+          const r = await call('PUT', { modules: Array.isArray(b.modules) ? b.modules : [] });
+          if (r.status === 200) log('设置账套模块上限', c.code, (b.modules || []).join('、') || '（取消限制）');
+          return json(res, r.status, r.data);
+        } catch (e) { return json(res, 500, { error: '账套服务暂不可用' }); }
       }
       return json(res, 404, { error: '接口不存在' });
     }
