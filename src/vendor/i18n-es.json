@@ -1,4 +1,13 @@
 {
+  "关于": "Acerca de",
+  "本系统基于开源进销存": "Este sistema se basa en el ERP de inventario de código abierto",
+  "原作者": "autor original",
+  "分支维护": "mantenido como fork por",
+  "繁体中文": "chino tradicional",
+  "台湾在地化与安全强化": "localización para Taiwán y refuerzo de seguridad",
+  "依": "Bajo licencia",
+  "两位作者的著作权均保留": "Ambos autores conservan sus derechos de autor",
+  "原始码可于上述连结取得": "el código fuente está disponible en los enlaces anteriores",
   "已启用中国大陆专用功能": "Funciones para China continental activadas",
   "已关闭中国大陆专用功能": "Funciones para China continental desactivadas",
   "品牌与登录页": "Marca y página de inicio",
