@@ -10,7 +10,7 @@ const code = v => { const p = v.split('.').map(Number); return p[0] * 1e6 + p[1]
 test('version is identical in server, UI, fnOS manifest and both Android manifests', () => {
   const v = /const VERSION = '([\d.]+)'/.exec(read('src/server.js'))[1];
   assert.match(v, /^\d+\.\d+\.\d+(\.\d+)?$/);
-  assert.match(read('src/index.html'), new RegExp(`<span id="sideVer">v${v.replace(/\./g, '\\.')}</span>`));
+  assert.match(read('src/index.html'), new RegExp(`id="sideVer"[^>]*>v${v.replace(/\./g, '\\.')}<`));
   assert.equal(/^version\s*=\s*(.+)$/m.exec(read('fnos/pkg/manifest'))[1].trim(), v);
   for (const f of ['android/AndroidManifest.xml', 'android-scanner/AndroidManifest.xml']) {
     const m = read(f);
