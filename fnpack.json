@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "2.22.1.2": {
+          "changelog": "第三方帳號登入（Google／LINE／Facebook，只綁定）；二次驗證政策（未驗證裝置才需第二因素、管理員強制、通行金鑰可當第二因素）；維護管理員可限定各帳套能用的模組，一般管理員不可超出；登入人機驗證新增 Google reCAPTCHA v2；CI 升級 Node 24",
+          "updated_at": "2026-12-17T14:58:51+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.2/xerp-2.22.1.2.fpk",
+              "sha256": "0b3fa94b52322d7d5e6b744c12733c636793ab29ea3083dde304fe8ed5607fb6",
+              "size": 2068734
+            }
+          }
+        },
         "2.22.1.1": {
           "changelog": "修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）；網址列預覽不再出現簡體；S3 備份直接選 AWS S3、Cloudflare R2、Vultr；登入記錄、登入失敗鎖定、Cloudflare Turnstile；品牌與登入頁自訂；中國大陸專用功能可開關；雙作者標記；隱藏維護管理員（YubiKey）",
           "updated_at": "2026-12-17T14:31:47+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v2.22.1/xerp-2.22.1.fpk",
               "sha256": "2c4fe07f2a156be5d036b49391b005dd1ab9a5282cab002ee78964a9963255b4",
               "size": 2018338
-            }
-          }
-        },
-        "2.21.7.5": {
-          "changelog": "維護版本，內容同 v2.21.7.4（系統預設資料改為繁體、訊息通知新增 Telegram 與 LINE），可用來確認應用內檢查更新",
-          "updated_at": "2026-12-15T17:58:53+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.5/xerp-2.21.7.5.fpk",
-              "sha256": "8971ba961e841dafc4e2ec36fcc0503e2117b1e52c1e6ca3418d3440232194f0",
-              "size": 1729060
             }
           }
         }
