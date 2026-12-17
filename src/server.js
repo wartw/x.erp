@@ -25,7 +25,8 @@ const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
 const OFFSITE=require('./backup-offsite');
-const CHAT=require('./notify-chat');  // fork: Telegram / LINE reminder channels
+const CHAT=require('./notify-chat');
+const ZIP=require('./zip-lite');  // fork: browser extension download  // fork: Telegram / LINE reminder channels
 const ARCHIVE_MOD=require('./archive');
 const AUTHF=require('./auth-factors');
 const fxSettings=()=>getMeta('settings',{});
@@ -13068,6 +13069,13 @@ route('DELETE', '/api/plugin-tokens/:id', ctx => tx(() => {
   audit(ctx, '吊销浏览器插件令牌', t.name);
   return { ok: true };
 }), { perm: 'sales' });
+// Fork: the browser extension ships in the install packages (extensions/xerp-order-importer) and is handed out
+// here as a zip for Chrome / Edge "Load unpacked".
+route('GET', '/api/plugin-extension.zip', () => {
+  const dir = ZIP.extensionDir(__dirname) || fail('安装包里没有浏览器插件', 404);
+  const body = ZIP.zipDir(dir);
+  return { [RAW]: { type: 'application/zip', body, headers: { 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="xerp-order-importer-' + VERSION + '.zip"' } } };
+}, { perm: 'sales' });
 route('GET', '/api/ecommerce/plugin-ping', ctx => {
   const { user } = authPluginToken(ctx);
   return { ok: true, version: VERSION, company: getMeta('settings', {}).company || 'x.erp', user: user.name, platforms: ['taobao', 'pdd'] };

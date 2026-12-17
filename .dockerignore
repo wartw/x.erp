@@ -10,6 +10,8 @@
 !src/ecommerce-analytics.js
 !src/backup-offsite.js
 !src/notify-chat.js
+!src/zip-lite.js
+!extensions/
 !src/archive.js
 !src/auth-factors.js
 !src/index.html
