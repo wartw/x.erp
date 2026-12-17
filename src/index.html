@@ -49,6 +49,8 @@ nav::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.38)}
 .bulkbar{display:flex;align-items:center;gap:14px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--panel2);flex-wrap:wrap}
 .bulkbar .ops{margin-left:auto}
 .side-foot{padding:14px 20px;font-size:12px;color:#475569;white-space:nowrap;overflow:hidden}
+.logo img{width:100%;height:100%;object-fit:contain;border-radius:inherit;display:block}.login-notice{white-space:pre-wrap;font-size:13px;color:var(--muted);text-align:left;margin:4px 0 14px;padding:10px 12px;border-radius:10px;background:var(--bg,rgba(0,0,0,.04))}
+.login-foot{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:12px;color:rgba(255,255,255,.75);padding:0 12px;line-height:1.6}.login-foot a{color:inherit}.side-foot .brand-copy{display:block;white-space:normal;margin-top:4px;opacity:.85}
 [data-theme=light][data-side=light]{--sidebar:#ffffff;--sidebar-2:#f1f5f9;--sidebar-text:#475569}
 [data-theme=light][data-side=light] .sidebar{border-right:1px solid var(--border)}
 [data-theme=light][data-side=light] .brand{color:var(--text)}
@@ -609,8 +611,8 @@ html.mobile .spec-sub{display:block;margin-top:2px}
 <div class="loading-bar" id="lbar"></div>
 <div class="login" id="login">
   <form class="login-card" onsubmit="return false">
-    <div class="logo">E</div>
-    <h2>x.erp</h2><p>企业资源计划管理系统</p>
+    <div class="logo" id="lLogo">E</div>
+    <h2 id="lName">x.erp</h2><p id="lSub">企业资源计划管理系统</p><div id="lNotice" class="login-notice" data-i18n-user style="display:none"></div>
     <div id="srvBox">
       <label class="field"><span>服务器地址</span><input id="lServer" placeholder="例如 http://192.168.1.10:8686"></label>
       <div class="srv-state" id="srvState"><i></i><span>未检测</span><a class="link" id="srvTest" style="margin-left:auto;white-space:nowrap">测试连接</a></div>
@@ -623,10 +625,11 @@ html.mobile .spec-sub{display:block;margin-top:2px}
     <button class="btn" id="lPasskey" type="button" style="display:none;width:100%;margin-top:8px">使用通行金钥登录</button>
     <p id="loginHint" style="color:var(--muted);font-size:12px;text-align:center;margin-top:16px">首次使用账号 admin，密码为安装时设置的密码；未设置时默认密码 admin123 只能在服务器本机登录</p>
   </form>
+  <div class="login-foot" id="loginFoot"></div>
 </div>
 <div class="app" id="app">
   <aside class="sidebar">
-    <div class="brand"><div class="logo">E</div><span class="brand-name">x.erp</span></div>
+    <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
 <div class="side-foot"><span id="sideVer">v2.22.1.1</span> · 数据保存在服务器</div>
   </aside>
@@ -1217,6 +1220,7 @@ document.addEventListener('paste', e => {
   toast(`已从剪贴板粘贴 ${imgFiles.length} 张图片`, 'info');
 });
 async function boot() {
+  try { if (typeof applyBrand === 'function') applyBrand(); } catch (e) {}
   try { await initInterfaceLanguage(); } catch(e) { console.warn('English translations unavailable',e.message); }
   applyTheme();
   if (window.XERP_DEMO) {
@@ -7666,6 +7670,15 @@ function ecommerceSheetToRows(aoa, platform = 'taobao', profile) {
     return { ...Object.fromEntries(entries), _row: hi + i + 2 };
   }).filter(r => Object.entries(r).some(([k, v]) => k !== '_row' && v !== '' && v != null));
 }
+// Fork: features only useful in mainland China (Kdniao e-waybills, Taobao / Pinduoduo / JD / Douyin) can be
+// switched off in system settings; the server answers 403 for their routes while off.
+const CN_PLATFORMS = ['taobao', 'jd', 'pdd', 'douyin'];
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('change', async e => {
+  if (e.target?.id !== 'sCnOn') return;
+  try { await api('PUT', '/api/settings', { cnFeatures: e.target.checked }); await reload(); render(); toast(e.target.checked ? '已启用中国大陆专用功能' : '已关闭中国大陆专用功能'); }
+  catch (err) { e.target.checked = !e.target.checked; toast(err.message, 'error'); }
+});
+function cnOn() { return !(typeof db === 'object' && db && db.settings && db.settings.cnFeatures === false); }
 function ecommercePlatform(platform = 'taobao') {
   const names = { taobao: '淘宝', jd: '京东', pdd: '拼多多', douyin: '抖音小店', shopee: 'Shopee', lazada: 'Lazada', tiktok: 'TikTok', bigseller: 'BigSeller' };
   if (!Object.hasOwn(names, platform)) throw new Error('不支持的电商平台');
@@ -7890,6 +7903,7 @@ function ecommerceColumnMapping(box,sheet,profile,onApply,platform,onChange){
 }
 let ecommerceImportRequest = 0;
 async function ecommerceImportOpen(state = {}) {
+  if (!cnOn() && CN_PLATFORMS.includes(state.platform || 'taobao')) state = { ...state, platform: 'shopee' };
   const request = ++ecommerceImportRequest;
   try {
     const allShops = (await api('GET', '/api/ecommerce/shops')).filter(s => s.platform !== 'crmeb');
@@ -7924,7 +7938,7 @@ async function ecommerceImportOpen(state = {}) {
     const whOptions = whs().map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
     openModal(`${modalHead(platformName + '订单文件导入')}<div class="m-body">
       <div class="note blue">仅导入已付款、未发货且无售后的完整订单。确认后按销售审核设置生成待审核或待发货销售单，不扣库存；发货沿用现有出库流程。买家付款状态仅作来源记录，ERP 收款需另行核对。${typeof canEa === 'function' && canEa('ea.view') ? ' <a class="link" id="ecGotoEa">历史订单分析（仅分析）→</a>' : ''}</div>
-      <label class="field"><span>平台</span><select id="ecPlatform">${['taobao', 'jd', 'pdd', 'douyin', 'shopee', 'lazada', 'tiktok', 'bigseller'].map(p => `<option value="${p}" ${p === state.platform ? 'selected' : ''}>${ecommercePlatform(p)}${p === 'douyin' ? '（抖店）' : ''}</option>`).join('')}</select></label>
+      <label class="field"><span>平台</span><select id="ecPlatform">${['taobao', 'jd', 'pdd', 'douyin', 'shopee', 'lazada', 'tiktok', 'bigseller'].filter(p => cnOn() || !CN_PLATFORMS.includes(p)).map(p => `<option value="${p}" ${p === state.platform ? 'selected' : ''}>${ecommercePlatform(p)}${p === 'douyin' ? '（抖店）' : ''}</option>`).join('')}</select></label>
       <label class="field"><span>${platformName}店铺</span><select id="ecShop"><option value="">请先建立店铺</option>${shops.map(s => `<option value="${esc(s.id)}" ${s.id === state.shopId ? 'selected' : ''}>${esc(s.name)}${s.enabled ? '' : '（已停用）'}</option>`).join('')}</select></label>
       ${presetInfo?`<div class="note blue">${presetInfo}</div>`:''}
       <details id="ecShopPanel" ${shops.length ? '' : 'open'}><summary>建立或维护店铺</summary>
@@ -10011,7 +10025,7 @@ function shipModal(o = {}) {
   if (!db.carriers.some(c => c.enabled)) return toast('还没有启用的快递公司，请先在「物流运费 → 快递报价」里添加', 'error');
   const st = {carrierId:edit ? edit.carrierId : o.carrierId || '', q:null, seq:0, timer:0};
   const pk = edit ? [{trackNo:edit.trackNo, weight:edit.weight}] : [{trackNo:o.trackNo || '', weight:o.weight || ''}];
-  const eo = !edit && !o.trackNo && kdn().eorder && can('ship.edit');  // 快递鸟配好了：可以直接下电子面单
+  const eo = !edit && !o.trackNo && kdn().eorder && can('ship.edit') && (typeof cnOn !== 'function' || cnOn());  // 快递鸟配好了：可以直接下电子面单
   const initCustId = edit ? (edit.customerId || '') : (o.customerId || (src && src.customerId) || '');
   openModal(`${modalHead(edit ? '修改运单 · ' + esc(edit.trackNo) : '登记快递运单')}<div class="m-body">
     ${src ? `<p class="sub-t" style="margin-bottom:12px">来源单据 <b>${esc(src.no)}</b>${src.party ? ' · ' + esc(src.party) : ''}${edit ? '' : ' · 没称重时按单据商品的重量估算'}</p>` : ''}
@@ -10463,6 +10477,7 @@ const TRACK_COLOR = {'0':'gray', '1':'blue', '2':'blue', '3':'green', '4':'red',
 const trackBadge = s => s.track ? badge(s.track.stateText, TRACK_COLOR[s.track.state] || 'gray') : '<span class="sub-t">-</span>';
 const KDN_CODES = [['ZTO', '中通'], ['YTO', '圆通'], ['YD', '韵达'], ['STO', '申通'], ['JTSD', '极兔'], ['SF', '顺丰'], ['EMS', 'EMS'], ['YZPY', '邮政快递包裹'], ['JD', '京东'], ['DBL', '德邦'], ['HTKY', '百世'], ['ZJS', '宅急送']];
 function kdnCard(k) {
+  if (typeof cnOn === 'function' && !cnOn()) return '';
   const sd = k.sender || {}, inp = (id, label, v, extra = '') => `<label class="field"><span>${label}</span><input id="${id}" value="${esc(v || '')}" ${extra}></label>`;
   return `<div class="card" style="margin-top:16px"><div class="card-head"><h3>快递鸟（电子面单 / 物流轨迹）</h3>${k.ready ? badge(k.sandbox ? '已配置 · 沙箱' : '已配置', k.sandbox ? 'orange' : 'green') : badge('未配置', 'gray')}</div><div class="card-body">
     <p class="sub-t" style="margin-bottom:10px">在 kdniao.com 注册并实名后，在「我的服务」里看商户 ID 和 AppKey。电子面单还要在「快递报价」里给每家快递填快递鸟编码和网点给的电子面单账号。服务器需要能连外网；轨迹查询每天最多 500 次。</p>
@@ -14916,7 +14931,7 @@ function pageSettings() {
       <div class="setting-row"><div class="sr-group"><b>登录密码</b><small>定期修改密码可提升账户安全</small></div><button class="btn" data-act="changePwd">修改密码</button></div>
       <div class="setting-row"><div class="sr-group"><b>两步验证与通行金钥</b><small>登录时多一道验证，或用指纹、脸部、PIN 直接登录</small></div><button class="btn" data-act="authFactors">设置</button></div>
       <div class="setting-row"><div class="sr-group"><b>登录记录</b><small>每次登录的账号、时间、IP、设备与设备指纹，可看出是否有陌生设备</small></div><button class="btn" data-act="loginLog">查看</button></div>
-      ${typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>登录防护</b><small>登录失败次数限制与锁定时间；登录页可加上 Cloudflare Turnstile 人机验证</small></div><button class="btn" data-act="loginGuard">设置</button></div>` : ''}
+      ${typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>品牌与登录页</b><small>系统名称、网页标题与图标、登录页说明、页尾公司与版权标注</small></div><button class="btn" data-act="brand">设置</button></div><div class="setting-row"><div class="sr-group"><b>登录防护</b><small>登录失败次数限制与锁定时间；登录页可加上 Cloudflare Turnstile 人机验证</small></div><button class="btn" data-act="loginGuard">设置</button></div>` : ''}
       <div class="setting-row"><div class="sr-group"><b>退出登录</b><small>${CLIENT_MODE ? '退出后可切换账号或服务器地址' : '退出当前账号'}</small></div><button class="btn" data-act="logout">退出登录</button></div>
       <div class="setting-row"><div class="sr-group"><b>服务器</b><small>${esc(SERVER_ADDR)}</small></div><span style="display:flex;gap:8px;align-items:center"><span class="badge green">服务端 v${esc(st.version || '-')}</span>${NATIVE ? `<button class="btn sm" data-act="nativeServer">切换服务器</button>` : ''}</span></div>
     </div></div>
@@ -15000,7 +15015,8 @@ function pageSettings() {
     body.innerHTML = `<div class="card" style="max-width:820px"><div class="card-body">
       <div class="setting-row"><div class="sr-group"><b>导出备份</b><small>将全部业务数据导出为 JSON 文件保存到本机</small></div><button class="btn" data-act="backup">${ic('download')}导出</button></div>
       <div class="setting-row"><div class="sr-group"><b>网盘直连备份（WebDAV）</b><small>坚果云、Alist、NAS WebDAV、Nextcloud 等；已并入异地备份，上传的备份一律加密</small></div><button class="btn" data-act="webdavModal">${ic('upload')}配置 / 推送</button></div>
-      <div class="setting-row"><div class="sr-group"><b>浏览器插件令牌（淘宝 / 拼多多自动导入）</b><small>生成可吊销的专用 Token 供 Chrome / Edge 插件一键抓取推送订单，无需保存登录密码</small></div><button class="btn" data-act="pluginTokenModal">管理令牌</button></div>
+      ${isAdmin() ? `<div class="setting-row"><div class="sr-group"><b>中国大陆专用功能</b><small>快递鸟电子面单、淘宝 / 拼多多 / 京东 / 抖音订单导入与浏览器插件；关闭后会从画面隐藏，相关接口也停用</small></div><label class="chk"><input type="checkbox" id="sCnOn" ${cnOn() ? 'checked' : ''}>启用</label></div>` : ''}
+      ${cnOn() ? `<div class="setting-row"><div class="sr-group"><b>浏览器插件令牌（淘宝 / 拼多多自动导入）</b><small>生成可吊销的专用 Token 供 Chrome / Edge 插件一键抓取推送订单，无需保存登录密码</small></div><button class="btn" data-act="pluginTokenModal">管理令牌</button></div>` : ''}
       <div class="setting-row"><div class="sr-group"><b>导入备份</b><small>从 JSON 备份文件恢复（将覆盖服务器上的全部业务数据，兼容单机版备份）</small></div><button class="btn" data-act="restore">${ic('upload')}导入</button></div>
       <div class="setting-row"><div class="sr-group"><b>自动备份</b><small>服务端每天自动备份数据库，保留最近 30 天。当前目录：<code>${esc(db.settings.backupPath || '数据目录/backups')}</code>${db.settings.platform === 'fnos' ? '；飞牛可在「文件管理 → 应用文件 → x.erp」里找到' : ''}</small></div><span class="badge green">已启用</span></div>
       <div class="setting-row"><div class="sr-group"><b>重置演示数据</b><small>用系统自带示例数据覆盖当前业务数据</small></div><button class="btn" data-act="reset">${ic('refresh')}重置</button></div>
@@ -17083,7 +17099,7 @@ function batchEorderModal(srcType, ids) {
 function uxOrderBatchActions(kind){
   if(!['sales','purchase'].includes(kind))return [];
   const actions=[{managed:true,label:'批量打印',run:ids=>{const tpl=slipTpl(kind),paper=tpl.paper||prefs.paper||'a4';const body=ids.map(id=>slipPagesHtml(kind,byId(db[ORD[kind].db],id),{showMoney:prefs.orderMoney!==false,minRows:PAPERS[paper][2],tpl,paper,foot:printFoot(kind,undefined,tpl)})).join('<div style="break-after:page"></div>');printFrame('批量'+ORD[kind].title,body,paper,tpl);}}];
-  if(kind==='sales'&&can('ship.edit'))actions.push({managed:true,label:'批量取号打面单',run:ids=>batchEorderModal('sales',ids)});
+  if(kind==='sales'&&can('ship.edit')&&(typeof cnOn!=='function'||cnOn()))actions.push({managed:true,label:'批量取号打面单',run:ids=>batchEorderModal('sales',ids)});
   for(const [action,label] of kind==='sales'?[['ship','批量发货']]:[['approve','批量审核'],['inbound','批量入库']]){
     if(action==='ship'&&!can('inv.out')||action==='inbound'&&!can('inv.in')||action==='approve'&&!can('purchase.approve'))continue;
     actions.push({managed:true,label,run:async ids=>{if(!confirm(label+' '+ids.length+' 张单？每张单按剩余数量处理；批次、序列号资料不足的单据会列为失败，不猜测补填。'))return;const key=uid()+uid();await uxOrderBatchSubmit(kind,action,ids,key);}});
@@ -17315,6 +17331,48 @@ function uxProcurementReport(){if(!canCost()||isPersonalRpt()||!can('purchase'))
 function uxAfterRestore(r){const m=r?.archiveCheck?.missing||[];if(!m.length)return location.reload();toast('恢复完成，但缺少这些年度的归档文件：'+m.join('、')+'。请从外部文件夹或 S3 的异地备份恢复以取回','error');setTimeout(()=>location.reload(),6000);}
 // Account security (fork addition): authenticator app (TOTP) with recovery codes, passkeys, admin reset.
 function qrSvg(text){const m=qrMatrix(text);if(!m)return '';const n=m.length,q=2,size=n+q*2;let d='';m.forEach((row,y)=>row.forEach((v,x)=>{if(v)d+=`M${x+q} ${y+q}h1v1h-1z`;}));return `<svg viewBox="0 0 ${size} ${size}" width="200" height="200" style="background:#fff" shape-rendering="crispEdges"><path d="${d}" fill="#000"/></svg>`;}
+// Fork: branding (src/branding.js): system name, icon, login text, footer and copyright. The server already put
+// the title and icon in the page and the brand in window.XERP_BRAND. A small link to this program's source code
+// stays in the footer: x.erp is AGPL-3.0, which asks that users of a network service can get its source.
+const SOURCE_URL = 'https://github.com/wartw/x.erp';
+function applyBrand(b = globalThis.XERP_BRAND || {}) {
+  const set = (id, v, html) => { const el = document.getElementById(id); if (el && v != null) el[html ? 'innerHTML' : 'textContent'] = v; };
+  const iconHref = b.icon ? (typeof b.icon === 'string' ? b.icon : document.querySelector('link[rel="icon"]')?.getAttribute('href')) : '';
+  for (const id of ['lLogo', 'sLogo']) { const el = document.getElementById(id); if (!el) continue; if (iconHref) el.innerHTML = `<img src="${esc(iconHref)}" alt="">`; else el.textContent = 'E'; }
+  if (b.systemName) { set('lName', b.systemName); set('sName', b.systemName); document.title = b.systemName; for (const id of ['lName', 'sName']) document.getElementById(id)?.setAttribute('data-i18n-user', ''); }
+  if (b.subtitle) { set('lSub', b.subtitle); document.getElementById('lSub')?.setAttribute('data-i18n-user', ''); }
+  const n = document.getElementById('lNotice'); if (n) { n.textContent = b.loginNotice || ''; n.style.display = b.loginNotice ? '' : 'none'; }
+  const src = `<a href="${SOURCE_URL}" target="_blank" rel="noopener" translate="no">x.erp</a> <span translate="no">AGPL-3.0</span>`;
+  const own = [b.footer, b.copyright].filter(Boolean).map(esc).join('<br>');
+  set('loginFoot', (own ? `<span data-i18n-user>${own}</span><br>` : '') + `<span class="muted">${src}</span>`, true);
+  const sf = document.querySelector('.side-foot');
+  if (sf) { sf.querySelector('.brand-copy')?.remove(); if (b.footer || b.copyright) sf.insertAdjacentHTML('beforeend', `<span class="brand-copy" data-i18n-user>${[b.footer, b.copyright].filter(Boolean).map(esc).join('<br>')}</span>`); }
+}
+async function uxBrand() {
+  let b; try { b = await api('GET', guardBase() + '/brand'); } catch (e) { return toast(e.message, 'error'); }
+  let icon = b.icon || '';
+  const preview = () => { $('#brIconPrev').innerHTML = icon ? `<img src="${esc(icon)}" style="width:48px;height:48px;object-fit:contain;border-radius:10px">` : '<span class="muted">使用预设图标</span>'; };
+  openModal(modalHead('品牌与登录页') + `<div class="m-body"><div class="form-grid">
+   <label class="field"><span>系统名称（网页标题、登录页、侧边栏）</span><input class="input" id="brName" maxlength="40" value="${esc(b.systemName)}" placeholder="x.erp"></label>
+   <label class="field"><span>登录页副标题</span><input class="input" id="brSub" maxlength="80" value="${esc(b.subtitle)}" placeholder="企业资源计划管理系统"></label>
+   <label class="field span2"><span>登录页说明（公告、联络方式等，可多行）</span><textarea class="input" id="brNotice" rows="3" maxlength="1000">${esc(b.loginNotice)}</textarea></label>
+   <label class="field"><span>页尾：系统归属（例如「○○股份有限公司 ERP 系统」）</span><input class="input" id="brFoot" maxlength="120" value="${esc(b.footer)}"></label>
+   <label class="field"><span>页尾：版权标注（例如「© 2026 ○○股份有限公司 版权所有」）</span><input class="input" id="brCopy" maxlength="160" value="${esc(b.copyright)}"></label>
+   <div class="field span2"><span>图标（网页图标、登录页与侧边栏，PNG / SVG / ICO，建议正方形，180 KB 以内）</span><div style="display:flex;gap:10px;align-items:center"><span id="brIconPrev"></span><input type="file" id="brIconFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/x-icon,.ico"><button type="button" class="btn sm" id="brIconClear">恢复预设图标</button></div></div>
+  </div><p class="muted">页尾另会保留一行小字连结到本程序的原始码（x.erp，AGPL-3.0 授权要求让使用者能取得原始码）。</p></div>
+  <div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="brSave">保存</button></div>`, 'lg');
+  preview();
+  $('#brIconFile').onchange = () => { const f = $('#brIconFile').files[0]; if (!f) return; if (f.size > 180 * 1024) return toast('图标太大，请小于 180 KB', 'error'); const rd = new FileReader(); rd.onload = () => { icon = String(rd.result); preview(); }; rd.readAsDataURL(f); };
+  $('#brIconClear').onclick = () => { icon = ''; preview(); };
+  $('#brSave').onclick = async () => {
+    try {
+      const r = await api('PUT', guardBase() + '/brand', { systemName: $('#brName').value, subtitle: $('#brSub').value, loginNotice: $('#brNotice').value, footer: $('#brFoot').value, copyright: $('#brCopy').value, icon });
+      globalThis.XERP_BRAND = r;
+      const link = document.querySelector('link[rel="icon"]'); if (link && r.icon) link.setAttribute('href', r.icon);
+      applyBrand(r); closeModal(); toast('品牌设置已保存（图标重新整理后全部生效）');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+}
 // Fork: sign-in records and sign-in protection (src/login-guard.js). In portal mode they live in the portal.
 const guardBase = () => PORTAL ? '/api/portal' : '/api';
 function guardAdmin() { return PORTAL ? LS.get('portalAdmin', '') === '1' : (typeof isAdmin === 'function' && isAdmin()); }
@@ -18008,6 +18066,7 @@ const A = {
   saveCompany: async () => { const name = $('#sCompany').value.trim(); await mutate('PUT', '/api/settings', {company:name}, '公司名称已保存'); syncPortalCompanyName(name); },
   authFactors: () => uxAuthFactors(),
   loginLog: () => uxLoginLog(),
+  brand: () => uxBrand(),
   loginGuard: () => uxLoginGuard(),
   changePwd: () => formModal({title:'修改密码', okText:'确认修改', fields:[
     {n:'old', l:'当前密码', type:'password', req:1}, {n:'pwd', l:'新密码（至少 6 位）', type:'password', req:1}, {n:'pwd2', l:'确认新密码', type:'password', req:1}],

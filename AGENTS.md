@@ -68,6 +68,8 @@ This file governs every AI assistant working on this fork. Read it before making
 | 密碼最長 256 字元、任何符號都可；表單不再修剪密碼前後空白；入口的成員視窗填密碼給已有帳號會真的重設（以前被忽略卻顯示已儲存），同步到所有帳套並登出 | `src/server.js`（`createUser`、`/api/password`、`PUT /api/users/:id`）；`src/portal.js` 的 `pwdProblem`、`setAccountPassword`、`/api/portal/members*`；`src/index.html` 的 `readForm`、`fieldHtml`；`tests/fork-password-length.test.mjs` |
 | 異地備份 S3 服務商預設（AWS S3、Cloudflare R2、Vultr、其他相容） | `src/backup-offsite.js` 的 `S3_PROVIDERS`、`s3Preset`；`src/index.html` 的 `#offS3Prov`、`s3Show`；`docs/backup.md`；`tests/fork-s3-providers.test.mjs` |
 | 登入記錄（帳號、結果、方式、IP、裝置、裝置 ID、指紋、新裝置）與登入防護（帳號／IP 失敗次數鎖定，依記錄計算；Cloudflare Turnstile，預設關閉，是使用者要求的對外連線）；入口與單一帳套共用同一個模組 | `src/login-guard.js`（`XERP_TURNSTILE_URL` 測試用）；`src/server.js` 的 `guardedLogin`、`/api/login-guard`、`/api/login-log`、`/api/ping` 的 `turnstileSiteKey`；`src/portal.js` 的 `portalGuardBefore`、`portalGuardRecord`、`/api/portal/login-guard`、`/api/portal/login-log`、`/api/portal/info`；`src/index.html` 的 `deviceInfo`、`setupTurnstile`、`loginExtras`、`uxLoginLog`、`uxLoginGuard`；`docs/login-security.md`；`tests/fork-login-guard.test.mjs` |
+| 品牌：系統名稱、圖示、登入頁副標題與說明、頁尾（系統歸屬、版權標注）；存在 `brand.json`（入口設 `XERP_BRAND_FILE` 讓各帳套共用，只有全域管理員能改），伺服器把標題、圖示、描述寫進送出的網頁；頁尾固定保留一行連到本程式原始碼（AGPL-3.0） | `src/branding.js`；`src/server.js` 的 `brand`、`/api/brand`；`src/portal.js` 的 `/api/portal/brand`；`src/index.html` 的 `applyBrand`、`uxBrand`、`SOURCE_URL`；`tests/fork-branding.test.mjs` |
+| 中國大陸專用功能開關（快遞鳥電子面單、淘寶／拼多多／京東／抖音匯入與瀏覽器擴充功能）：發行版（`--data-locale zh-TW`）預設關閉，關閉時畫面隱藏、相關 API 回 403；沒有該參數時預設開啟（原作者行為） | `src/server.js` 的 `CN_ROUTES`、`cnEnabled`、`/api/settings` 的 `cnFeatures`；`src/index.html` 的 `cnOn`、`CN_PLATFORMS`、`#sCnOn`；`tests/fork-cn-features.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
@@ -86,6 +88,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - 語言註冊表（`src/vendor/i18n.js` 的 `LANGUAGES`）以本 fork 為準；原作者新增語言（例如 2.22 的西班牙文 `es`）時，把那一筆加進本 fork 的註冊表（含 `locale`），詞庫檔照原作者的。
 - **原作者 2.22 的 WebDAV 網盤備份（未加密 JSON 上傳）不保留**：本 fork 把 WebDAV 做成異地備份的第三種目的地（`src/backup-offsite.js` 的 `davRequest`／`davList`，一律加密、`http://` 只限本機或內網）。原作者的 `/api/settings/webdav`、`/api/backup/webdav*` 路由、`webdavModal`、每日 `pushWebdavBackup` 已移除，設定頁按鈕改開異地備份；舊設定由 `forkWebdavToOffsite` 在啟動時搬一次。原作者測試 `todo-batch-b5`、`todo-batch-b6-a` 的 WebDAV 案例已移除，`fix-v2221-security-store` 第 1 支改查 `/api/offsite-backups/config`；本 fork 的測試是 `tests/fork-webdav-offsite.test.mjs`。同步時原作者若再改這些 WebDAV 程式，一律丟棄。
 - 西班牙文詞庫（`i18n-es.json`）也要涵蓋本 fork 新增的介面文字：新增中文字串時，英文、西班牙文都要補（`tests/fork-i18n-es.test.mjs` 會檢查）。
+- 原作者新增只在中國大陸用得到的功能（例如新的電商平台、快遞介面）時，把它的 API 加進 `CN_ROUTES`、畫面加上 `cnOn()` 判斷。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
 
 ## 3a. 不保留任何付費功能 / No paid features
