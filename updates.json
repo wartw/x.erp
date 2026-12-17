@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "2.22.1.1",
-  "publishedAt": "2026-12-17T14:31:28+08:00",
+  "publishedAt": "2026-12-17T14:31:47+08:00",
   "notes": [
     "修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）",
     "網址列預覽不再出現簡體",
@@ -13,6 +13,22 @@
     "隱藏維護管理員（YubiKey）"
   ],
   "packages": {
+    "fnos": {
+      "version": "2.22.1.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1.fpk",
+      "sha256": "3ab73f76b4a375d96d8308f427a7428c6f40eff055ac1a38932cec26af451606",
+      "size": 2063574,
+      "file": "xerp-2.22.1.1.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "2.22.1.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1-windows-x64-setup.exe",
+      "sha256": "dbc2bceb30d9de0a7bd0cbf57659eedfe8711399ad7cb4a8d69285a8866c2acf",
+      "size": 24666380,
+      "file": "xerp-2.22.1.1-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "2.22.1.1",
       "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1-android.apk",

@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "2.22.1.1": {
+          "changelog": "修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）；網址列預覽不再出現簡體；S3 備份直接選 AWS S3、Cloudflare R2、Vultr；登入記錄、登入失敗鎖定、Cloudflare Turnstile；品牌與登入頁自訂；中國大陸專用功能可開關；雙作者標記；隱藏維護管理員（YubiKey）",
+          "updated_at": "2026-12-17T14:31:47+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1.fpk",
+              "sha256": "3ab73f76b4a375d96d8308f427a7428c6f40eff055ac1a38932cec26af451606",
+              "size": 2063574
+            }
+          }
+        },
         "2.22.1": {
           "changelog": "同步原作者 v2.22.1（多門市、採購合批、批次電子面單、多級儲位、西班牙文介面等）；WebDAV 網盤改為加密異地備份；新功能用語改為台灣用語",
           "updated_at": "2026-12-17T12:38:00+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.5/xerp-2.21.7.5.fpk",
               "sha256": "8971ba961e841dafc4e2ec36fcc0503e2117b1e52c1e6ca3418d3440232194f0",
               "size": 1729060
-            }
-          }
-        },
-        "2.21.7.4": {
-          "changelog": "系統預設資料改為繁體（管理員、內建角色、主倉庫、預設帳戶、預設單位、採購審核節點），舊安裝自動改名並先備份；訊息通知新增 Telegram（自動設定）與 LINE",
-          "updated_at": "2026-12-15T17:55:56+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4.fpk",
-              "sha256": "d70caf211827fef2f9a69e385987e5a971c00bfd4a2065d8731c45e47e8199cc",
-              "size": 1729151
             }
           }
         }
