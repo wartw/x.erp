@@ -14931,6 +14931,7 @@ function pageSettings() {
       <div class="setting-row"><div class="sr-group"><b>登录密码</b><small>定期修改密码可提升账户安全</small></div><button class="btn" data-act="changePwd">修改密码</button></div>
       <div class="setting-row"><div class="sr-group"><b>两步验证与通行金钥</b><small>登录时多一道验证，或用指纹、脸部、PIN 直接登录</small></div><button class="btn" data-act="authFactors">设置</button></div>
       <div class="setting-row"><div class="sr-group"><b>登录记录</b><small>每次登录的账号、时间、IP、设备与设备指纹，可看出是否有陌生设备</small></div><button class="btn" data-act="loginLog">查看</button></div>
+      ${PORTAL && typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>维护管理员（安全金钥）</b><small>给维护人员的隐藏账号，只能用硬件安全金钥登录；在服务器本机或放入登记档案后可登记</small></div><button class="btn" data-act="maintenance">管理</button></div>` : ''}
       ${typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>品牌与登录页</b><small>系统名称、网页标题与图标、登录页说明、页尾公司与版权标注</small></div><button class="btn" data-act="brand">设置</button></div><div class="setting-row"><div class="sr-group"><b>登录防护</b><small>登录失败次数限制与锁定时间；登录页可加上 Cloudflare Turnstile 人机验证</small></div><button class="btn" data-act="loginGuard">设置</button></div>` : ''}
       <div class="setting-row"><div class="sr-group"><b>退出登录</b><small>${CLIENT_MODE ? '退出后可切换账号或服务器地址' : '退出当前账号'}</small></div><button class="btn" data-act="logout">退出登录</button></div>
       <div class="setting-row"><div class="sr-group"><b>服务器</b><small>${esc(SERVER_ADDR)}</small></div><span style="display:flex;gap:8px;align-items:center"><span class="badge green">服务端 v${esc(st.version || '-')}</span>${NATIVE ? `<button class="btn sm" data-act="nativeServer">切换服务器</button>` : ''}</span></div>
@@ -17350,6 +17351,29 @@ function applyBrand(b = globalThis.XERP_BRAND || {}) {
   const sf = document.querySelector('.side-foot');
   if (sf) { sf.querySelector('.brand-copy')?.remove(); if (b.footer || b.copyright) sf.insertAdjacentHTML('beforeend', `<span class="brand-copy" data-i18n-user>${[b.footer, b.copyright].filter(Boolean).map(esc).join('<br>')}</span>`); }
 }
+// Fork: hidden hardware-key maintenance account (src/maintenance-admin.js). Only reachable from the server
+// itself (loopback) or while signed in with a maintenance key — the server gates every call. The operator
+// opens it with the address bar hash #maint, or from Settings when it is reachable.
+async function uxMaintenance() {
+  if (!PORTAL) return toast('维护账号只在多账套入口可用', 'error');
+  let st; try { st = await api('GET', '/api/portal/maintenance'); } catch (e) { return toast('只能在服务器本机，或用维护安全金钥登录后管理', 'error'); }
+  openModal(modalHead('维护管理员（安全金钥）') + `<div class="m-body">
+   <p class="muted">这是给维护人员的隐藏账号：没有密码，只能用硬件安全金钥（YubiKey 等 FIDO2）登录；登录后是全局管理员。可登记多把金钥、日后增删。登录时在登录页点「使用安全金钥登录」并触碰金钥即可，不必输入账号。</p>
+   ${st.enrollOpen ? '' : '<p class="note blue">目前不可登记新金钥。请在服务器本机操作，或在资料目录放入空的 <code>maint-enroll</code> 档案后再试（每放一次可登记一把）。</p>'}
+   <h4>已登记的安全金钥（${st.keys.length}）</h4>
+   ${st.keys.map(k => `<p><b data-i18n-user>${esc(k.name)}</b> · ${esc(k.created.slice(0,10))}${k.lastUsed?' · 最近使用 '+esc(k.lastUsed.slice(0,10)):''} <button class="btn sm danger-text" data-mk-del="${esc(k.id)}">删除</button></p>`).join('') || '<p class="muted">尚未登记。请先登记一把，否则此账号无法登录。</p>'}
+   ${st.enrollOpen ? '<p style="margin-top:12px"><button class="btn primary" id="mkAdd">登记安全金钥</button></p>' : ''}
+   <p class="muted" style="margin-top:12px">忘记带金钥、或全部遗失：在服务器本机打开本页即可重新登记；要清除全部金钥也只能在服务器本机。</p>
+  </div><div class="m-foot"><button class="btn primary" data-act="closeModal">关闭</button></div>`, 'lg');
+  if ($('#mkAdd')) $('#mkAdd').onclick = () => formModal({ title: '登记安全金钥', fields: [{ n: 'name', l: '名称（例如 维护 YubiKey A）', req: 1 }], onSubmit: async v => {
+    const o = await api('POST', '/api/portal/maintenance/enroll/options', {});
+    const c = await navigator.credentials.create({ publicKey: { ...o, challenge: pkBuf(o.challenge), user: { ...o.user, id: pkBuf(o.user.id) }, excludeCredentials: (o.excludeCredentials || []).map(x => ({ ...x, id: pkBuf(x.id) })) } });
+    await api('POST', '/api/portal/maintenance/enroll', { name: v.name, credential: { id: c.id, response: { clientDataJSON: pkB64(c.response.clientDataJSON), attestationObject: pkB64(c.response.attestationObject) } } });
+    toast('已登记安全金钥'); closeModal(); uxMaintenance();
+  } });
+  $$('[data-mk-del]').forEach(b => b.onclick = () => confirmBox('删除这把安全金钥？', async () => { try { await api('DELETE', '/api/portal/maintenance/key/' + b.dataset.mkDel); toast('已删除'); uxMaintenance(); } catch (e) { toast(e.message, 'error'); } }));
+}
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => { if (location.hash === '#maint') { history.replaceState(null, '', location.pathname + location.search); uxMaintenance(); } });
 // Fork: about dialog — version and the dual authorship (original author + this fork), AGPL-3.0.
 function uxAbout() {
   const b = globalThis.XERP_BRAND || {}, name = b.systemName || 'x.erp';
@@ -18080,6 +18104,7 @@ const A = {
   loginLog: () => uxLoginLog(),
   brand: () => uxBrand(),
   about: () => uxAbout(),
+  maintenance: () => uxMaintenance(),
   loginGuard: () => uxLoginGuard(),
   changePwd: () => formModal({title:'修改密码', okText:'确认修改', fields:[
     {n:'old', l:'当前密码', type:'password', req:1}, {n:'pwd', l:'新密码（至少 6 位）', type:'password', req:1}, {n:'pwd2', l:'确认新密码', type:'password', req:1}],

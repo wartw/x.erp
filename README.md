@@ -27,7 +27,7 @@
 - 預設密碼 `admin123` 只能從伺服器本機登入，遠端一律拒絕，改密碼後解除
 - 密碼可長達 256 字元、可用任何符號
 - 登入記錄（帳號、IP、裝置、裝置指紋、新裝置提示）；登入失敗次數鎖定；登入頁可加上 Cloudflare Turnstile 人機驗證，見 [docs/login-security.md](docs/login-security.md)
-- 兩步驟驗證（驗證器 App＋備用碼）與通行金鑰（指紋、臉部、PIN 免密碼登入），見 [docs/login-security.md](docs/login-security.md)
+- 兩步驟驗證（驗證器 App＋備用碼）與通行金鑰（指紋、臉部、PIN 免密碼登入）；可設一個只能用 YubiKey 登入的隱藏維運管理員，見 [docs/login-security.md](docs/login-security.md)
 - 原作者的 WebDAV 網盤備份會上傳未加密的整個資料庫，本 fork 改成異地備份的一種目的地：一律加密，且只允許 https（明文 http 只限本機或內網）
 
 **自訂品牌與區域**

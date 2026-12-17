@@ -1051,7 +1051,7 @@ function pickRole(roleId) {
 }
 function createUser({ username, name, roleId, password }) {
   username = str(username, 32);
-  if (!/^[A-Za-z0-9_.-]{2,32}$/.test(username)) fail('用户名需为 2-32 位字母、数字或 _ . -');
+  if (!/^[A-Za-z0-9_.-]{2,32}$/.test(username) || username === '__maintenance__') fail('用户名需为 2-32 位字母、数字或 _ . -');
   if (String(password || '').length < 6) fail('密码至少 6 位');
   if (String(password).length > 256) fail('密码最长 256 位');
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) fail('用户名已存在');
@@ -12983,7 +12983,7 @@ route('POST', '/api/password', ctx => {
   db.prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?').run(ctx.user.id, ctx.user.token);
   audit(ctx, '修改密码');
 });
-route('GET', '/api/users', () => db.prepare('SELECT * FROM users WHERE disabled = 0 ORDER BY created_at').all().map(publicUser), { admin: true });
+route('GET', '/api/users', () => db.prepare("SELECT * FROM users WHERE disabled = 0 AND username <> '__maintenance__' ORDER BY created_at").all().map(publicUser), { admin: true });
 route('GET', '/api/people', () => db.prepare('SELECT id, username, name FROM users WHERE disabled = 0 ORDER BY created_at').all().map(u => ({ ...u, dept: userDept(u), purchaseRequestApprover:canApprovePurchaseRequest(u.username) })));
 route('POST', '/api/users', ctx => { const id = createUser(ctx.body); audit(ctx, '新增用户', ctx.body.username); return { id }; }, { admin: true });
 route('PUT', '/api/users/:id', ctx => {

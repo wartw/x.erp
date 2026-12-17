@@ -30,7 +30,7 @@ reg.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA busy_timeout = 5000;
   CREATE TABLE IF NOT EXISTS companies (id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, dir TEXT NOT NULL, port INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created TEXT);
-  CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT, salt TEXT, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, created TEXT);
+  CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT, salt TEXT, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, created TEXT, maintenance INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS members (user_id TEXT NOT NULL, company_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', PRIMARY KEY (user_id, company_id));
   CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, company_id TEXT NOT NULL, company_token TEXT NOT NULL, expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS open_api_gateway_calls(id INTEGER PRIMARY KEY,time TEXT,request_id TEXT,path TEXT,ip TEXT,code TEXT);
@@ -67,6 +67,15 @@ const factors = AUTHF.createAuthFactors({ db: reg, verifyPassword: (id, pw) => {
   const a = Buffer.from(hashPwd(String(pw || ''), u.salt).hash, 'hex'), h = Buffer.from(u.hash || '', 'hex');
   return a.length === h.length && crypto.timingSafeEqual(a, h);
 } });
+// Fork: hidden hardware-key maintenance account (src/maintenance-admin.js).
+const MAINTMOD = require('./maintenance-admin');
+try { reg.exec('ALTER TABLE users ADD COLUMN maintenance INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
+const maint = MAINTMOD.createMaintenanceAdmin({
+  dataDir: DATA_DIR, factors,
+  ensureRow: () => { if (!reg.prepare('SELECT 1 FROM users WHERE id = ?').get(MAINTMOD.MAINT_ID)) reg.prepare('INSERT INTO users (id, username, name, salt, hash, admin, created, maintenance) VALUES (?,?,?,?,?,1,?,1)').run(MAINTMOD.MAINT_ID, MAINTMOD.MAINT_USERNAME, MAINTMOD.MAINT_NAME, '', '', new Date().toISOString()); return reg.prepare('SELECT * FROM users WHERE id = ?').get(MAINTMOD.MAINT_ID); },
+  countKeys: () => reg.prepare("SELECT COUNT(*) AS n FROM auth_factors WHERE user_id = ? AND kind = 'passkey'").get(MAINTMOD.MAINT_ID).n,
+});
+const maintKeys = () => reg.prepare("SELECT id, data, created FROM auth_factors WHERE user_id = ? AND kind = 'passkey' ORDER BY created").all(MAINTMOD.MAINT_ID).map(r => { let d = {}; try { d = JSON.parse(r.data); } catch (e) {} return { id: r.id, name: d.name || '安全金钥', created: r.created, lastUsed: d.lastUsed || '' }; });
 const memberOf = (uid, cid) => reg.prepare('SELECT * FROM members WHERE user_id = ? AND company_id = ?').get(uid, cid);
 const canManage = (u, cid) => !!u.admin || (memberOf(u.id, cid) || {}).role === 'admin';
 const memberships = uid => reg.prepare('SELECT c.* FROM members m JOIN companies c ON c.id = m.company_id WHERE m.user_id = ? AND c.enabled = 1').all(uid);
@@ -112,7 +121,7 @@ function companyRolesAndUsers(c) {
   try {
     const roles = db.prepare('SELECT id, name FROM roles ORDER BY rowid').all();
     const roleMap = Object.fromEntries(roles.map(r => [r.id, r.name]));
-    const users = db.prepare('SELECT username, name, role, role_id, disabled FROM users WHERE disabled = 0').all();
+    const users = db.prepare('SELECT username, name, role, role_id, disabled FROM users WHERE disabled = 0').all();  // company db has no maintenance account
     const usersByName = {};
     for (const u of users) {
       usersByName[u.username] = {
@@ -350,7 +359,7 @@ function syncCompanyUsers(c, liveMutation = false, actor = null, targetUsername 
   let db;
   try { db = companyDb(c); } catch (e) { return; }
   try {
-    const rows = db.prepare('SELECT * FROM users WHERE disabled = 0').all();
+    const rows = db.prepare("SELECT * FROM users WHERE disabled = 0 AND username <> '__maintenance__'").all();
     const keep = new Set();
     for (const u of rows) {
       keep.add(u.username);
@@ -569,6 +578,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (!(await portalGuardBefore(req, res, b, 'password'))) return;
       const user = userByName(uname);
+      if (user && user.maintenance) { portalGuardRecord(req, b, uname, false, 'blocked', 'password'); return json(res, 403, { error: '该账号只能用安全金钥登录' }); }
       if (!user) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); portalGuardRecord(req, b, uname, false, 'password', 'password'); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
       const a = Buffer.from(hashPwd(String(b.password || ''), user.salt).hash, 'hex'), h = Buffer.from(user.hash || '', 'hex');
       if (a.length !== h.length || !crypto.timingSafeEqual(a, h)) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); portalGuardRecord(req, b, uname, false, 'password', 'password'); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
@@ -583,6 +593,45 @@ const server = http.createServer(async (req, res) => {
       return finishPortalLogin(res, user, b, portalGuardRecord(req, b, user.username, true, '', 'password'));
     }
     const sess = sessionOf(req);
+    // Fork: hidden hardware-key maintenance account. Enrol from the server (loopback) or a one-time
+    // data/maint-enroll file, or while already signed in with a maintenance key; manage from loopback or
+    // signed in as maintenance. Hidden otherwise (404).
+    if (p.startsWith('/api/portal/maintenance')) {
+      const ip = portalClientIp(req), asMaint = sess && sess.user_id === MAINTMOD.MAINT_ID, rp = AUTHF.rpFrom(req.headers);
+      if (p === '/api/portal/maintenance' && req.method === 'GET') {
+        if (!maint.mayManage(ip, asMaint)) return json(res, 404, { error: '接口不存在' });
+        return json(res, 200, { keys: maintKeys(), enrollOpen: maint.mayEnroll(ip, asMaint), count: maint.countKeys() });
+      }
+      if (p === '/api/portal/maintenance/enroll/options' && req.method === 'POST') {
+        if (!maint.mayEnroll(ip, asMaint)) return json(res, 403, { error: '只能在服务器本机，或放入一次性登记文件后登记安全金钥' });
+        maint.ensureRow();
+        try { return json(res, 200, factors.handle('POST', '/api/auth/passkey/register/options', {}, { userId: MAINTMOD.MAINT_ID, username: MAINTMOD.MAINT_USERNAME, name: MAINTMOD.MAINT_NAME }, rp)); }
+        catch (e) { return json(res, e.status || 400, { error: e.message }); }
+      }
+      if (p === '/api/portal/maintenance/enroll' && req.method === 'POST') {
+        const viaFile = !asMaint && !maint.isLoopback(ip) && maint.enrollFileOpen();
+        if (!maint.mayEnroll(ip, asMaint)) return json(res, 403, { error: '只能在服务器本机，或放入一次性登记文件后登记安全金钥' });
+        maint.ensureRow();
+        const b = await body(req);
+        try { const r = factors.handle('POST', '/api/auth/passkey/register', { credential: b.credential, name: b.name || '安全金钥' }, { userId: MAINTMOD.MAINT_ID, username: MAINTMOD.MAINT_USERNAME, name: MAINTMOD.MAINT_NAME }, rp); maint.enrolled(viaFile); log('登记维护安全金钥', 'ip', ip); return json(res, 200, { keys: maintKeys() }); }
+        catch (e) { return json(res, e.status || 400, { error: e.message }); }
+      }
+      const km = p.match(/^\/api\/portal\/maintenance\/key\/([\w-]+)$/);
+      if (km && req.method === 'DELETE') {
+        if (!maint.mayManage(ip, asMaint)) return json(res, 404, { error: '接口不存在' });
+        if (maint.countKeys() <= 1 && !maint.isLoopback(ip)) return json(res, 400, { error: '这是最后一把金钥，请在服务器本机删除，避免把自己锁在外面' });
+        reg.prepare("DELETE FROM auth_factors WHERE id = ? AND user_id = ? AND kind = 'passkey'").run(km[1], MAINTMOD.MAINT_ID);
+        log('删除维护安全金钥', 'ip', ip);
+        return json(res, 200, { keys: maintKeys() });
+      }
+      if (p === '/api/portal/maintenance' && req.method === 'DELETE') {
+        if (!maint.isLoopback(ip)) return json(res, 403, { error: '只能在服务器本机清除所有维护金钥' });
+        reg.prepare("DELETE FROM auth_factors WHERE user_id = ? AND kind = 'passkey'").run(MAINTMOD.MAINT_ID);
+        log('清除所有维护安全金钥');
+        return json(res, 200, { keys: [] });
+      }
+      return json(res, 404, { error: '接口不存在' });
+    }
     if (p.startsWith('/api/auth/')) return portalAuthFactors(req, res, p, sess);
     // Fork: sign-in records (admins: everyone; others: their own) and sign-in protection settings (global admins).
     if (p === '/api/portal/login-log' && req.method === 'GET') {
@@ -772,7 +821,7 @@ const server = http.createServer(async (req, res) => {
       if (!me.admin && (!mine || mine.role !== 'admin')) return json(res, 403, { error: '只有管理员能分配账套权限' });
       const b = await body(req);
       const username = String(b.username || '').trim();
-      if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username)) return json(res, 400, { error: '用户名只能是 2-32 位字母、数字、. _ -' });
+      if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username) || username === MAINTMOD.MAINT_USERNAME) return json(res, 400, { error: '用户名只能是 2-32 位字母、数字、. _ -' });
       let user = userByName(username);
       const isNewUser = !user;
       const newPwd = String(b.password || '');
@@ -869,7 +918,7 @@ const server = http.createServer(async (req, res) => {
       if (!c) return json(res, 404, { error: '公司不存在' });
       if (!canManage(me, c.id)) return json(res, 403, { error: '只有管理员能管理成员' });
       const username = String(b.username || '').trim();
-      if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username)) return json(res, 400, { error: '用户名只能是 2-32 位字母、数字、. _ -' });
+      if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username) || username === MAINTMOD.MAINT_USERNAME) return json(res, 400, { error: '用户名只能是 2-32 位字母、数字、. _ -' });
       let user = userByName(username);
       const newPwd = String(b.password || ''), existed = !!user;
       if (newPwd && pwdProblem(newPwd)) return json(res, 400, { error: pwdProblem(newPwd) });

@@ -13,6 +13,7 @@
 !src/zip-lite.js
 !src/login-guard.js
 !src/branding.js
+!src/maintenance-admin.js
 !extensions/
 !src/archive.js
 !src/auth-factors.js
