@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "2.22.1",
-  "publishedAt": "2026-12-17T12:38:00+08:00",
+  "publishedAt": "2026-12-17T12:38:11+08:00",
   "notes": [
     "同步原作者 v2.22.1（多門市、採購合批、批次電子面單、多級儲位、西班牙文介面等）",
     "WebDAV 網盤改為加密異地備份",
@@ -41,6 +41,16 @@
       "file": "xerp-scanner-2.22.1-android.apk",
       "kind": "apk",
       "versionCode": 2220100
+    },
+    "docker": {
+      "version": "2.22.1",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:2.22.1",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v2.22.1/xerp-2.22.1-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v2.22.1/xerp-2.22.1-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
     }
   }
 }
