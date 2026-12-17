@@ -1,61 +1,32 @@
 {
   "schema": 1,
-  "latest": "2.22.1.1",
-  "publishedAt": "2026-12-17T14:32:27+08:00",
+  "latest": "2.22.1.2",
+  "publishedAt": "2026-12-17T14:58:34+08:00",
   "notes": [
-    "修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）",
-    "網址列預覽不再出現簡體",
-    "S3 備份直接選 AWS S3、Cloudflare R2、Vultr",
-    "登入記錄、登入失敗鎖定、Cloudflare Turnstile",
-    "品牌與登入頁自訂",
-    "中國大陸專用功能可開關",
-    "雙作者標記",
-    "隱藏維護管理員（YubiKey）"
+    "第三方帳號登入（Google／LINE／Facebook，只綁定）",
+    "二次驗證政策（未驗證裝置才需第二因素、管理員強制、通行金鑰可當第二因素）",
+    "維護管理員可限定各帳套能用的模組，一般管理員不可超出",
+    "登入人機驗證新增 Google reCAPTCHA v2",
+    "CI 升級 Node 24"
   ],
   "packages": {
-    "fnos": {
-      "version": "2.22.1.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1.fpk",
-      "sha256": "3ab73f76b4a375d96d8308f427a7428c6f40eff055ac1a38932cec26af451606",
-      "size": 2063574,
-      "file": "xerp-2.22.1.1.fpk",
-      "kind": "fpk"
-    },
-    "windows": {
-      "version": "2.22.1.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1-windows-x64-setup.exe",
-      "sha256": "dbc2bceb30d9de0a7bd0cbf57659eedfe8711399ad7cb4a8d69285a8866c2acf",
-      "size": 24666380,
-      "file": "xerp-2.22.1.1-windows-x64-setup.exe",
-      "kind": "exe"
-    },
     "android": {
-      "version": "2.22.1.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1-android.apk",
-      "sha256": "8d48680c7271adf2077faf04ef044ce948114a76461df09f46013707ba536ebb",
+      "version": "2.22.1.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.2/xerp-2.22.1.2-android.apk",
+      "sha256": "485723c521d1d5e2f2f1cdeaeb839cf49c9d059df409ac88af00c0888cf9d609",
       "size": 287521,
-      "file": "xerp-2.22.1.1-android.apk",
+      "file": "xerp-2.22.1.2-android.apk",
       "kind": "apk",
-      "versionCode": 2220101
+      "versionCode": 2220102
     },
     "scanner": {
-      "version": "2.22.1.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-scanner-2.22.1.1-android.apk",
-      "sha256": "26256f74dcf7eba3b7db08be0c85257e088f83375b8ecbb85d845d12cb607b05",
+      "version": "2.22.1.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.2/xerp-scanner-2.22.1.2-android.apk",
+      "sha256": "ea1db35f4873156d1f510ba17160cf62f51bc6bc1fdfb805e77c30b18bf0eb52",
       "size": 799592,
-      "file": "xerp-scanner-2.22.1.1-android.apk",
+      "file": "xerp-scanner-2.22.1.2-android.apk",
       "kind": "apk",
-      "versionCode": 2220101
-    },
-    "docker": {
-      "version": "2.22.1.1",
-      "kind": "docker",
-      "image": "ghcr.io/wartw/xerp:2.22.1.1",
-      "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1-docker-amd64.tar.gz",
-        "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1-docker-arm64.tar.gz"
-      ],
-      "note": "也可以下载离线包 docker load"
+      "versionCode": 2220102
     }
   }
 }
