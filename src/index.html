@@ -1097,7 +1097,7 @@ const pkBuf = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/
 const passkeyUsable = () => !!(window.PublicKeyCredential && window.isSecureContext && !/^[\d.]+$|:/.test(location.hostname));
 // Fork: device ID and fingerprint sent with every sign-in (shown in the sign-in records), and Cloudflare
 // Turnstile on the login page when the administrator turned it on (src/login-guard.js).
-let TURNSTILE_KEY = '', TS_TOKEN = '', TS_WIDGET = null;
+let TURNSTILE_KEY = '', TS_TOKEN = '', TS_WIDGET = null, CAPTCHA_PROVIDER = '';
 function deviceInfo() {
   let id = LS.get('deviceId', '');
   if (!/^[\w-]{16,64}$/.test(id)) { id = String(typeof safeUUID === 'function' ? safeUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^\w-]/g, ''); LS.set('deviceId', id); }
@@ -1108,12 +1108,21 @@ function deviceInfo() {
   return { id, fp: h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0') };
 }
 function loginExtras() { return { device: deviceInfo(), ...(TS_TOKEN ? { turnstile: TS_TOKEN } : {}) }; }
-function turnstileReset() { TS_TOKEN = ''; try { if (TS_WIDGET != null && window.turnstile) window.turnstile.reset(TS_WIDGET); } catch (e) {} }
-function setupTurnstile(key) {
-  TURNSTILE_KEY = key || '';
-  let box = $('#lTurnstile');
-  if (!TURNSTILE_KEY) { if (box) box.remove(); return; }
-  if (!box) { box = document.createElement('div'); box.id = 'lTurnstile'; box.style.cssText = 'margin:6px 0 10px;min-height:65px;display:flex;justify-content:center'; $('#lBtn').before(box); }
+function turnstileReset() { TS_TOKEN = ''; try { if (CAPTCHA_PROVIDER === 'recaptcha' && window.grecaptcha && TS_WIDGET != null) window.grecaptcha.reset(TS_WIDGET); else if (TS_WIDGET != null && window.turnstile) window.turnstile.reset(TS_WIDGET); } catch (e) {} }
+const captchaLang = () => ({ 'zh-TW': 'zh-TW', 'zh-CN': 'zh-CN', en: 'en', es: 'es' })[globalThis.XerpI18n?.getLanguage?.()] || '';
+// Fork: the human check on the login page is Cloudflare Turnstile or Google reCAPTCHA v2, by provider.
+function setupTurnstile(key, provider = 'turnstile') {  // name kept; dispatches by provider
+  TURNSTILE_KEY = key || ''; CAPTCHA_PROVIDER = key ? provider : ''; TS_TOKEN = ''; TS_WIDGET = null;
+  let box = $('#lTurnstile'); if (box) box.remove();
+  if (!TURNSTILE_KEY) return;
+  box = document.createElement('div'); box.id = 'lTurnstile'; box.style.cssText = 'margin:6px 0 10px;min-height:65px;display:flex;justify-content:center'; $('#lBtn').before(box);
+  if (provider === 'recaptcha') {
+    const render = () => { if (TS_WIDGET != null || !(window.grecaptcha && window.grecaptcha.render)) return; TS_WIDGET = window.grecaptcha.render('lTurnstile', { sitekey: TURNSTILE_KEY, theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', callback: t => { TS_TOKEN = t; }, 'expired-callback': () => { TS_TOKEN = ''; }, 'error-callback': () => { TS_TOKEN = ''; } }); };
+    window.onXerpRecaptcha = render;
+    if (window.grecaptcha && window.grecaptcha.render) return render();
+    if (!document.getElementById('gReCaptchaJs')) { const sc = document.createElement('script'); sc.id = 'gReCaptchaJs'; sc.async = true; sc.src = 'https://www.google.com/recaptcha/api.js?render=explicit&onload=onXerpRecaptcha&hl=' + encodeURIComponent(captchaLang()); document.head.appendChild(sc); }
+    return;
+  }
   const render = () => { if (TS_WIDGET != null || !window.turnstile) return; TS_WIDGET = window.turnstile.render('#lTurnstile', { sitekey: TURNSTILE_KEY, language: ({ 'zh-TW': 'zh-tw', 'zh-CN': 'zh-cn', en: 'en', es: 'es' })[globalThis.XerpI18n?.getLanguage?.()] || 'auto',
     theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', callback: t => { TS_TOKEN = t; }, 'expired-callback': () => { TS_TOKEN = ''; }, 'error-callback': () => { TS_TOKEN = ''; } }); };
   if (window.turnstile) return render();
@@ -1240,7 +1249,7 @@ async function boot() {
       if (pr0.ok) {
         const pd = await pr0.json();
         if (pd && pd.defaultPwd === false && $('#loginHint')) $('#loginHint').style.display = 'none';
-        if (pd && pd.turnstileSiteKey) setupTurnstile(pd.turnstileSiteKey);
+        if (pd && pd.captchaSiteKey) setupTurnstile(pd.captchaSiteKey, pd.captchaProvider);
       }
     } catch (e) {}
   }
@@ -1248,7 +1257,7 @@ async function boot() {
     const pr = await fetch('/api/portal/info');
     if (pr.ok) {
       PORTAL = await pr.json();
-      setupTurnstile(PORTAL.turnstileSiteKey || '');
+      setupTurnstile(PORTAL.captchaSiteKey || '', PORTAL.captchaProvider || 'turnstile');
       if (PORTAL.multi && !PORTAL.hideCompanySelect && (PORTAL.companies || []).length) {
         $('#coBox').style.display = '';
         const defCo = LS.get('defaultCompany', '');
@@ -17432,7 +17441,7 @@ async function uxLoginLog(state = {}) {
 }
 async function uxLoginGuard() {
   let c; try { c = await api('GET', guardBase() + '/login-guard'); } catch (e) { return toast(e.message, 'error'); }
-  const t = c.turnstile || {};
+  const t = c.turnstile || {}, rc = c.recaptcha || {}, cp = c.captchaProvider || 'none';
   openModal(modalHead('登录防护') + `<div class="m-body"><h4>失败次数限制</h4>
    <p class="muted">在「统计时间」内失败达到任一上限，就锁定一段时间；账号成功登录后重新计算。先按「同一账号＋同一 IP」计算，别人输错密码不会锁住你。</p>
    <div class="form-grid"><label class="field"><span>同一账号、同一 IP 最多失败次数</span><input class="input" id="lgAcct" type="number" min="1" max="100" value="${c.maxPerAccount}"></label>
@@ -17441,20 +17450,27 @@ async function uxLoginGuard() {
    <label class="field"><span>统计时间（分钟）</span><input class="input" id="lgWin" type="number" min="1" max="1440" value="${c.windowMin}"></label>
    <label class="field"><span>锁定时间（分钟）</span><input class="input" id="lgLock" type="number" min="1" max="1440" value="${c.lockMin}"></label>
    <label class="field"><span>登录记录保留天数</span><input class="input" id="lgKeep" type="number" min="7" max="3650" value="${c.keepDays}"></label></div>
-   <h4>Cloudflare Turnstile 人机验证</h4>
-   <p class="muted">在 Cloudflare 控制台 → Turnstile 新增网站（填写本系统的网域），取得 Site Key 与 Secret Key。启用后登录页会显示验证，服务器会向 Cloudflare 核对验证结果（只送出验证码与登录者 IP）。</p>
-   <label><input type="checkbox" id="lgTsOn" ${t.enabled ? 'checked' : ''}> 启用</label>
-   <div class="form-grid"><label class="field"><span>Site Key</span><input class="input" id="lgTsSite" value="${esc(t.siteKey || '')}" autocomplete="off"></label>
-   <label class="field"><span>Secret Key</span><input class="input" id="lgTsSecret" type="password" autocomplete="new-password" placeholder="${t.secretKeySet ? '已设置，留空不修改' : ''}"></label></div>
-   <p class="muted">提醒：启用后每次登录都需要能连到 Cloudflare；网域与 Site Key 不符时会无法登录，可先用无痕视窗测试。</p></div>
+   <h4>登录页人机验证</h4>
+   <p class="muted">登录页加上人机验证，挡住自动化尝试。择一启用：Cloudflare Turnstile 或 Google reCAPTCHA v2。服务器每次登录会向对应服务核对（只送出验证码与登录者 IP）。启用后每次登录都需要能连到该服务；网域与 Site Key 不符时会无法登录，可先用无痕视窗测试。</p>
+   <label class="field"><span>验证方式</span><select class="select" id="lgCap"><option value="none" ${cp==='none'?'selected':''}>不启用</option><option value="turnstile" ${cp==='turnstile'?'selected':''} translate="no">Cloudflare Turnstile</option><option value="recaptcha" ${cp==='recaptcha'?'selected':''} translate="no">Google reCAPTCHA v2</option></select></label>
+   <div id="lgCapTs" class="form-grid"><div class="field span2 sub-t">Cloudflare 控制台 → Turnstile 新增网站取得金钥</div>
+    <label class="field"><span>Turnstile Site Key</span><input class="input" id="lgTsSite" value="${esc(t.siteKey || '')}" autocomplete="off"></label>
+    <label class="field"><span>Turnstile Secret Key</span><input class="input" id="lgTsSecret" type="password" autocomplete="new-password" placeholder="${t.secretKeySet ? '已设置，留空不修改' : ''}"></label></div>
+   <div id="lgCapRc" class="form-grid"><div class="field span2 sub-t">Google reCAPTCHA 管理台建立 v2「我不是机器人」网站取得金钥</div>
+    <label class="field"><span>reCAPTCHA Site Key</span><input class="input" id="lgRcSite" value="${esc(rc.siteKey || '')}" autocomplete="off"></label>
+    <label class="field"><span>reCAPTCHA Secret Key</span><input class="input" id="lgRcSecret" type="password" autocomplete="new-password" placeholder="${rc.secretKeySet ? '已设置，留空不修改' : ''}"></label></div></div>
    <div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="lgSave">保存</button></div>`, 'lg');
   $('#lgSave').onclick = async () => {
     try {
       await api('PUT', guardBase() + '/login-guard', { maxPerAccount: +$('#lgAcct').value, maxPerAccountAll: +$('#lgAcctAll').value, maxPerIp: +$('#lgIp').value, windowMin: +$('#lgWin').value, lockMin: +$('#lgLock').value, keepDays: +$('#lgKeep').value,
-        turnstile: { enabled: $('#lgTsOn').checked, siteKey: $('#lgTsSite').value.trim(), secretKey: $('#lgTsSecret').value.trim() } });
+        captchaProvider: $('#lgCap').value,
+        turnstile: { siteKey: $('#lgTsSite').value.trim(), secretKey: $('#lgTsSecret').value.trim() },
+        recaptcha: { siteKey: $('#lgRcSite').value.trim(), secretKey: $('#lgRcSecret').value.trim() } });
       closeModal(); toast('登录防护已保存');
     } catch (e) { toast(e.message, 'error'); }
   };
+  const capShow = () => { const v = $('#lgCap').value; $('#lgCapTs').style.display = v === 'turnstile' ? '' : 'none'; $('#lgCapRc').style.display = v === 'recaptcha' ? '' : 'none'; };
+  $('#lgCap').onchange = capShow; capShow();
 }
 async function uxAuthFactors(){
  const st=await api('GET','/api/auth/factors');

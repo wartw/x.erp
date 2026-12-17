@@ -43,7 +43,7 @@
 系統設定 → 登入防護（只有管理員；多帳套時是全域管理員）。
 
 - **失敗次數限制**：在統計時間內（預設 15 分鐘），同一個帳號從同一個 IP 失敗 8 次、同一個帳號合計失敗 20 次、或同一個 IP 合計失敗 30 次，就鎖定 15 分鐘；鎖定期間連正確的密碼也不能登入。帳號成功登入後重新計算。次數與時間都可以調整。限制依登入記錄計算，重開服務也不會歸零。
-- **Cloudflare Turnstile**：到 Cloudflare 控制台 → Turnstile 新增網站（填這套系統的網域），取得 Site Key 與 Secret Key，填入並啟用。之後登入頁會顯示人機驗證，伺服器每次登入都會向 Cloudflare 核對（只送出驗證權杖與登入者 IP）。
+- **人機驗證（Cloudflare Turnstile 或 Google reCAPTCHA v2）**：擇一啟用。Turnstile 到 Cloudflare 控制台 → Turnstile 新增網站取得金鑰；reCAPTCHA 到 Google reCAPTCHA 管理台建立 v2「我不是機器人」網站取得金鑰。填入 Site Key 與 Secret Key 並選定後，登入頁會顯示人機驗證，伺服器每次登入都會向對應服務核對（只送出驗證權杖與登入者 IP）。
   - 啟用後每次登入都要能連到 Cloudflare。網域和 Site Key 不符時任何人都無法登入，建議先開一個無痕視窗測試，原本的視窗不要登出。
   - 萬一被鎖在外面：在伺服器本機用 `sqlite3` 刪掉設定即可（入口是資料目錄的 `registry.db`，單一帳套是 `erp.db`）：`DELETE FROM login_guard_conf;`
 

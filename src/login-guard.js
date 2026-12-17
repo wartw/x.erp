@@ -13,6 +13,9 @@ const crypto = require('crypto');
 
 const DEFAULTS = { maxPerAccount: 8, maxPerAccountAll: 20, maxPerIp: 30, windowMin: 15, lockMin: 15, keepDays: 180, turnstile: { enabled: false, siteKey: '', secretKey: '' } };
 const TURNSTILE_URL = () => process.env.XERP_TURNSTILE_URL || 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const RECAPTCHA_URL = () => process.env.XERP_RECAPTCHA_URL || 'https://www.google.com/recaptcha/api/siteverify';
+// The human check: Cloudflare Turnstile or Google reCAPTCHA (v2 checkbox). One provider is active at a time.
+const CAPTCHA = { turnstile: { url: TURNSTILE_URL, label: 'Turnstile' }, recaptcha: { url: RECAPTCHA_URL, label: 'reCAPTCHA' } };
 const int = (v, d, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
 
 class GuardError extends Error { constructor(message, status = 400, extra) { super(message); this.status = status; this.extra = extra; } }
@@ -57,28 +60,39 @@ function createLoginGuard({ db, log = () => {} }) {
   const LOCKED = 'locked';
   function conf() {
     let c = {}; try { c = JSON.parse(S.conf.get()?.v || '{}'); } catch (e) {}
-    const t = c.turnstile || {};
+    const t = c.turnstile || {}, rc = c.recaptcha || {};
+    const provider = ['turnstile', 'recaptcha'].includes(c.captchaProvider) ? c.captchaProvider : (t.enabled ? 'turnstile' : 'none');
     return {
+      captchaProvider: provider,
       maxPerAccount: int(c.maxPerAccount, DEFAULTS.maxPerAccount, 1, 100), maxPerAccountAll: int(c.maxPerAccountAll, DEFAULTS.maxPerAccountAll, 1, 1000), maxPerIp: int(c.maxPerIp, DEFAULTS.maxPerIp, 1, 1000),
       windowMin: int(c.windowMin, DEFAULTS.windowMin, 1, 1440), lockMin: int(c.lockMin, DEFAULTS.lockMin, 1, 1440), keepDays: int(c.keepDays, DEFAULTS.keepDays, 7, 3650),
-      turnstile: { enabled: !!t.enabled, siteKey: String(t.siteKey || ''), secretKey: String(t.secretKey || '') },
+      turnstile: { enabled: provider === 'turnstile', siteKey: String(t.siteKey || ''), secretKey: String(t.secretKey || '') },
+      recaptcha: { enabled: provider === 'recaptcha', siteKey: String(rc.siteKey || ''), secretKey: String(rc.secretKey || '') },
     };
   }
-  const publicConf = () => { const c = conf(); return { ...c, turnstile: { enabled: c.turnstile.enabled, siteKey: c.turnstile.siteKey, secretKeySet: !!c.turnstile.secretKey } }; };
+  const activeCaptcha = c => c.captchaProvider === 'recaptcha' ? c.recaptcha : c.captchaProvider === 'turnstile' ? c.turnstile : null;
+  const mask = x => ({ enabled: x.enabled, siteKey: x.siteKey, secretKeySet: !!x.secretKey });
+  const publicConf = () => { const c = conf(); return { ...c, turnstile: mask(c.turnstile), recaptcha: mask(c.recaptcha) }; };
   function saveConf(b = {}) {
-    const old = conf(), t = b.turnstile || {};
+    const old = conf(), t = b.turnstile || {}, rc = b.recaptcha || {};
+    const keep = (nv, ov, limit) => nv === undefined ? ov : String(nv).trim().slice(0, limit);
+    const provider = ['turnstile', 'recaptcha', 'none'].includes(b.captchaProvider) ? b.captchaProvider : old.captchaProvider;
     const next = {
+      captchaProvider: provider,
       maxPerAccount: int(b.maxPerAccount, old.maxPerAccount, 1, 100), maxPerAccountAll: int(b.maxPerAccountAll, old.maxPerAccountAll, 1, 1000), maxPerIp: int(b.maxPerIp, old.maxPerIp, 1, 1000),
       windowMin: int(b.windowMin, old.windowMin, 1, 1440), lockMin: int(b.lockMin, old.lockMin, 1, 1440), keepDays: int(b.keepDays, old.keepDays, 7, 3650),
-      turnstile: { enabled: !!(t.enabled ?? old.turnstile.enabled), siteKey: String(t.siteKey ?? old.turnstile.siteKey).trim().slice(0, 100), secretKey: t.secretKey ? String(t.secretKey).trim().slice(0, 200) : old.turnstile.secretKey },
+      turnstile: { siteKey: keep(t.siteKey, old.turnstile.siteKey, 100), secretKey: t.secretKey ? String(t.secretKey).trim().slice(0, 400) : old.turnstile.secretKey },
+      recaptcha: { siteKey: keep(rc.siteKey, old.recaptcha.siteKey, 100), secretKey: rc.secretKey ? String(rc.secretKey).trim().slice(0, 400) : old.recaptcha.secretKey },
     };
-    if (next.turnstile.siteKey && !/^[\w-]{10,100}$/.test(next.turnstile.siteKey)) throw new GuardError('Turnstile Site Key 格式不正确');
-    if (next.turnstile.enabled && (!next.turnstile.siteKey || !next.turnstile.secretKey)) throw new GuardError('启用 Turnstile 需要填写 Site Key 与 Secret Key');
+    for (const [k, label] of [['turnstile', 'Turnstile'], ['recaptcha', 'reCAPTCHA']]) {
+      if (next[k].siteKey && !/^[\w-]{10,100}$/.test(next[k].siteKey)) throw new GuardError(label + ' Site Key 格式不正确');
+      if (provider === k && (!next[k].siteKey || !next[k].secretKey)) throw new GuardError('启用 ' + label + ' 需要填写 Site Key 与 Secret Key');
+    }
     S.setConf.run(JSON.stringify(next));
     return publicConf();
   }
   // What the login page needs before signing in.
-  const loginPage = () => { const c = conf(); return c.turnstile.enabled && c.turnstile.siteKey ? { turnstileSiteKey: c.turnstile.siteKey } : {}; };
+  const loginPage = () => { const c = conf(), a = activeCaptcha(c); return a && a.siteKey ? { captchaProvider: c.captchaProvider, captchaSiteKey: a.siteKey, ...(c.captchaProvider === 'turnstile' ? { turnstileSiteKey: a.siteKey } : {}) } : {}; };
 
   const since = min => new Date(Date.now() - min * 60e3).toISOString();
   // Throws 429 while the account or the IP address is locked.
@@ -90,19 +104,20 @@ function createLoginGuard({ db, log = () => {} }) {
     const wait = Math.max(waitUI, waitU, waitI);
     if (wait > 0) throw new GuardError(`登录失败次数过多，请 ${wait} 分钟后再试`, 429, { retryAfterMin: wait });
   }
-  async function verifyTurnstile(token, ip) {
-    const c = conf();
-    if (!c.turnstile.enabled || !c.turnstile.secretKey) return true;
+  async function verifyCaptcha(token, ip) {
+    const c = conf(), a = activeCaptcha(c);
+    if (!a || !a.secretKey) return true;
     if (!token) throw new GuardError('请先完成人机验证', 400, { turnstile: true });
     let j = null;
     try {
-      const r = await fetch(TURNSTILE_URL(), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(10000),
-        body: new URLSearchParams({ secret: c.turnstile.secretKey, response: String(token).slice(0, 2048), ...(ip ? { remoteip: String(ip) } : {}), idempotency_key: crypto.randomUUID() }) });
+      const r = await fetch(CAPTCHA[c.captchaProvider].url(), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(10000),
+        body: new URLSearchParams({ secret: a.secretKey, response: String(token).slice(0, 4096), ...(ip ? { remoteip: String(ip) } : {}), ...(c.captchaProvider === 'turnstile' ? { idempotency_key: crypto.randomUUID() } : {}) }) });
       j = await r.json();
-    } catch (e) { log('Turnstile 验证失败：' + e.message); throw new GuardError('人机验证服务暂时无法连接，请稍后再试', 503, { turnstile: true }); }
+    } catch (e) { log('人机验证失败：' + e.message); throw new GuardError('人机验证服务暂时无法连接，请稍后再试', 503, { turnstile: true }); }
     if (!j || !j.success) throw new GuardError('人机验证未通过，请重试', 400, { turnstile: true, codes: (j && j['error-codes']) || [] });
     return true;
   }
+  const verifyTurnstile = verifyCaptcha;  // name kept for existing callers
   function record({ username, ok, reason = '', method = 'password', ip = '', ua = '', deviceId = '', fingerprint = '', company = '' }) {
     try {
       const u = String(username || '').toLowerCase().slice(0, 64), did = String(deviceId || '').replace(/[^\w-]/g, '').slice(0, 64), fp = String(fingerprint || '').replace(/[^\w-]/g, '').slice(0, 64);
@@ -126,7 +141,7 @@ function createLoginGuard({ db, log = () => {} }) {
     const rows = db.prepare('SELECT id, at, username, ok, reason, method, ip, device, ua, device_id AS deviceId, fingerprint, new_device AS newDevice, company FROM login_log' + w + ' ORDER BY id DESC LIMIT ? OFFSET ?').all(...args, size, (page - 1) * size);
     return { total, page, size, rows: rows.map(r => ({ ...r, ok: !!r.ok, newDevice: !!r.newDevice })) };
   }
-  return { conf, publicConf, saveConf, loginPage, check, verifyTurnstile, record, lockedAttempt, list, GuardError };
+  return { conf, publicConf, saveConf, loginPage, check, verifyTurnstile, verifyCaptcha, record, lockedAttempt, list, GuardError };
 }
 
 // Values the login page sends about the browser (see deviceInfo() in index.html).
