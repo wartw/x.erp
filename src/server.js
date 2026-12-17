@@ -20,7 +20,10 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.1.1';
+const VERSION = '2.22.1.2';
+// Fork: shared secret the portal passes to its company children, so only the portal (acting for the
+// maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
+const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
 const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
@@ -522,16 +525,25 @@ if (getMeta('permsVersion', 1) < 7) {
   setMeta('permsVersion', 7);
 }
 const rawPerms = u => { if (u.role === 'admin') return PERM_KEYS; const r = u.role_id && roleById.get(u.role_id); return r ? rolePerms(r) : []; };
+// Fork: the maintenance admin (via the portal) may cap which modules a company can use; the normal settings
+// can never exceed it. null = no cap (every module allowed). See src/maintenance-admin.js / AGENTS.md.
+function moduleCap() {
+  const c = getMeta('settings', {}).moduleCap;
+  if (!Array.isArray(c) || !c.length) return null;
+  const f = c.filter(m => m in MODULES);
+  return f.length ? f : null;
+}
 function enabledModules() {
   const s = getMeta('settings', {});
+  const cap = moduleCap(), capf = list => cap ? (list.filter(m => cap.includes(m)).length ? list.filter(m => cap.includes(m)) : cap) : list;
   const m = s.modules;
-  if (!Array.isArray(m) || !m.length) return DEFAULT_MODULES;
+  if (!Array.isArray(m) || !m.length) return capf(DEFAULT_MODULES);
   if (!s.modulesCustom) {
     const set = new Set(m);
     if (set.has('sales') || set.has('inventory') || set.has('finance')) { set.add('engineering'); set.add('repairs'); }
-    return [...set];
+    return capf([...set]);
   }
-  return m;
+  return capf(m);
 }
 function canNegStock() {
   const s = getMeta('settings', {});
@@ -9516,6 +9528,25 @@ async function guardedLogin(ctx, method, run) {
   return newDevice ? { ...r, newDevice: true } : r;
 }
 route('POST', '/api/login', ctx => guardedLogin(ctx, 'password', () => login(ctx, ctx.body)), { auth: false });
+// Fork: the maintenance admin's module cap, read/written only through the portal (shared secret). A normal
+// admin never reaches this; the cap is enforced in enabledModules() and the /api/settings modules write.
+function fromPortalMaint(ctx) {
+  const got = String(ctx.headers['x-xerp-portal-secret'] || '');
+  if (!PORTAL_SECRET || got.length !== PORTAL_SECRET.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(PORTAL_SECRET));
+}
+route('GET', '/api/module-cap', ctx => { if (!fromPortalMaint(ctx)) fail('无权存取', 403); return { cap: moduleCap(), modules: MODULES, enabled: enabledModules() }; }, { auth: false });
+route('PUT', '/api/module-cap', ctx => {
+  if (!fromPortalMaint(ctx)) fail('无权存取', 403);
+  const s = getMeta('settings', {});
+  const list = Array.isArray(ctx.body.modules) ? [...new Set(ctx.body.modules.filter(m => m in MODULES))] : null;
+  if (list && list.length) s.moduleCap = list; else delete s.moduleCap;  // empty / none = lift the cap
+  // Keep the saved module selection within the new cap so enabledModules stays consistent.
+  if (s.moduleCap && Array.isArray(s.modules)) { const within = s.modules.filter(m => s.moduleCap.includes(m)); if (within.length) s.modules = within; }
+  setMeta('settings', s);
+  return { cap: moduleCap() };
+}, { auth: false });
+
 // Fork: branding (src/branding.js). Started by the portal (XERP_BRAND_FILE set), the brand belongs to the whole
 // installation and only the portal's global administrators change it (/api/portal/brand).
 const brand = BRANDING.createBranding(process.env.XERP_BRAND_FILE || path.join(DATA_DIR, 'brand.json'));
@@ -9685,7 +9716,7 @@ function apiDataDelta(baseHash, c) {
   return '{' + out.join(',') + '}';
 }
 const apiDataHead = ctx => ({
-  version: VERSION, settings: { ...publicSettings(ctx), modules: enabledModules(), platform: PLAT },
+  version: VERSION, settings: { ...publicSettings(ctx), modules: enabledModules(), moduleCap: moduleCap(), platform: PLAT },
   user: { ...publicUser(ctx.user), dept: userDept(ctx.user), perms: [...ctx.perms], allowedStores: (() => { const s = userStoreScope(ctx); return s ? [...s] : null; })() },
   meta: { ecommerce: EC_SCHEMA, modules: MODULES, perms: PERMS, docTypes: DOC_TYPES, expCats: EXP_CATS, defaultWh: DEFAULT_WH, provinces: PROVINCES, regions: REGIONS, businessDate:today(), serverTime:new Date().toISOString(), timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone }
 });
@@ -9728,8 +9759,9 @@ route('PUT', '/api/settings', ctx => {
   if(b.agriApproval){if(typeof b.agriApproval.farm!=='boolean'||typeof b.agriApproval.grain!=='boolean')fail('农业粮食审批开关不正确');s.agriApproval={farm:b.agriApproval.farm,grain:b.agriApproval.grain};changes.push('农业粮食审批配置');}
   if (b.purchaseFlow && typeof b.purchaseFlow === 'object') { s.purchaseFlow = cleanPurchaseFlow(b.purchaseFlow); changes.push('采购单默认会签流程已更新'); }
   if (Array.isArray(b.modules)) {
-    s.modules = b.modules.filter(m => m in MODULES);
-    if (!s.modules.length) fail('至少启用一个模块');
+    const cap = moduleCap();  // Fork: cannot enable a module the maintenance admin has disallowed.
+    s.modules = b.modules.filter(m => m in MODULES && (!cap || cap.includes(m)));
+    if (!s.modules.length) fail(cap ? '请至少启用一个维护管理员允许的模块' : '至少启用一个模块');
     s.modulesCustom = true;
     changes.push('启用模块：' + s.modules.map(m => MODULES[m]).join('、'));
   }
