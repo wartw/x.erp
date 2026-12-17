@@ -8,7 +8,7 @@
 本儲存庫（wartw/x.erp）是 [Zyc009234/x.erp](https://github.com/Zyc009234/x.erp) 的 fork，會持續同步原作者的更新（同步前先做資安檢查），差異如下。安裝包一律從本儲存庫的 [GitHub Releases](https://github.com/wartw/x.erp/releases) 下載；原作者的官網、線上演示與 FnDepot 應用源分發的是原版，不要混用。
 
 **語言**
-- 介面預設繁體中文（台灣用語），可切換簡體中文、English；README 與文件以繁體撰寫
+- 介面預設繁體中文（台灣用語），可切換簡體中文、English、Español；README 與文件以繁體撰寫
 - Android 兩個 App（主程式、掃碼盤點）也是台灣繁體；掃碼 App 收到的伺服器錯誤訊息同樣是繁體
 - 系統預設值跟著介面語言，例如預設帳套「預設公司」、管理員名稱、列印簽名欄（製單、經手、倉管、領用／收貨人）
 - 系統自己寫進資料庫的名稱也是繁體：管理員、內建角色、主倉庫、預設資金帳戶、預設單位「個」；從舊版升級會自動改名（先備份，自己改過的名稱不動）
@@ -26,13 +26,13 @@
 **資安強化**
 - 預設密碼 `admin123` 只能從伺服器本機登入，遠端一律拒絕，改密碼後解除
 - 兩步驟驗證（驗證器 App＋備用碼）與通行金鑰（指紋、臉部、PIN 免密碼登入），見 [docs/login-security.md](docs/login-security.md)
-- 原作者的 WebDAV 網盤備份只允許 https（明文 http 只限本機或內網），因為整個資料庫和密碼都在同一個請求裡
+- 原作者的 WebDAV 網盤備份會上傳未加密的整個資料庫，本 fork 改成異地備份的一種目的地：一律加密，且只允許 https（明文 http 只限本機或內網）
 
 **訊息通知**
 - 每日經營提醒除了群機器人、郵件，新增 Telegram（貼上機器人 Token 後按「自動設定」就會找到聊天）與 LINE（LINE Notify 已停止服務，改用 LINE 官方帳號 Messaging API），見 [docs/notify.md](docs/notify.md)
 
 **備份與資料量**
-- 異地備份：外部資料夾或自己的 S3 相容儲存，AES-256-GCM 加密、保留天數、可還原，見 [docs/backup.md](docs/backup.md)
+- 異地備份：外部資料夾、自己的 S3 相容儲存或 WebDAV 網盤（堅果雲、Nextcloud、NAS），AES-256-GCM 加密、保留天數、可還原，見 [docs/backup.md](docs/backup.md)
 - 年度／季度歸檔：已結清的舊單據移到 `archive/<年>.db`，可查詢歷史、出報表、匯出 Excel，可撤銷，見 [docs/archive.md](docs/archive.md)
 - 效能：資料只傳變更部分、單據讀取快取、回應壓縮，資料量大時載入更快
 

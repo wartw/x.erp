@@ -36,52 +36,8 @@ test('#54 warehouse multi-level bins CRUD, uniqueness, and product defaultBin', 
   assert.equal(d2.warehouseBins.length, 0);
 });
 
-test('#59 WebDAV direct cloud-drive backup config, test, and push to mock WebDAV server', async t => {
-  const received = [];
-  const davServer = http.createServer((req, res) => {
-    const chunks = [];
-    req.on('data', c => chunks.push(c));
-    req.on('end', () => {
-      received.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: Buffer.concat(chunks).toString('utf8') });
-      if (req.headers.authorization !== 'Basic ' + Buffer.from('user1:pass1').toString('base64')) {
-        res.writeHead(401); res.end('Unauthorized'); return;
-      }
-      if (req.method === 'OPTIONS') { res.writeHead(200, { Allow: 'OPTIONS, MKCOL, PUT, GET' }); res.end(); return; }
-      if (req.method === 'MKCOL') { res.writeHead(201); res.end(); return; }
-      if (req.method === 'PUT') { res.writeHead(201); res.end(); return; }
-      res.writeHead(405); res.end();
-    });
-  });
-  await new Promise(r => davServer.listen(0, '127.0.0.1', r));
-  const davPort = davServer.address().port;
-  t.after(() => new Promise(r => davServer.close(r)));
-
-  const h = await start();
-  t.after(() => h.close());
-
-  const badUrl = await h.admin('PUT', '/api/settings/webdav', { url: 'ftp://invalid.local' });
-  assert.equal(badUrl.status, 400);
-
-  const saved = await h.ok('PUT', '/api/settings/webdav', {
-    url: `http://127.0.0.1:${davPort}/dav`, username: 'user1', password: 'pass1', folder: 'erp-bak',
-  });
-  assert.equal(saved.hasPassword, true);
-  assert.equal(saved.password, undefined, 'password must never be returned in plaintext');
-
-  const tested = await h.ok('POST', '/api/backup/webdav/test', {});
-  assert.equal(tested.ok, true);
-
-  const pushed = await h.ok('POST', '/api/backup/webdav/push', {});
-  assert.equal(pushed.ok, true);
-  assert.match(pushed.fileName, /^xerp-backup-.*\.json$/);
-  assert.ok(pushed.size > 100);
-
-  const putReq = received.find(r => r.method === 'PUT');
-  assert.ok(putReq);
-  assert.match(putReq.url, /^\/dav\/erp-bak\/xerp-backup-.*\.json$/);
-  const parsed = JSON.parse(putReq.body);
-  assert.ok(parsed && typeof parsed === 'object');
-});
+// Fork (wartw/x.erp): upstream's #59 plain-text WebDAV push is replaced by the encrypted WebDAV target of the
+// off-site backup; its test lives in tests/fork-webdav-offsite.test.mjs.
 
 test('#53 Spanish (es) locale registered, served by /vendor/i18n-es.json, and translates core ERP terms', async t => {
   const createI18n = require(path.join(ROOT, 'src/vendor/i18n.js'));

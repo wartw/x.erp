@@ -6383,6 +6383,22 @@ async function completeSnapshot(target,maxBytes=0){
 }
 // Off-site copies (external folder / S3) of the daily snapshot; see src/backup-offsite.js (fork addition).
 const offsite=OFFSITE.createOffsite({dataDir:DATA_DIR,getMeta,setMeta,log,snapshot:f=>completeSnapshot(f),defaultExtDir:process.env.XERP_BACKUP_DIR||'',docker:process.env.XERP_PLAT==='docker',extraFiles:()=>archive.backupFiles()});
+// Fork: move upstream's WebDAV drive settings into the encrypted off-site backup, once. The upstream push
+// sent the whole database as plain JSON; here it is encrypted (.xbk) and needs the backup passphrase, so the
+// target is switched on only when a passphrase is already set (otherwise the administrator turns it on).
+(function forkWebdavToOffsite() {
+  const s = getMeta('settings', {}), w = s.webdav || {};
+  if (!w.url || getMeta('webdavMigrated', false)) return;
+  try {
+    const cur = getMeta('offsiteBackup', {});
+    if (!cur.webdav?.url) {
+      const on = !!(w.autoDaily && cur.passphrase);
+      setMeta('offsiteBackup', { ...cur, webdav: { enabled: on, url: String(w.url).replace(/\/+$/, ''), username: w.username || '', password: w.password || '', folder: w.folder || 'xerp-backups', keepDays: Math.max(1, Math.min(3650, Math.round(Number(w.keepCount) || 15))) } });
+      log(`WebDAV 网盘设置已移到异地备份（加密）${on ? '并启用' : '，设置加密密码后即可启用'}`);
+    }
+  } catch (e) { log('WebDAV 设置迁移失败：' + e.message); }
+  setMeta('webdavMigrated', true);
+})();
 // Year / quarter archiving of settled history; see src/archive.js (fork addition).
 const archive=ARCHIVE_MOD.createArchive({db,dataDir:DATA_DIR,getMeta,setMeta,uid,log,today,round2,orderTotal,ppRemaining,
   financeCurrency:o=>FX.finance(fxSettings(),o),convertToCny:(v,c)=>fxConvert(v,c,BASE_CUR()),baseCurrency:BASE_CUR,snapshot:f=>completeSnapshot(f),backupDir:BACKUP_DIR});
@@ -6398,10 +6414,8 @@ async function autoBackup(manual=false) {
     }
     try{await offsite.tick(f);}catch(e){log('异地备份失败：'+e.message);}
     fs.readdirSync(BACKUP_DIR).filter(n=>/^erp-\d{8}\.db$/.test(n)).sort().slice(0,-30).forEach(n=>fs.unlinkSync(path.join(BACKUP_DIR,n)));
-    const wd = webdavConf();
-    if (!manual && wd.autoDaily && wd.url && wd.lastPushDate !== today()) {
-      pushWebdavBackup(null).catch(e => log('WebDAV 自动备份失败：' + e.message));
-    }
+    // Fork: upstream's daily plain-text WebDAV push is replaced by the encrypted WebDAV target of the
+    // off-site backup (migrated at startup, see forkWebdavToOffsite); it no longer runs on its own.
   }catch(e){log('自动备份失败：'+e.message);if(manual)throw e;}
 }
 
@@ -13242,106 +13256,10 @@ route('DELETE', '/api/warehouse-bins/:id', ctx => tx(() => {
   return { ok: true };
 }), { admin: true });
 
-/* ---------- #59 数据库直连网盘导出（WebDAV） ---------- */
-function webdavConf() {
-  const w = getMeta('settings', {}).webdav || {};
-  return {
-    url: String(w.url || '').trim().replace(/\/+$/, ''),
-    username: String(w.username || '').trim(),
-    password: String(w.password || ''),
-    folder: String(w.folder || 'xerp-backups').trim().replace(/^\/+|\/+$/g, ''),
-    autoDaily: !!w.autoDaily,
-    keepCount: Math.max(1, Math.min(90, Math.round(Number(w.keepCount) || 15))),
-    pushedFiles: Array.isArray(w.pushedFiles) ? w.pushedFiles.filter(x => typeof x === 'string' && x) : [],
-    lastPushAt: w.lastPushAt || '',
-    lastPushDate: w.lastPushDate || '',
-    lastPushFile: w.lastPushFile || '',
-  };
-}
-function webdavHeaders(c) {
-  const h = { 'User-Agent': 'x.erp/' + VERSION };
-  if (c.username || c.password) h.Authorization = 'Basic ' + Buffer.from(`${c.username}:${c.password}`, 'utf8').toString('base64');
-  return h;
-}
-function webdavPublic(c) {
-  return { url: c.url, username: c.username, hasPassword: !!c.password, folder: c.folder, autoDaily: c.autoDaily, keepCount: c.keepCount, lastPushAt: c.lastPushAt, lastPushFile: c.lastPushFile };
-}
-async function pushWebdavBackup(ctx) {
-  const c = webdavConf();
-  if (!c.url) fail('请先配置 WebDAV 地址');
-  const headers = webdavHeaders(c);
-  const baseDir = c.folder ? `${c.url}/${c.folder.split('/').map(encodeURIComponent).join('/')}` : c.url;
-  if (c.folder) {
-    try { await fetch(baseDir + '/', { method: 'MKCOL', headers }); } catch {}
-  }
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const rand = Math.random().toString(36).slice(2, 6);
-  const fileName = `xerp-backup-${stamp}-${rand}.json`;
-  const payload = JSON.stringify(backup());
-  let putRes;
-  try {
-    putRes = await fetch(`${baseDir}/${encodeURIComponent(fileName)}`, {
-      method: 'PUT',
-      headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' },
-      body: payload,
-    });
-  } catch (e) { fail('上传网盘失败：' + e.message, 502); }
-  if (putRes.status < 200 || putRes.status >= 300) fail('网盘写入失败（HTTP ' + putRes.status + '）', 502);
-  const history = [...c.pushedFiles.filter(x => x !== fileName), fileName];
-  const pruned = [];
-  while (history.length > c.keepCount) {
-    const oldest = history.shift();
-    try { await fetch(`${baseDir}/${encodeURIComponent(oldest)}`, { method: 'DELETE', headers }); pruned.push(oldest); } catch {}
-  }
-  const s = getMeta('settings', {});
-  s.webdav = { ...(s.webdav || {}), pushedFiles: history, lastPushAt: new Date().toISOString(), lastPushDate: today(), lastPushFile: fileName };
-  setMeta('settings', s);
-  if (ctx) audit(ctx, '备份至 WebDAV 网盘', `${fileName}${pruned.length ? `（清理旧备份 ${pruned.length} 份）` : ''}`);
-  return { ok: true, fileName, size: Buffer.byteLength(payload, 'utf8'), lastPushAt: s.webdav.lastPushAt, pruned };
-}
-route('GET', '/api/backup/webdav', () => webdavPublic(webdavConf()), { admin: true });
-route('PUT', '/api/settings/webdav', ctx => tx(() => {
-  const b = ctx.body || {};
-  const url = str(b.url, 300).replace(/\/+$/, '');
-  if (url && !/^https?:\/\/[^/\s]+/i.test(url)) fail('WebDAV 地址须以 http:// 或 https:// 开头');
-  // Fork: the whole database and the WebDAV password travel in this request, so plain http is only
-  // accepted for this machine or a private LAN address (a NAS at home); internet drives must use https.
-  if (url && /^http:/i.test(url)) {
-    let host = ''; try { host = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { fail('WebDAV 地址格式不正确'); }
-    const lan = host === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host) || /^(::1|f[cd][0-9a-f]{2}:|fe80:)/i.test(host) || /\.(local|lan|home\.arpa)$/i.test(host);
-    if (!lan) fail('WebDAV 地址要用 https://（明文 http 只允许本机或内网位址）');
-  }
-  const s = getMeta('settings', {});
-  const prev = s.webdav || {};
-  const folder = str(b.folder, 120).replace(/^\/+|\/+$/g, '') || 'xerp-backups';
-  const keepCount = Math.max(1, Math.min(90, Math.round(Number(b.keepCount ?? prev.keepCount) || 15)));
-  s.webdav = {
-    url,
-    username: str(b.username, 120),
-    password: b.password !== undefined && b.password !== '' ? String(b.password).slice(0, 200) : (prev.password || ''),
-    folder,
-    autoDaily: b.autoDaily !== undefined ? !!b.autoDaily : !!prev.autoDaily,
-    keepCount,
-    pushedFiles: Array.isArray(prev.pushedFiles) ? prev.pushedFiles : [],
-    lastPushAt: prev.lastPushAt || '',
-    lastPushDate: prev.lastPushDate || '',
-    lastPushFile: prev.lastPushFile || '',
-  };
-  setMeta('settings', s);
-  audit(ctx, '保存网盘 WebDAV 配置', url || '已清空');
-  return webdavPublic(webdavConf());
-}), { admin: true });
-route('POST', '/api/backup/webdav/test', async () => {
-  const c = webdavConf();
-  if (!c.url) fail('请先配置 WebDAV 地址');
-  let res;
-  try { res = await fetch(c.url + '/', { method: 'OPTIONS', headers: webdavHeaders(c) }); }
-  catch (e) { fail('无法连接 WebDAV 服务器：' + e.message, 502); }
-  if (res.status === 401 || res.status === 403) fail('WebDAV 账号或密码鉴权失败（HTTP ' + res.status + '）', 400);
-  if (res.status >= 400 && res.status !== 405) fail('WebDAV 连接异常（HTTP ' + res.status + '）', 502);
-  return { ok: true, status: res.status };
-}, { admin: true });
-route('POST', '/api/backup/webdav/push', ctx => pushWebdavBackup(ctx), { admin: true });
+/* ---------- #59 WebDAV drive backup ----------
+   Fork: upstream's version uploaded the whole database as plain JSON. Here WebDAV is a target of the
+   encrypted off-site backup (src/backup-offsite.js, /api/offsite-backups*); upstream's /api/settings/webdav
+   and /api/backup/webdav* routes and the settings card are not kept (see AGENTS.md). */
 route('POST', '/api/reset-demo', ctx => tx(() => { writeAll(seed()); setMeta('counters', {}); audit(ctx, '重置演示数据'); }), { admin: true });
 // 清空前要再输一次当前账号的登录密码，防止误点或别人用你没锁的电脑清掉数据
 route('POST', '/api/clear', ctx => {
@@ -14035,14 +13953,15 @@ route('GET','/api/archive/:year/doc/:col/:id',ctx=>archive.getDoc(ctx.params.yea
 route('GET','/api/archive/:year/report',ctx=>archive.report(ctx.params.year),{perm:'reports.all'});
 // Off-site backups (fork addition): external folder and S3-compatible storage, list and restore.
 route('GET','/api/offsite-backups/config',()=>offsite.view(),{admin:true});
-route('PUT','/api/offsite-backups/config',ctx=>{const r=offsite.save(ctx.body);audit(ctx,'修改异地备份设置',`外部文件夹 ${r.ext.enabled?'开':'关'}，S3 ${r.s3.enabled?'开':'关'}`);return r;},{admin:true});
+route('PUT','/api/offsite-backups/config',ctx=>{const r=offsite.save(ctx.body);audit(ctx,'修改异地备份设置',`外部文件夹 ${r.ext.enabled?'开':'关'}，S3 ${r.s3.enabled?'开':'关'}，WebDAV ${r.webdav.enabled?'开':'关'}`);return r;},{admin:true});
+route('POST','/api/offsite-backups/test-webdav',ctx=>offsite.testWebdav(ctx.body),{admin:true});
 route('POST','/api/offsite-backups/test-s3',ctx=>offsite.testS3(ctx.body),{admin:true});
 route('POST','/api/offsite-backups/run',async ctx=>{const r=await offsite.runNow();audit(ctx,'立即异地备份',JSON.stringify(r));return r;},{admin:true});
 route('GET','/api/offsite-backups',()=>offsite.list(),{admin:true});
 route('POST','/api/offsite-backups/restore',async ctx=>{
  const b=ctx.body,name=String(b.name||'');if(b.confirm!==name)fail('请填写备份文件名确认覆盖恢复');
  const tmp=await offsite.fetchForRestore(b.source,name,b.passphrase);
- try{const r=pmRestoreDatabase(tmp,ctx);audit(ctx,'异地备份恢复',(b.source==='s3'?'S3':'外部文件夹')+' '+name);
+ try{const r=pmRestoreDatabase(tmp,ctx);audit(ctx,'异地备份恢复',({s3:'S3',webdav:'WebDAV'}[b.source]||'外部文件夹')+' '+name);
   // Archive years the restored database needs but this machine lacks: fetch them from the same source.
   for(const year of r.archiveCheck?.missing||[]){try{const f=await offsite.fetchExtra(b.source,'archive-'+year,b.passphrase);if(f)try{archive.importYear(f,year);}finally{for(const x of ['','-wal','-shm'])fs.rmSync(f+x,{force:true});}}catch(e){log('取回归档失败：'+year+' '+e.message);}}
   if(r.archiveCheck?.missing?.length)r.archiveCheck=archive.reconcile();

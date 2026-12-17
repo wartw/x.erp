@@ -1,7 +1,8 @@
 'use strict';
 // Off-site backups (fork addition, see AGENTS.md): copies of the daily database snapshot to an external
-// folder (e.g. a Docker volume mounted at /backup) and to S3-compatible object storage (AWS S3, MinIO,
-// Cloudflare R2, Backblaze B2, ...), plus listing and fetching them back for restore.
+// folder (e.g. a Docker volume mounted at /backup), to S3-compatible object storage (AWS S3, MinIO,
+// Cloudflare R2, Backblaze B2, ...) and to WebDAV drives (Nextcloud, NAS WebDAV, Jianguoyun, Alist, ...),
+// plus listing and fetching them back for restore. S3 and WebDAV copies are always encrypted.
 // Only Node.js built-ins are used; S3 requests are signed with AWS Signature V4.
 //
 // Encrypted file format (.xbk): "XERPBAK1" | salt (16) | iv (12) | AES-256-GCM(gzip(database)) | tag (16)
@@ -128,11 +129,69 @@ async function s3List(cfg, prefix) {
   return items;
 }
 
+/* ---------- WebDAV ---------- */
+// Plain http is accepted only for this machine or a private LAN address (a NAS at home): the backup and the
+// password travel in the request. Internet drives must use https.
+function lanHost(host) {
+  host = String(host || '').replace(/^\[|\]$/g, '');
+  return host === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host) || /^(::1|f[cd][0-9a-f]{2}:|fe80:)/i.test(host) || /\.(local|lan|home\.arpa)$/i.test(host);
+}
+function davCheckUrl(url) {
+  let u; try { u = new URL(url); } catch { throw new BackupError('WebDAV 地址格式不正确'); }
+  if (!/^https?:$/.test(u.protocol)) throw new BackupError('WebDAV 地址须以 http:// 或 https:// 开头');
+  if (u.protocol === 'http:' && !lanHost(u.hostname)) throw new BackupError('WebDAV 地址要用 https://（明文 http 只允许本机或内网位址）');
+  return u;
+}
+function davTarget(cfg, name) {
+  const u = davCheckUrl(cfg.url), base = u.pathname.replace(/\/+$/, '');
+  const folder = String(cfg.folder || '').split('/').filter(Boolean).map(enc).join('/');
+  const p = base + (folder ? '/' + folder : '') + '/' + (name ? enc(name) : '');
+  return { lib: u.protocol === 'https:' ? https : http, hostname: u.hostname, port: u.port || undefined, path: p, folderPath: base + (folder ? '/' + folder + '/' : '/') };
+}
+// One WebDAV request. `file` streams the body from disk; `out` streams a 2xx response to disk. `ok` lists
+// extra statuses that count as success (e.g. 405 for MKCOL on an existing folder, 404 for DELETE).
+function davRequest(cfg, method, name, { file, out, body, headers = {}, ok = [], timeout = 10 * 60e3, folder = false } = {}) {
+  const t = davTarget(cfg, name), h = { 'User-Agent': 'x.erp', ...headers };
+  if (cfg.username || cfg.password) h.Authorization = 'Basic ' + Buffer.from(`${cfg.username}:${cfg.password}`, 'utf8').toString('base64');
+  if (file) h['Content-Length'] = fs.statSync(file).size;
+  else if (body != null) { body = Buffer.from(body); h['Content-Length'] = body.length; }
+  return new Promise((resolve, reject) => {
+    const req = t.lib.request({ method, hostname: t.hostname, port: t.port, path: folder ? t.folderPath : t.path, headers: h, timeout }, res => {
+      const good = (res.statusCode >= 200 && res.statusCode < 300) || ok.includes(res.statusCode);
+      if (out && res.statusCode >= 200 && res.statusCode < 300) { pipeline(res, fs.createWriteStream(out)).then(() => resolve({ status: res.statusCode }), reject); return; }
+      const chunks = []; res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (!good) return reject(new BackupError(res.statusCode === 401 || res.statusCode === 403 ? `WebDAV 账号或密码不正确（${res.statusCode}）` : `WebDAV 返回 ${res.statusCode}`, 502));
+        resolve({ status: res.statusCode, text });
+      });
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new BackupError('连接 WebDAV 超时', 504)));
+    req.on('error', e => reject(e instanceof BackupError ? e : new BackupError('无法连接 WebDAV：' + e.message, 502)));
+    if (file) fs.createReadStream(file).on('error', e => req.destroy(e)).pipe(req); else req.end(body ?? undefined);
+  });
+}
+const davMkcol = cfg => davRequest(cfg, 'MKCOL', '', { folder: true, ok: [405, 301, 302], timeout: 60e3 });
+async function davList(cfg) {
+  const xml = (await davRequest(cfg, 'PROPFIND', '', { folder: true, headers: { Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' }, ok: [404],
+    body: '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>', timeout: 60e3 })).text || '';
+  const items = [];
+  for (const m of xml.matchAll(/<(?:[\w-]+:)?response\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?response>/gi)) {
+    const href = xmlText(/<(?:[\w-]+:)?href[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?href>/i.exec(m[1])?.[1] || '').trim();
+    if (!href || /<(?:[\w-]+:)?collection\b/i.test(m[1])) continue;
+    let name = href.replace(/\/+$/, '').split('/').pop(); try { name = decodeURIComponent(name); } catch {}
+    const lm = /<(?:[\w-]+:)?getlastmodified[^>]*>([^<]*)</i.exec(m[1])?.[1];
+    items.push({ name, size: +(/<(?:[\w-]+:)?getcontentlength[^>]*>(\d+)</i.exec(m[1])?.[1] || 0), modifiedAt: lm ? new Date(lm).toISOString() : '' });
+  }
+  return items;
+}
+
 /* ---------- settings ---------- */
 const clean = (v, n = 300) => String(v ?? '').trim().slice(0, n);
 const days = (v, d) => { const n = Math.round(Number(v)); return n >= 1 && n <= 3650 ? n : d; };
 function normalize(input, old = {}, defaults = {}) {
-  const i = input || {}, oe = old.ext || {}, os = old.s3 || {}, ie = i.ext || {}, is = i.s3 || {};
+  const i = input || {}, oe = old.ext || {}, os = old.s3 || {}, ie = i.ext || {}, is = i.s3 || {}, ow = old.webdav || {}, iw = i.webdav || {};
   const out = {
     hour: Number.isInteger(+i.hour) && +i.hour >= 0 && +i.hour <= 23 ? +i.hour : (old.hour ?? 2),
     passphrase: i.passphrase ? String(i.passphrase) : (i.clearPassphrase ? '' : old.passphrase || ''),
@@ -142,6 +201,11 @@ function normalize(input, old = {}, defaults = {}) {
       bucket: clean(is.bucket ?? os.bucket, 128), prefix: clean(is.prefix ?? os.prefix ?? 'x-erp/', 200).replace(/^\/+/, ''),
       accessKey: clean(is.accessKey ?? os.accessKey, 256), secretKey: is.secretKey ? String(is.secretKey) : os.secretKey || '',
       pathStyle: (is.pathStyle ?? os.pathStyle) !== false, keepDays: days(is.keepDays ?? os.keepDays, 90)
+    },
+    webdav: {
+      enabled: !!(iw.enabled ?? ow.enabled), url: clean(iw.url ?? ow.url, 500).replace(/\/+$/, ''), username: clean(iw.username ?? ow.username, 200),
+      password: iw.password ? String(iw.password) : ow.password || '', folder: clean(iw.folder ?? ow.folder ?? 'x-erp', 200).replace(/^\/+|\/+$/g, ''),
+      keepDays: days(iw.keepDays ?? ow.keepDays, 90)
     }
   };
   if (out.passphrase && out.passphrase.length < 8) throw new BackupError('加密密码至少 8 个字符');
@@ -153,11 +217,17 @@ function normalize(input, old = {}, defaults = {}) {
     s3Target(out.s3, '', {});
     if (!out.passphrase) throw new BackupError('上传到 S3 的备份必须加密，请先设置加密密码');
   }
+  if (out.webdav.url) davCheckUrl(out.webdav.url);
+  if (out.webdav.enabled) {
+    if (!out.webdav.url) throw new BackupError('请填写 WebDAV 地址');
+    if (!out.passphrase) throw new BackupError('上传到 WebDAV 网盘的备份必须加密，请先设置加密密码');
+  }
   if (out.s3.prefix && !out.s3.prefix.endsWith('/')) out.s3.prefix += '/';
   return out;
 }
 // What the browser may see: no secret key, no passphrase.
-const publicView = c => ({ hour: c.hour, passphraseSet: !!c.passphrase, ext: { ...c.ext }, s3: { ...c.s3, secretKey: '', secretKeySet: !!c.s3.secretKey } });
+const publicView = c => ({ hour: c.hour, passphraseSet: !!c.passphrase, ext: { ...c.ext }, s3: { ...c.s3, secretKey: '', secretKeySet: !!c.s3.secretKey }, webdav: { ...c.webdav, password: '', passwordSet: !!c.webdav.password } });
+const TARGETS = ['ext', 's3', 'webdav'];
 
 // Linux: is `dir` (or a parent) a mount point other than the container root? Used in Docker, where a
 // folder that is not mounted from the host lives inside the container and is lost when it is recreated.
@@ -188,6 +258,10 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
       const final = path.join(c.ext.dir, name), part = final + '.part';
       fs.copyFileSync(encFile || plainDb, part); fs.renameSync(part, final);
       for (const n of fs.readdirSync(c.ext.dir)) if (expired(n, c.ext.keepDays, now)) fs.rmSync(path.join(c.ext.dir, n), { force: true });
+    } else if (target === 'webdav') {
+      await davMkcol(c.webdav);
+      await davRequest(c.webdav, 'PUT', name, { file: encFile });
+      for (const o of await davList(c.webdav)) if (expired(o.name, c.webdav.keepDays, now)) await davRequest(c.webdav, 'DELETE', o.name, { ok: [404], timeout: 60e3 });
     } else {
       await s3Request(c.s3, 'PUT', c.s3.prefix + name, { file: encFile });
       for (const o of await s3List(c.s3, c.s3.prefix)) {
@@ -215,6 +289,10 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
           const final = path.join(c.ext.dir, name);
           fs.copyFileSync(enc || plain, final + '.part'); fs.renameSync(final + '.part', final);
           fs.rmSync(path.join(c.ext.dir, other), { force: true });
+        } else if (target === 'webdav') {
+          await davMkcol(c.webdav);
+          await davRequest(c.webdav, 'PUT', name, { file: enc || plain });
+          await davRequest(c.webdav, 'DELETE', other, { ok: [404], timeout: 60e3 }).catch(() => {});
         } else {
           await s3Request(c.s3, 'PUT', c.s3.prefix + name, { file: enc || plain });
           await s3Request(c.s3, 'DELETE', c.s3.prefix + other, { timeout: 60e3 }).catch(() => {});
@@ -232,6 +310,7 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
       for (const n of [name + '.xbk', name + '.db']) {
         if (source === 'ext') { const f = path.join(c.ext.dir || '', n); if (!c.ext.dir || !fs.existsSync(f) || !fs.lstatSync(f).isFile()) continue; fs.copyFileSync(f, raw); }
         else if (source === 's3') { try { await s3Request(c.s3, 'GET', c.s3.prefix + n, { out: raw }); } catch (e) { if (/ 404/.test(e.message)) continue; throw e; } }
+        else if (source === 'webdav') { try { await davRequest(c.webdav, 'GET', n, { out: raw }); } catch (e) { if (/ 404/.test(e.message)) continue; throw e; } }
         else return null;
         if (isEncrypted(raw)) await decryptFile(raw, plain, passphrase || c.passphrase); else fs.renameSync(raw, plain);
         return plain;
@@ -242,7 +321,7 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
   }
   // Ship one snapshot file to every enabled target. Each target records its own result.
   async function ship(snapshotFile, { only } = {}) {
-    const c = config(), now = new Date(), targets = ['ext', 's3'].filter(t => c[t].enabled && (!only || only === t));
+    const c = config(), now = new Date(), targets = TARGETS.filter(t => c[t].enabled && (!only || only === t));
     if (!targets.length) return {};
     const encrypt = !!c.passphrase, name = 'erp-' + stamp(now) + (encrypt ? '.xbk' : '.db');
     const encFile = encrypt ? await encryptFile(snapshotFile, tmpFile('enc'), c.passphrase) : null;
@@ -260,7 +339,7 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
   async function tick(dailyFile, now = new Date()) {
     const c = config(), st = status(), day = localDay(now);
     if (now.getHours() < c.hour || !fs.existsSync(dailyFile)) return;
-    const due = ['ext', 's3'].filter(t => c[t].enabled && st[t]?.date !== day);
+    const due = TARGETS.filter(t => c[t].enabled && st[t]?.date !== day);
     if (!due.length || running) return;
     running = (async () => { for (const t of due) await ship(dailyFile, { only: t }); })().finally(() => { running = null; });
     await running;
@@ -269,13 +348,13 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
   async function runNow() {
     if (running) throw new BackupError('已有备份正在进行，请稍后再试', 409);
     const c = config();
-    if (!c.ext.enabled && !c.s3.enabled) throw new BackupError('请先启用外部文件夹或 S3 备份');
+    if (!c.ext.enabled && !c.s3.enabled && !c.webdav.enabled) throw new BackupError('请先启用外部文件夹、S3 或 WebDAV 备份');
     const file = tmpFile('snap') + '.db';
     running = (async () => { try { await snapshot(file); return await ship(file); } finally { for (const x of ['', '-wal', '-shm']) fs.rmSync(file + x, { force: true }); } })().finally(() => { running = null; });
     return running;
   }
   async function list() {
-    const c = config(), out = { ext: [], s3: [], errors: {} };
+    const c = config(), out = { ext: [], s3: [], webdav: [], errors: {} };
     if (c.ext.enabled || c.ext.dir) {
       try {
         if (c.ext.dir && fs.existsSync(c.ext.dir)) for (const name of fs.readdirSync(c.ext.dir)) {
@@ -293,7 +372,11 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
         }
       } catch (e) { out.errors.s3 = e.message; }
     }
-    for (const k of ['ext', 's3']) out[k].sort((a, b) => b.name.localeCompare(a.name));
+    if (c.webdav.enabled) {
+      try { for (const o of await davList(c.webdav)) if (NAME_RE.test(o.name)) out.webdav.push({ ...o, encrypted: o.name.endsWith('.xbk') }); }
+      catch (e) { out.errors.webdav = e.message; }
+    }
+    for (const k of TARGETS) out[k].sort((a, b) => b.name.localeCompare(a.name));
     return out;
   }
   // Fetch a backup into a new plain database file under dataDir and return its path (caller restores and deletes it).
@@ -308,6 +391,9 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
       } else if (source === 's3') {
         if (!c.s3.enabled) throw new BackupError('未启用 S3 备份');
         await s3Request(c.s3, 'GET', c.s3.prefix + name, { out: raw });
+      } else if (source === 'webdav') {
+        if (!c.webdav.enabled) throw new BackupError('未启用 WebDAV 备份');
+        await davRequest(c.webdav, 'GET', name, { out: raw });
       } else throw new BackupError('备份来源不正确');
       if (isEncrypted(raw)) await decryptFile(raw, plain, passphrase || c.passphrase);
       else fs.renameSync(raw, plain);
@@ -324,6 +410,15 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
     finally { fs.rmSync(probe, { force: true }); }
     return { ok: true };
   }
+  async function testWebdav(input) {
+    const c = normalize(input, getMeta('offsiteBackup', {}), { extDir: defaultExtDir });
+    if (!c.webdav.url) throw new BackupError('请填写 WebDAV 地址');
+    const probe = tmpFile('probe'); fs.writeFileSync(probe, 'x.erp ' + new Date().toISOString());
+    const name = '.xerp-write-test';
+    try { await davMkcol(c.webdav); await davRequest(c.webdav, 'PUT', name, { file: probe, timeout: 30e3 }); await davRequest(c.webdav, 'DELETE', name, { ok: [404], timeout: 30e3 }); await davList(c.webdav); }
+    finally { fs.rmSync(probe, { force: true }); }
+    return { ok: true };
+  }
   function save(input) {
     const c = normalize(input, getMeta('offsiteBackup', {}), { extDir: defaultExtDir });
     if (c.ext.enabled) {
@@ -336,7 +431,7 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
     return view();
   }
   const view = () => { const c = config(); return { ...publicView(c), status: status(), defaultExtDir, docker, extMounted: !docker || !c.ext.dir || mountedFromHost(c.ext.dir), running: !!running }; };
-  return { view, save, tick, runNow, list, fetchForRestore, fetchExtra, testS3, BackupError };
+  return { view, save, tick, runNow, list, fetchForRestore, fetchExtra, testS3, testWebdav, BackupError };
 }
 
-module.exports = { createOffsite, mountedFromHost, encryptFile, decryptFile, isEncrypted, s3Request, s3List, s3Sign, s3Target, normalize, publicView, NAME_RE, BackupError };
+module.exports = { davRequest, davList, davCheckUrl, lanHost, TARGETS, createOffsite, mountedFromHost, encryptFile, decryptFile, isEncrypted, s3Request, s3List, s3Sign, s3Target, normalize, publicView, NAME_RE, BackupError };

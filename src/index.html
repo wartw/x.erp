@@ -14956,7 +14956,7 @@ function pageSettings() {
   } else if (ui.setTab === 'data') {
     body.innerHTML = `<div class="card" style="max-width:820px"><div class="card-body">
       <div class="setting-row"><div class="sr-group"><b>导出备份</b><small>将全部业务数据导出为 JSON 文件保存到本机</small></div><button class="btn" data-act="backup">${ic('download')}导出</button></div>
-      <div class="setting-row"><div class="sr-group"><b>网盘直连备份（WebDAV）</b><small>支持坚果云、Alist（挂载阿里云盘 / 百度网盘 / OneDrive）、NAS WebDAV、Nextcloud 一键推送备份</small></div><button class="btn" data-act="webdavModal">${ic('upload')}配置 / 推送</button></div>
+      <div class="setting-row"><div class="sr-group"><b>网盘直连备份（WebDAV）</b><small>坚果云、Alist、NAS WebDAV、Nextcloud 等；已并入异地备份，上传的备份一律加密</small></div><button class="btn" data-act="webdavModal">${ic('upload')}配置 / 推送</button></div>
       <div class="setting-row"><div class="sr-group"><b>浏览器插件令牌（淘宝 / 拼多多自动导入）</b><small>生成可吊销的专用 Token 供 Chrome / Edge 插件一键抓取推送订单，无需保存登录密码</small></div><button class="btn" data-act="pluginTokenModal">管理令牌</button></div>
       <div class="setting-row"><div class="sr-group"><b>导入备份</b><small>从 JSON 备份文件恢复（将覆盖服务器上的全部业务数据，兼容单机版备份）</small></div><button class="btn" data-act="restore">${ic('upload')}导入</button></div>
       <div class="setting-row"><div class="sr-group"><b>自动备份</b><small>服务端每天自动备份数据库，保留最近 30 天。当前目录：<code>${esc(db.settings.backupPath || '数据目录/backups')}</code>${db.settings.platform === 'fnos' ? '；飞牛可在「文件管理 → 应用文件 → x.erp」里找到' : ''}</small></div><span class="badge green">已启用</span></div>
@@ -16735,44 +16735,6 @@ function purchaseBatchModal(detailId = '') {
     });
   });
 }
-async function webdavModal() {
-  let c = {};
-  try { c = await api('GET', '/api/backup/webdav'); } catch (e) { return toast(e.message, 'error'); }
-  openModal(`${modalHead('网盘直连备份（WebDAV）')}<div class="m-body">
-    <p class="sub-t" style="margin-bottom:10px">支持标准 WebDAV 协议的网盘与 NAS（如坚果云、Alist、群晖/飞牛 WebDAV、Nextcloud）。密码仅保存在服务端，不回传明文。</p>
-    <div class="form-grid">
-      <label class="field span2"><span>WebDAV 地址 *</span><input id="wdUrl" value="${esc(c.url || '')}" placeholder="例如 https://dav.jianguoyun.com/dav"></label>
-      <label class="field"><span>账号 / 用户名</span><input id="wdUser" value="${esc(c.username || '')}" placeholder="选填"></label>
-      <label class="field"><span>密码 / 应用密码${c.hasPassword ? '（已保存，留空则不修改）' : ''}</span><input id="wdPass" type="password" placeholder="${c.hasPassword ? '留空保持原密码' : '填写 WebDAV 密码'}"></label>
-      <label class="field"><span>网盘目标目录</span><input id="wdFolder" value="${esc(c.folder || 'xerp-backups')}" placeholder="xerp-backups"></label>
-      <label class="field"><span>保留最近份数（超限自动删旧）</span><input id="wdKeep" type="number" min="1" max="90" value="${c.keepCount || 15}"></label>
-      <label class="chk span2"><input type="checkbox" id="wdAuto" ${c.autoDaily ? 'checked' : ''}>开启每日自动推送备份到网盘</label>
-    </div>
-    <div id="wdStatus" class="sub-t" style="margin-top:10px">${c.lastPushAt ? `上次推送：${esc(fmtTime(c.lastPushAt))} · ${esc(c.lastPushFile || '')}` : '尚未推送过备份'}</div>
-  </div><div class="m-foot">
-    <button type="button" class="btn" id="wdTestBtn">测试连接</button>
-    <button type="button" class="btn" id="wdSaveBtn">保存配置</button>
-    <button type="button" class="btn primary" id="wdPushBtn">${ic('upload')}立即备份到网盘</button>
-    <button class="btn" data-act="closeModal">关闭</button>
-  </div>`, 'md');
-  const save = async () => {
-    const body = { url: $('#wdUrl').value.trim(), username: $('#wdUser').value.trim(), password: $('#wdPass').value, folder: $('#wdFolder').value.trim(), autoDaily: $('#wdAuto').checked, keepCount: +$('#wdKeep').value || 15 };
-    await api('PUT', '/api/settings/webdav', body);
-  };
-  $('#wdSaveBtn').onclick = async () => { try { await save(); toast('WebDAV 配置已保存'); } catch (e) { toast(e.message, 'error'); } };
-  $('#wdTestBtn').onclick = async () => {
-    try { await save(); const r = await api('POST', '/api/backup/webdav/test', {}); toast('连接成功（HTTP ' + r.status + '）'); }
-    catch (e) { toast(e.message, 'error'); }
-  };
-  $('#wdPushBtn').onclick = async () => {
-    try {
-      await save();
-      const r = await api('POST', '/api/backup/webdav/push', {});
-      $('#wdStatus').textContent = `上次推送：${fmtTime(r.lastPushAt)} · ${r.fileName}（${Math.ceil(r.size / 1024)} KB）`;
-      toast('已成功备份到网盘：' + r.fileName);
-    } catch (e) { toast(e.message, 'error'); }
-  };
-}
 function workbenchModal(tab = 'calendar', ym0) {
   const td = today();
   const ym = ym0 || ui._wbYm || td.slice(0, 7);
@@ -17321,11 +17283,12 @@ async function uxAuthFactors(){
  if($('#afReset'))$('#afReset').onclick=()=>formModal({title:'清除其他账号的两步验证',fields:[{n:'username',l:'用户名',req:1}],onSubmit:async v=>{await api('POST','/api/auth/reset',v);toast('已清除，对方可用密码登录后重新设置');closeModal();}});
 }
 async function uxOffsiteBackups(){
- const [c,lists]=await Promise.all([api('GET','/api/offsite-backups/config'),api('GET','/api/offsite-backups').catch(e=>({ext:[],s3:[],errors:{all:e.message}}))]);
+ const [c,lists]=await Promise.all([api('GET','/api/offsite-backups/config'),api('GET','/api/offsite-backups').catch(e=>({ext:[],s3:[],webdav:[],errors:{all:e.message}}))]);
  const v=x=>esc(x??''),chk=x=>x?'checked':'',st=c.status||{};
  const stat=k=>{const r=st[k];return r?(r.ok?'成功':'失败')+' · '+esc(r.at||'')+(r.ok?' · <span data-i18n-user>'+esc(r.name||'')+'</span>':' · <span data-i18n-user>'+esc(r.error||'')+'</span>'):'尚未执行';};
  const rows=(k,arr)=>(lists.errors?.[k]?'<p class="muted" data-i18n-user>'+esc(lists.errors[k])+'</p>':'')+(arr.length?arr.map(f=>`<p><span data-i18n-user>${esc(f.name)}</span> · ${Math.ceil(f.size/1024)} KB${f.encrypted?' · 加密':''} <button class="btn sm" data-off-restore="${esc(k)}|${esc(f.name)}">恢复</button></p>`).join(''):'<p class="muted">暂无备份</p>');
- openModal(modalHead('异地备份（外部文件夹／S3）')+`<div class="m-body"><p>每天本地自动备份完成后，复制一份到外部文件夹或 S3。上传到 S3 的备份一定加密；设置加密密码后，外部文件夹的备份也会加密。请把加密密码另外保存，遗失后无法恢复。</p>
+ const wd=c.webdav||{};
+ openModal(modalHead('异地备份（外部文件夹／S3／WebDAV）')+`<div class="m-body"><p>每天本地自动备份完成后，复制一份到外部文件夹、S3 或 WebDAV 网盘。上传到 S3 与 WebDAV 的备份一定加密；设置加密密码后，外部文件夹的备份也会加密。请把加密密码另外保存，遗失后无法恢复。</p>
  <h4>外部文件夹</h4>${c.docker&&!c.extMounted?'<p class="muted">外部备份文件夹没有挂载到主机，重建容器后会丢失</p>':''}
  <label><input type="checkbox" id="offExtOn" ${chk(c.ext.enabled)}> 启用</label>
  <div class="form-grid"><div class="field"><label>文件夹路径</label><input class="input" id="offExtDir" value="${v(c.ext.dir||c.defaultExtDir)}"></div><div class="field"><label>保留天数</label><input class="input" id="offExtKeep" type="number" min="1" value="${v(c.ext.keepDays)}"></div></div>
@@ -17337,14 +17300,22 @@ async function uxOffsiteBackups(){
  <div class="field"><label>保留天数</label><input class="input" id="offS3Keep" type="number" min="1" value="${v(c.s3.keepDays)}"></div></div>
  <label><input type="checkbox" id="offS3Path" ${chk(c.s3.pathStyle)}> 使用路径风格（MinIO 等需要）</label>
  <p>上次结果：${stat('s3')}</p>
+ <h4>WebDAV 网盘</h4><label><input type="checkbox" id="offWdOn" ${chk(wd.enabled)}> 启用</label>
+ <p class="muted">坚果云、Nextcloud、群晖／飞牛 WebDAV、Alist 等。网络上的网盘要用 https://；http:// 只允许本机或内网（例如家里的 NAS）。</p>
+ <div class="form-grid"><div class="field span2"><label>WebDAV 地址</label><input class="input" id="offWdUrl" value="${v(wd.url)}" placeholder="https://dav.jianguoyun.com/dav"></div>
+ <div class="field"><label>账号</label><input class="input" id="offWdUser" value="${v(wd.username)}" autocomplete="off"></div><div class="field"><label>密码 / 应用密码</label><input class="input" id="offWdPass" type="password" autocomplete="new-password" placeholder="${wd.passwordSet?'已设置，留空不修改':''}"></div>
+ <div class="field"><label>文件夹</label><input class="input" id="offWdDir" value="${v(wd.folder)}"></div><div class="field"><label>保留天数</label><input class="input" id="offWdKeep" type="number" min="1" value="${v(wd.keepDays)}"></div></div>
+ <p>上次结果：${stat('webdav')}</p>
  <h4>加密与时间</h4><div class="form-grid"><div class="field"><label>加密密码</label><input class="input" id="offPass" type="password" autocomplete="new-password" placeholder="${c.passphraseSet?'已设置，留空不修改':''}"></div><div class="field"><label>每天几点后上传（0-23）</label><input class="input" id="offHour" type="number" min="0" max="23" value="${v(c.hour)}"></div></div>
- <p><button class="btn primary" id="offSave">保存设置</button> <button class="btn" id="offTest">测试 S3 连接</button> <button class="btn" id="offRun">立即备份</button></p>
- <h4>外部文件夹中的备份</h4>${rows('ext',lists.ext||[])}<h4>S3 中的备份</h4>${rows('s3',lists.s3||[])}</div>`,'lg');
+ <p><button class="btn primary" id="offSave">保存设置</button> <button class="btn" id="offTest">测试 S3 连接</button> <button class="btn" id="offTestWd">测试 WebDAV 连接</button> <button class="btn" id="offRun">立即备份</button></p>
+ <h4>外部文件夹中的备份</h4>${rows('ext',lists.ext||[])}<h4>S3 中的备份</h4>${rows('s3',lists.s3||[])}<h4>WebDAV 网盘中的备份</h4>${rows('webdav',lists.webdav||[])}</div>`,'lg');
  const form=()=>({hour:+$('#offHour').value,passphrase:$('#offPass').value,ext:{enabled:$('#offExtOn').checked,dir:$('#offExtDir').value,keepDays:+$('#offExtKeep').value},
-  s3:{enabled:$('#offS3On').checked,endpoint:$('#offS3End').value,region:$('#offS3Region').value,bucket:$('#offS3Bucket').value,prefix:$('#offS3Prefix').value,accessKey:$('#offS3Ak').value,secretKey:$('#offS3Sk').value,pathStyle:$('#offS3Path').checked,keepDays:+$('#offS3Keep').value}});
+  s3:{enabled:$('#offS3On').checked,endpoint:$('#offS3End').value,region:$('#offS3Region').value,bucket:$('#offS3Bucket').value,prefix:$('#offS3Prefix').value,accessKey:$('#offS3Ak').value,secretKey:$('#offS3Sk').value,pathStyle:$('#offS3Path').checked,keepDays:+$('#offS3Keep').value},
+  webdav:{enabled:$('#offWdOn').checked,url:$('#offWdUrl').value.trim(),username:$('#offWdUser').value.trim(),password:$('#offWdPass').value,folder:$('#offWdDir').value.trim(),keepDays:+$('#offWdKeep').value}});
  const act=(id,fn)=>{$(id).onclick=async()=>{const b=$(id);b.disabled=true;try{await fn();}catch(e){toast(e.message,'error');}finally{b.disabled=false;}};};
  act('#offSave',async()=>{await api('PUT','/api/offsite-backups/config',form());toast('已保存');uxOffsiteBackups();});
  act('#offTest',async()=>{await api('POST','/api/offsite-backups/test-s3',form());toast('S3 连接正常');});
+ act('#offTestWd',async()=>{await api('POST','/api/offsite-backups/test-webdav',form());toast('WebDAV 连接正常');});
  act('#offRun',async()=>{toast('正在备份，请稍候');const r=await api('POST','/api/offsite-backups/run',{});const bad=Object.values(r).find(x=>!x.ok);toast(bad?bad.error:'备份完成',bad?'error':undefined);uxOffsiteBackups();});
  $$('[data-off-restore]').forEach(b=>b.onclick=()=>{const [source,name]=b.dataset.offRestore.split('|');formModal({title:'从异地备份恢复',fields:[{n:'confirm',l:'填写完整文件名确认：'+name,req:1},...(name.endsWith('.xbk')?[{n:'passphrase',l:'加密密码（留空使用已保存的密码）',type:'password'}]:[])],onSubmit:async x=>{const r=await api('POST','/api/offsite-backups/restore',{source,name,...x});LS.set('token',null);uxAfterRestore(r);}});});
 }
@@ -17761,7 +17732,7 @@ const A = {
   storeScopeModal: () => storeScopeModal(),
   purchaseBatchModal: () => purchaseBatchModal(),
   whBins: id => whBinsModal(id),
-  webdavModal: () => webdavModal(),
+  webdavModal: () => uxOffsiteBackups(),  // fork: WebDAV is a target of the encrypted off-site backup
   openWorkbench: tab => { $('#bellDrop').classList.remove('show'); workbenchModal(tab || 'calendar'); },
   followupView: id => { $('#bellDrop').classList.remove('show'); followupView(id); },
   followupRemindToggle: v => { const [cid, fid, flag] = split(v); mutate('PUT', `/api/customers/${cid}/followups/${fid}`, { remindDone: flag === '1' }, flag === '1' ? '提醒已标记处理' : '提醒已恢复').then(r => { if (r) followupView(cid); }); },
