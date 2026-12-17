@@ -22,6 +22,10 @@ const log = (...m) => console.log(new Date().toLocaleString('zh-CN', { hour12: f
 const reg = new DatabaseSync(path.join(DATA_DIR, 'registry.db'));
 // Fork: sign-in records, attempt limits and Turnstile for portal sign-ins (src/login-guard.js), in the registry.
 const LG = require('./login-guard');
+// Fork: one brand for the whole installation; company servers read the same file (src/branding.js).
+const BRANDING = require('./branding');
+process.env.XERP_BRAND_FILE = path.join(DATA_DIR, 'brand.json');
+const brand = BRANDING.createBranding(process.env.XERP_BRAND_FILE);
 reg.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA busy_timeout = 5000;
@@ -585,6 +589,14 @@ const server = http.createServer(async (req, res) => {
       if (!sess) return json(res, 401, { error: '登录已失效' });
       const me = reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id), q = Object.fromEntries(url.searchParams);
       return json(res, 200, loginGuard().list({ ...q, username: me.admin ? q.username : me.username }));
+    }
+    if (p === '/api/portal/brand' && (req.method === 'GET' || req.method === 'PUT')) {
+      if (req.method === 'GET') return json(res, 200, brand.read());
+      if (!sess) return json(res, 401, { error: '登录已失效' });
+      const me = reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id);
+      if (!me.admin) return json(res, 403, { error: '需要全局管理员权限' });
+      if (process.env.XERP_DEMO === '1') return json(res, 403, { error: '演示环境不能修改' });
+      try { const r = brand.save(await body(req)); log('修改品牌与登录页', me.username); return json(res, 200, r); } catch (e) { return json(res, e.status || 400, { error: e.message }); }
     }
     if (p === '/api/portal/login-guard' && (req.method === 'GET' || req.method === 'PUT')) {
       if (!sess) return json(res, 401, { error: '登录已失效' });

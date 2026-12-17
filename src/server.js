@@ -27,7 +27,8 @@ const FX=require('./currency');
 const OFFSITE=require('./backup-offsite');
 const CHAT=require('./notify-chat');
 const ZIP=require('./zip-lite');
-const LG=require('./login-guard');  // fork: sign-in records, attempt limits, Turnstile  // fork: browser extension download  // fork: Telegram / LINE reminder channels
+const LG=require('./login-guard');
+const BRANDING=require('./branding');  // fork: own name, icon, login text and footer  // fork: sign-in records, attempt limits, Turnstile  // fork: browser extension download  // fork: Telegram / LINE reminder channels
 const ARCHIVE_MOD=require('./archive');
 const AUTHF=require('./auth-factors');
 const fxSettings=()=>getMeta('settings',{});
@@ -302,6 +303,10 @@ const itemsTotal = o => o.items?.length && o.items.every(i=>i.tax) ? sum(o.items
 const orderTotal = o => o.taxSummary ? o.taxSummary.grossCents/100 : round2(itemsTotal(o) - (o.discount || 0) + (o.shippingFee || 0));
 // Fork: cents per rounding step of a document's currency (100 for TWD, 1 for two-decimal currencies).
 function orderAmountStep(kind, o) { return FX.stepCents(FX.kind(fxSettings(), kind, o || {})); }
+// Fork: features only useful in mainland China (Kdniao e-waybills, Taobao / Pinduoduo browser import) can be
+// switched off; this fork's builds (--data-locale zh-TW) start with them off.
+const CN_ROUTES = /^\/api\/(settings\/kdn(\/|$)|ship\/eorder(\/|$)|plugin-tokens(\/|$)|ecommerce\/plugin-|plugin-extension\.zip$)/;
+const cnEnabled = () => { const v = getMeta('settings', {}).cnFeatures; return v == null ? !DATA_TW : !!v; };
 const isDate = s => typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 class HttpError extends Error { constructor(msg, status = 400, extra = null) { super(msg); this.status = status; if (extra) this.extra = extra; } }
@@ -9491,6 +9496,15 @@ async function guardedLogin(ctx, method, run) {
   return newDevice ? { ...r, newDevice: true } : r;
 }
 route('POST', '/api/login', ctx => guardedLogin(ctx, 'password', () => login(ctx, ctx.body)), { auth: false });
+// Fork: branding (src/branding.js). Started by the portal (XERP_BRAND_FILE set), the brand belongs to the whole
+// installation and only the portal's global administrators change it (/api/portal/brand).
+const brand = BRANDING.createBranding(process.env.XERP_BRAND_FILE || path.join(DATA_DIR, 'brand.json'));
+route('GET', '/api/brand', () => brand.read(), { auth: false });
+route('PUT', '/api/brand', ctx => {
+  if (process.env.XERP_BRAND_FILE) fail('多账套时请由全局管理员在入口设置', 403);
+  let r; try { r = brand.save(ctx.body); } catch (e) { fail(e.message, e.status || 400); }
+  audit(ctx, '修改品牌与登录页', r.systemName || ''); return r;
+}, { admin: true });
 route('GET', '/api/login-guard', () => loginGuard.publicConf(), { admin: true });
 route('PUT', '/api/login-guard', ctx => { let r; try { r = loginGuard.saveConf(ctx.body); } catch (e) { guardFail(e); } audit(ctx, '修改登录防护设置', `账号 ${r.maxPerAccount} 次、IP ${r.maxPerIp} 次 / ${r.windowMin} 分钟，锁定 ${r.lockMin} 分钟，Turnstile ${r.turnstile.enabled ? '开' : '关'}`); return r; }, { admin: true });
 route('GET', '/api/login-log', ctx => { const q = Object.fromEntries(ctx.query); return loginGuard.list({ ...q, username: ctx.user.role === 'admin' ? q.username : ctx.user.username }); });
@@ -9516,6 +9530,7 @@ const publicSettings = ctx => {
   const safeNotify = notify ? { ...notify, mail: notify.mail ? { ...notify.mail, pass: '', hasPass: !!notify.mail.pass } : undefined,
     telegram: notify.telegram ? { ...notify.telegram, token: '', hasToken: !!notify.telegram.token } : undefined,
     line: notify.line ? { ...notify.line, token: '', hasToken: !!notify.line.token } : undefined } : notify;
+  s.cnFeatures = cnEnabled();
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, expenseFlow: expenseFlow || {}, kdn: pub };
 };
 // /api/data carries every visible document, so it grows with history (fork addition, see AGENTS.md).
@@ -9661,6 +9676,7 @@ route('PUT', '/api/settings/expiry', ctx => {
 }, { perm: 'inv.checkpost' });
 route('PUT', '/api/settings', ctx => {
   const s = getMeta('settings', {}), b = ctx.body, changes = [];
+  if ('cnFeatures' in b) { if (ctx.user.role !== 'admin') fail('需要管理员权限', 403); s.cnFeatures = !!b.cnFeatures; changes.push('中国大陆专用功能 ' + (s.cnFeatures ? '开' : '关')); }
   if ('currency' in b) {
     let currency;
     try { currency=FX.clean(b.currency); } catch(e) { fail(e.message); }
@@ -13647,7 +13663,7 @@ openApiTimer.unref();
 /* ================= HTTP 服务 ================= */
 // 在线演示（XERP_DEMO=1）：公开给所有人试用。屏蔽改密码 / 账号 / 角色、推送、快递鸟、导入备份 / 清空、问题反馈、上传商品图片
 // ——这些会把别人锁在门外、往外发请求或打扰作者。数据重置靠部署侧（每小时重启并清空数据目录）。
-const DEMO_BLOCK = [/^PUT \/api\/login-guard$/,/^POST \/api\/document-files\//,/^POST \/api\/projects\/[^/]+\/uploads(?:\/|$)/, /^POST \/api\/restore\/archive$/,/^POST \/api\/password$/, /^(POST|PUT|DELETE) \/api\/(users|roles)(\/|$)/, /^(PUT|POST) \/api\/settings\/(notify|kdn)(\/|$)/,
+const DEMO_BLOCK = [/^PUT \/api\/login-guard$/,/^PUT \/api\/brand$/,/^POST \/api\/document-files\//,/^POST \/api\/projects\/[^/]+\/uploads(?:\/|$)/, /^POST \/api\/restore\/archive$/,/^POST \/api\/password$/, /^(POST|PUT|DELETE) \/api\/(users|roles)(\/|$)/, /^(PUT|POST) \/api\/settings\/(notify|kdn)(\/|$)/,
   /^(POST|PUT|DELETE) \/api\/integrations(\/|$)/,
   /^POST \/api\/ship\/(eorder|track-all)$/, /^POST \/api\/shipments\/[^/]+\/(track|cancel-eorder)$/, /^POST \/api\/(restore|clear)$/,
   /^(PUT|DELETE) \/api\/products\/[^/]+\/image$/, /^POST \/api\/expenses\/[^/]+\/images$/, /^\/api\/cloud\//, /^(POST|PUT) \/api\/offsite-backups(\/|$)/, /^POST \/api\/archive(\/|$)/];  // 商品图片：公开演示里不让传图，免得有人传不合适的图片给别的访客看
@@ -14099,7 +14115,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ client: false }));
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
-      const page = indexHtmlFor(req);
+      const page = brand.apply(indexHtmlFor(req));
       return sendBody(res, 200, DEMO ? page.replace('</head>', '<script>window.XERP_DEMO = 1;</script></head>') : page, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Cookie' });
     }
     const v = req.method === 'GET' && vendorFile(url.pathname);
@@ -14109,6 +14125,7 @@ const server = http.createServer(async (req, res) => {
   const ctx = { ip: clientIp(req), method: req.method, query: url.searchParams, headers: req.headers, body: {}, user: null, params: {}, perms: new Set() };
   try {
     const r = routes.find(x => x.method === req.method && x.re.test(url.pathname)) || fail('接口不存在', 404);
+    if (CN_ROUTES.test(url.pathname) && !cnEnabled()) fail('这个功能只用于中国大陆，已在「系统设置 → 中国大陆专用功能」关闭', 403);
     if (demoBlocked(req.method, url.pathname)) fail('在线演示版不能使用这个功能（改密码、账号、推送、导入备份、留言、上传图片等），下载安装后就能用', 403);
     ctx.params = Object.fromEntries(Object.entries(url.pathname.match(r.re).groups || {}).map(([k, v]) => [k, decodeURIComponent(v)]));
     if (r.auth) {
