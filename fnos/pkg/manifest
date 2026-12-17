@@ -1,5 +1,5 @@
 appname               = xerp
-version               = 2.22.1
+version               = 2.22.1.1
 display_name          = x.erp
 desc                  = 轻量级企业资源计划（ERP）系统：商品与库存、销售、采购、客户/供应商往来、财务收支、人事与经营报表，多账号权限与操作日志，数据保存在 NAS 本地并每日自动备份。
 platform              = all
@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 同步原作者 v2.22.1（多門市、採購合批、批次電子面單、多級儲位、西班牙文介面等）；WebDAV 網盤改為加密異地備份；新功能用語改為台灣用語
+changelog             = 修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）；網址列預覽不再出現簡體；S3 備份直接選 AWS S3、Cloudflare R2、Vultr

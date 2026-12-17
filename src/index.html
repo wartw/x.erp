@@ -617,7 +617,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
     </div>
     <div id="coBox" style="display:none"><label class="field"><span>公司（账套）</span><select id="lCompany"></select></label></div>
     <label class="field"><span>用户名</span><input id="lUser" autocomplete="username"></label>
-    <label class="field"><span>密码</span><input id="lPass" type="password" autocomplete="current-password"></label>
+    <label class="field"><span>密码</span><input id="lPass" type="password" maxlength="256" autocomplete="current-password"></label>
     <label class="field" id="lOtpBox" style="display:none"><span>两步验证码</span><input id="lOtp" inputmode="numeric" autocomplete="one-time-code" placeholder="验证器 App 的 6 位数字，或备用码"></label>
     <button class="btn primary" id="lBtn">登 录</button>
     <button class="btn" id="lPasskey" type="button" style="display:none;width:100%;margin-top:8px">使用通行金钥登录</button>
@@ -628,7 +628,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo">E</div><span class="brand-name">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><span id="sideVer">v2.22.1</span> · 数据保存在服务器</div>
+<div class="side-foot"><span id="sideVer">v2.22.1.1</span> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -1403,10 +1403,20 @@ async function setInterfaceLanguage(value){
   const next=Object.hasOwn(globalThis.XerpI18n.languages(),value)?value:'zh-CN';
   if(next!=='zh-CN')refreshI18nBusiness(true);
   await globalThis.XerpI18n.setLanguage(next);prefs.language=next;prefs.languageChosen=true;LS.set('prefs',prefs);
+  // Fork: the server sends the static markup already in Traditional for zh-TW (see indexHtmlFor); remember the
+  // choice in a cookie and reload once when the markup was sent for another language.
+  try{if(typeof syncShellLanguage==='function')syncShellLanguage(next);}catch(e){}
+}
+function syncShellLanguage(lang){
+  try{document.cookie='xerp_lang='+encodeURIComponent(lang)+';path=/;max-age=31536000;SameSite=Lax';}catch(e){}
+  const shell=globalThis.XERP_SHELL_LANG;
+  if(shell&&(shell==='zh-TW')!==(lang==='zh-TW')&&!sessionStorage.getItem('xerpShellReload')){sessionStorage.setItem('xerpShellReload','1');location.reload();}
+  else sessionStorage.removeItem('xerpShellReload');
 }
 async function initInterfaceLanguage(){
   if(!globalThis.XerpI18n)return;
   refreshI18nBusiness();await globalThis.XerpI18n.init();
+  try{syncShellLanguage(globalThis.XerpI18n.getLanguage());}catch(e){}
   for(const key of ['confirm','alert','prompt']){const original=window[key].bind(window);window[key]=(message,...args)=>original(globalThis.XerpI18n.text(message),...args);}
 }
 
@@ -1487,7 +1497,7 @@ function fieldHtml(f, d) {
     const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
     input = `<div class="pcombo fcombo" data-fcombo="${f.n}"><input name="${f.n}" value="${esc(v)}" placeholder="${esc(f.ph || '')}" autocomplete="off" ${dis}>${dis ? '' : '<button type="button" class="pcombo-clr fcombo-tog" tabindex="-1" aria-label="展开选项">▾</button>'}<datalist id="dl-${f.n}">${opts.map(o => `<option value="${esc(o)}">`).join('')}</datalist><div class="pcombo-drop"></div></div>`;
   } else if (f.type === 'textarea') input = `<textarea name="${f.n}" rows="3" ${dis}>${esc(v)}</textarea>`;
-  else input = `<input name="${f.n}" type="${f.type || 'text'}" value="${esc(v)}" ${f.type === 'number' ? 'step="any"' : ''} placeholder="${esc(f.ph || '')}" ${dis}>`;
+  else input = `<input name="${f.n}" type="${f.type || 'text'}" value="${esc(v)}" ${f.type === 'number' ? 'step="any"' : ''}${f.type === 'password' ? ' maxlength="256" autocomplete="new-password"' : ''} placeholder="${esc(f.ph || '')}" ${dis}>`;
   const tag=f.type==='multiselect'?'div':'label';
   return `<${tag} class="field ${f.span ? 'span2' : ''}"><span>${f.l}${f.req ? ' <i>*</i>' : ''}</span>${input}</${tag}>`;
 }
@@ -1496,7 +1506,7 @@ function readForm(fields) {
   for (const f of fields) {
     if (f.disabled) continue;
     const el = document.querySelector(`#mform [name="${f.n}"]`);
-    const v = f.type === 'multiselect' ? [...document.querySelectorAll(`#mform [name="${f.n}"]`)].filter(e=>e.checked).map(e=>e.value) : el.value.trim();
+    const v = f.type === 'multiselect' ? [...document.querySelectorAll(`#mform [name="${f.n}"]`)].filter(e=>e.checked).map(e=>e.value) : f.type === 'password' ? el.value : el.value.trim();
     if (f.req && (Array.isArray(v)?!v.length:v === '')) { el.classList.add('err'); el.focus(); toast('请填写' + f.l.replace(/（.*/, ''), 'error'); return null; }
     out[f.n] = f.type === 'number' ? (+v || 0) : v;
   }
@@ -14689,7 +14699,7 @@ async function batchAssignCompanies(companies) {
       <label class="field"><span>用户名 <i>*</i></span><input id="baUser" placeholder="例如 zhangsan"></label>
       <label class="field"><span>姓名</span><input id="baName" placeholder="新账号选填"></label>
       <label class="field"><span>快捷角色模式</span><select id="baRole"><option value="keep">按各账套下方所选角色</option><option value="user">统一设为普通用户</option><option value="admin">统一设为管理员</option></select></label>
-      <label class="field span2"><span>初始密码（新账号必填，已有账号留空）</span><input id="baPass" type="password" placeholder="至少 6 位"></label>
+      <label class="field span2"><span>密码（新账号必填；已有账号填写即重设密码，留空不修改）</span><input id="baPass" type="password" maxlength="256" autocomplete="new-password" placeholder="6 到 256 位"></label>
     </div>
     <div style="margin-top:12px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><b style="font-size:13px">允许登录的公司账套及对应角色（与账套内「用户管理 / 角色管理」同步）</b><div style="display:flex;gap:6px"><button type="button" class="btn sm" id="baAll">全选</button><button type="button" class="btn sm" id="baNone">全不选</button></div></div>
       <div id="baCos" style="display:grid;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--panel2)">${companies.map(c => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><label class="chk"><input type="checkbox" value="${esc(c.code)}">${esc(c.name)}（${esc(c.code)}）${c.enabled ? '' : ' [已停用]'}</label><select data-co-role="${esc(c.code)}" style="min-width:150px;height:30px;padding:0 8px">${roleOptsHtml(c.code, '')}</select></div>`).join('')}</div>
@@ -14748,7 +14758,7 @@ async function companyMembers(code, name) {
     <h4 style="margin:18px 0 10px">添加成员（自动同步至该账套「用户管理」）</h4>
     <div class="form-grid"><label class="field"><span>用户名</span><input id="memUser"></label><label class="field"><span>姓名</span><input id="memName"></label>
       <label class="field"><span>账套内角色</span><select id="memRole"><option value="__admin__">管理员</option></select></label>
-      <label class="field"><span>初始密码（新账号必填）</span><input id="memPass" type="password" placeholder="已有账号不用填"></label></div>
+      <label class="field"><span>密码（新账号必填；已有账号填写即重设密码）</span><input id="memPass" type="password" maxlength="256" autocomplete="new-password" placeholder="已有账号留空不修改"></label></div>
     <div style="text-align:right"><button class="btn primary" id="memAdd">添加</button></div></div>
     <div class="m-foot"><button class="btn" data-act="closeModal">关闭</button></div>`);
   await draw();
@@ -17306,11 +17316,16 @@ async function uxOffsiteBackups(){
  <div class="form-grid"><div class="field"><label>文件夹路径</label><input class="input" id="offExtDir" value="${v(c.ext.dir||c.defaultExtDir)}"></div><div class="field"><label>保留天数</label><input class="input" id="offExtKeep" type="number" min="1" value="${v(c.ext.keepDays)}"></div></div>
  <p>上次结果：${stat('ext')}</p>
  <h4>S3 兼容存储</h4><label><input type="checkbox" id="offS3On" ${chk(c.s3.enabled)}> 启用</label>
- <div class="form-grid"><div class="field"><label>地址（Endpoint）</label><input class="input" id="offS3End" value="${v(c.s3.endpoint)}" placeholder="https://s3.amazonaws.com"></div><div class="field"><label>区域</label><input class="input" id="offS3Region" value="${v(c.s3.region)}"></div>
+ <div class="form-grid"><div class="field"><label>服务商</label><select class="select" id="offS3Prov">${[['aws','AWS S3'],['r2','Cloudflare R2'],['vultr','Vultr Object Storage'],['custom','其他 S3 兼容（MinIO、Backblaze B2 等）']].map(([k,l])=>`<option value="${k}" ${(c.s3.provider||'custom')===k?'selected':''} translate="no">${l}</option>`).join('')}</select></div>
+ <div class="field s3p s3p-aws"><label>区域</label><select class="select" id="offS3AwsRegion">${['ap-east-1','ap-northeast-1','ap-northeast-2','ap-northeast-3','ap-southeast-1','ap-southeast-2','ap-south-1','us-east-1','us-east-2','us-west-1','us-west-2','ca-central-1','eu-west-1','eu-west-2','eu-central-1','eu-north-1','sa-east-1'].map(r=>`<option ${c.s3.region===r?'selected':''}>${r}</option>`).join('')}</select></div>
+ <div class="field s3p s3p-r2"><label>Cloudflare 账户 ID</label><input class="input" id="offS3R2Acct" value="${v(c.s3.accountId)}" placeholder="32 位，R2 概览页右侧"></div>
+ <div class="field s3p s3p-r2"><label>数据位置</label><select class="select" id="offS3R2J"><option value="">自动</option><option value="eu" ${c.s3.jurisdiction==='eu'?'selected':''}>欧盟（EU）</option><option value="fedramp" ${c.s3.jurisdiction==='fedramp'?'selected':''}>FedRAMP</option></select></div>
+ <div class="field s3p s3p-vultr"><label>地区</label><select class="select" id="offS3VHost">${[['sgp1','新加坡 sgp1'],['sgp2','新加坡 sgp2'],['blr1','班加罗尔 blr1'],['blr2','班加罗尔 blr2'],['del1','德里 del1'],['ams1','阿姆斯特丹 ams1'],['ams2','阿姆斯特丹 ams2'],['lhr1','伦敦 lhr1'],['ewr1','新泽西 ewr1'],['ewr2','新泽西 ewr2'],['atl1','亚特兰大 atl1'],['atl2','亚特兰大 atl2'],['chi3','芝加哥 chi3'],['lax1','洛杉矶 lax1'],['sea1','西雅图 sea1'],['sjc1','硅谷 sjc1']].map(([k,l])=>`<option value="${k}" ${c.s3.vultrHost===k?'selected':''}>${l}</option>`).join('')}</select></div>
+ <div class="field s3p s3p-custom"><label>地址（Endpoint）</label><input class="input" id="offS3End" value="${v(c.s3.endpoint)}" placeholder="https://minio.example.com:9000"></div><div class="field s3p s3p-custom"><label>区域</label><input class="input" id="offS3Region" value="${v(c.s3.region)}"></div>
  <div class="field"><label>存储桶</label><input class="input" id="offS3Bucket" value="${v(c.s3.bucket)}"></div><div class="field"><label>路径前缀</label><input class="input" id="offS3Prefix" value="${v(c.s3.prefix)}"></div>
  <div class="field"><label>Access Key</label><input class="input" id="offS3Ak" value="${v(c.s3.accessKey)}" autocomplete="off"></div><div class="field"><label>Secret Key</label><input class="input" id="offS3Sk" type="password" autocomplete="new-password" placeholder="${c.s3.secretKeySet?'已设置，留空不修改':''}"></div>
  <div class="field"><label>保留天数</label><input class="input" id="offS3Keep" type="number" min="1" value="${v(c.s3.keepDays)}"></div></div>
- <label><input type="checkbox" id="offS3Path" ${chk(c.s3.pathStyle)}> 使用路径风格（MinIO 等需要）</label>
+ <label class="s3p s3p-custom"><input type="checkbox" id="offS3Path" ${chk(c.s3.pathStyle)}> 使用路径风格（MinIO 等需要）</label>
  <p>上次结果：${stat('s3')}</p>
  <h4>WebDAV 网盘</h4><label><input type="checkbox" id="offWdOn" ${chk(wd.enabled)}> 启用</label>
  <p class="muted">坚果云、Nextcloud、群晖／飞牛 WebDAV、Alist 等。网络上的网盘要用 https://；http:// 只允许本机或内网（例如家里的 NAS）。</p>
@@ -17322,8 +17337,11 @@ async function uxOffsiteBackups(){
  <p><button class="btn primary" id="offSave">保存设置</button> <button class="btn" id="offTest">测试 S3 连接</button> <button class="btn" id="offTestWd">测试 WebDAV 连接</button> <button class="btn" id="offRun">立即备份</button></p>
  <h4>外部文件夹中的备份</h4>${rows('ext',lists.ext||[])}<h4>S3 中的备份</h4>${rows('s3',lists.s3||[])}<h4>WebDAV 网盘中的备份</h4>${rows('webdav',lists.webdav||[])}</div>`,'lg');
  const form=()=>({hour:+$('#offHour').value,passphrase:$('#offPass').value,ext:{enabled:$('#offExtOn').checked,dir:$('#offExtDir').value,keepDays:+$('#offExtKeep').value},
-  s3:{enabled:$('#offS3On').checked,endpoint:$('#offS3End').value,region:$('#offS3Region').value,bucket:$('#offS3Bucket').value,prefix:$('#offS3Prefix').value,accessKey:$('#offS3Ak').value,secretKey:$('#offS3Sk').value,pathStyle:$('#offS3Path').checked,keepDays:+$('#offS3Keep').value},
+  s3:{enabled:$('#offS3On').checked,provider:$('#offS3Prov').value,accountId:$('#offS3R2Acct').value.trim(),jurisdiction:$('#offS3R2J').value,vultrHost:$('#offS3VHost').value,endpoint:$('#offS3End').value,region:$('#offS3Prov').value==='aws'?$('#offS3AwsRegion').value:$('#offS3Region').value,bucket:$('#offS3Bucket').value,prefix:$('#offS3Prefix').value,accessKey:$('#offS3Ak').value,secretKey:$('#offS3Sk').value,pathStyle:$('#offS3Path').checked,keepDays:+$('#offS3Keep').value},
   webdav:{enabled:$('#offWdOn').checked,url:$('#offWdUrl').value.trim(),username:$('#offWdUser').value.trim(),password:$('#offWdPass').value,folder:$('#offWdDir').value.trim(),keepDays:+$('#offWdKeep').value}});
+ // Fork: provider presets fill endpoint / region / addressing; only the fields of the chosen provider are shown.
+ const s3Show=()=>{const p=$('#offS3Prov').value;$$('.s3p').forEach(el=>{el.style.display=el.classList.contains('s3p-'+p)?'':'none';});};
+ $('#offS3Prov').onchange=s3Show;s3Show();
  const act=(id,fn)=>{$(id).onclick=async()=>{const b=$(id);b.disabled=true;try{await fn();}catch(e){toast(e.message,'error');}finally{b.disabled=false;}};};
  act('#offSave',async()=>{await api('PUT','/api/offsite-backups/config',form());toast('已保存');uxOffsiteBackups();});
  act('#offTest',async()=>{await api('POST','/api/offsite-backups/test-s3',form());toast('S3 连接正常');});

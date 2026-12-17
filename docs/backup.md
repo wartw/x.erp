@@ -43,14 +43,18 @@ Unraid 範本也多了「External backup folder」欄位。
 
 直接在設定頁填入絕對路徑，例如 `D:\xerp-backup`、外接硬碟或 NAS 共用資料夾。伺服器儲存設定時會先試寫一次，寫不進去會直接告訴你。
 
-## S3 設定範例
+## S3 服務商
 
-| 服務 | 地址（Endpoint） | 區域 | 路徑風格 |
-| --- | --- | --- | --- |
-| AWS S3 | `https://s3.ap-northeast-1.amazonaws.com` | `ap-northeast-1` | 可關閉 |
-| MinIO（自架） | `http://192.168.1.10:9000` | `us-east-1` | 開啟 |
-| Cloudflare R2 | `https://<帳號ID>.r2.cloudflarestorage.com` | `auto` | 開啟 |
-| Backblaze B2 | `https://s3.us-west-004.backblazeb2.com` | `us-west-004` | 開啟 |
+「服務商」下拉選單選好後，地址、區域、定址方式會自動設定，只要填該服務商需要的欄位：
+
+| 服務商 | 要填的欄位 | 自動設定 |
+| --- | --- | --- |
+| AWS S3 | 區域（例如東京 `ap-northeast-1`） | `https://s3.<區域>.amazonaws.com`，虛擬主機定址 |
+| Cloudflare R2 | 帳戶 ID（R2 概覽頁右側，32 位）、資料位置（自動／歐盟／FedRAMP） | `https://<帳戶ID>.r2.cloudflarestorage.com`，區域 `auto` |
+| Vultr Object Storage | 地區（新加坡 `sgp1` 等） | `https://<地區>.vultrobjects.com` |
+| 其他 S3 相容 | 地址、區域、是否用路徑風格 | 照填的值，例如 MinIO `http://192.168.1.10:9000`、Backblaze B2 `https://s3.us-west-004.backblazeb2.com` |
+
+之前已經設定好的 S3 會歸在「其他 S3 相容」，照原本的值繼續使用。
 
 - 建議為 x.erp 建一組**只能存取這個儲存貯體**的金鑰，需要的權限是讀、寫、列出、刪除。
 - 多個帳套共用同一個儲存貯體時，每個帳套設定不同的「路徑前綴」。

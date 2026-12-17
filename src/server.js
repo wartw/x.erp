@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.1';
+const VERSION = '2.22.1.1';
 const AGRI=require('./agri-grain');
 const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
@@ -57,6 +57,12 @@ function zhTwText(text) {
     }
     return out;
   });
+}
+// Whole-string entry first (the catalog has entries such as "登 录" that span spaces), then run by run.
+function zhTwFull(text) {
+  const t = String(text), k = t.trim();
+  if (k && /[\u4e00-\u9fff]/.test(k)) { zhTwText(''); let b = zhTwTrie; for (const c of k) { b = b && b[c]; if (!b) break; } if (b && b.$ !== undefined) return t.replace(k, b.$); }
+  return zhTwText(t);
 }
 const sysName = name => DATA_TW ? zhTwText(name) : name;
 const DEF_UNIT = sysName('个');
@@ -1041,6 +1047,7 @@ function createUser({ username, name, roleId, password }) {
   username = str(username, 32);
   if (!/^[A-Za-z0-9_.-]{2,32}$/.test(username)) fail('用户名需为 2-32 位字母、数字或 _ . -');
   if (String(password || '').length < 6) fail('密码至少 6 位');
+  if (String(password).length > 256) fail('密码最长 256 位');
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) fail('用户名已存在');
   const { salt, hash } = hashPwd(password), id = uid();
   const r = pickRole(roleId);
@@ -12935,6 +12942,7 @@ route('POST', '/api/password', ctx => {
   const { oldPassword, newPassword } = ctx.body;
   if (!checkPwd(ctx.user, oldPassword)) fail('当前密码不正确');
   if (String(newPassword || '').length < 6) fail('新密码至少 6 位');
+  if (String(newPassword).length > 256) fail('密码最长 256 位');
   const { salt, hash } = hashPwd(newPassword);
   db.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').run(salt, hash, ctx.user.id);
   db.prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?').run(ctx.user.id, ctx.user.token);
@@ -12953,6 +12961,7 @@ route('PUT', '/api/users/:id', ctx => {
     db.prepare('UPDATE users SET name = ?, role = ?, role_id = ? WHERE id = ?').run(newName, r.role, r.roleId, u.id);
     if (b.password) {
       if (String(b.password).length < 6) fail('密码至少 6 位');
+      if (String(b.password).length > 256) fail('密码最长 256 位');
       const { salt, hash } = hashPwd(b.password);
       db.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').run(salt, hash, u.id);
       db.prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?').run(u.id,u.id===ctx.user.id?ctx.user.token:'');
@@ -13991,6 +14000,26 @@ function indexHtml() {
   try { return (INDEX_HTML = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8')); } catch (e) {}
   return '<h1>x.erp 服务端运行中</h1>';
 }
+// Fork: the page's static markup (login form, top bar) is written in Simplified Chinese and translated by
+// i18n.js only after the scripts run, so browsers' address-bar previews, link previews and slow loads showed
+// Simplified text. For the default language (Traditional) the server sends that markup already converted;
+// a browser that chose another language (cookie xerp_lang, set by the page) gets the original markup.
+let INDEX_TW = null;
+function indexHtmlFor(req) {
+  const lang = /(?:^|;\s*)xerp_lang=([\w-]+)/.exec(String(req.headers.cookie || ''))?.[1] || 'zh-TW';
+  const html = indexHtml();
+  if (lang !== 'zh-TW') return html.replace('<head>', `<head><script>window.XERP_SHELL_LANG='zh-CN';</script>`);
+  if (INDEX_TW && INDEX_TW.src === html) return INDEX_TW.out;
+  const b = html.indexOf('<body'), e = html.indexOf('<script', b);
+  if (b < 0 || e < 0) return html;
+  const ATTR = /\b(placeholder|title|aria-label|alt)="([^"]*)"/g;
+  const shell = html.slice(b, e)
+    .replace(/<[^>]+>/g, tag => tag.replace(ATTR, (m, k, v) => `${k}="${zhTwFull(v)}"`))
+    .replace(/>([^<]+)</g, (m, t) => '>' + zhTwFull(t) + '<');
+  const out = html.slice(0, b).replace('<html lang="zh-CN"', '<html lang="zh-Hant-TW"').replace('<head>', `<head><script>window.XERP_SHELL_LANG='zh-TW';</script>`) + shell + html.slice(e);
+  INDEX_TW = { src: html, out };
+  return out;
+}
 // 前端用到的第三方库随程序一起发布（图表、Excel 导入），不依赖外网
 const VENDOR = ['chart.umd.min.js', 'xlsx.full.min.js', 'i18n.js', 'i18n-en.json', 'i18n-zh-TW.json', 'i18n-es.json'], vendorCache = {};
 function vendorFile(p) {
@@ -14051,7 +14080,8 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ client: false }));
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
-      return sendBody(res, 200, DEMO ? indexHtml().replace('</head>', '<script>window.XERP_DEMO = 1;</script></head>') : indexHtml(), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      const page = indexHtmlFor(req);
+      return sendBody(res, 200, DEMO ? page.replace('</head>', '<script>window.XERP_DEMO = 1;</script></head>') : page, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Cookie' });
     }
     const v = req.method === 'GET' && vendorFile(url.pathname);
     if (v) return sendBody(res, 200, v, { 'Content-Type': url.pathname.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8', 'Cache-Control': url.pathname.includes('i18n')?'no-cache':'public, max-age=604800' });

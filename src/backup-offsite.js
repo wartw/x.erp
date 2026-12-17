@@ -187,6 +187,34 @@ async function davList(cfg) {
   return items;
 }
 
+/* ---------- S3 providers ----------
+   Presets fill endpoint, region and addressing style: AWS S3 (regional endpoint, virtual-hosted), Cloudflare R2
+   (account endpoint, region "auto"), Vultr Object Storage (location hostname). "custom" keeps what was typed. */
+const S3_PROVIDERS = {
+  aws: { label: 'AWS S3', regions: ['ap-east-1', 'ap-northeast-1', 'ap-northeast-2', 'ap-northeast-3', 'ap-southeast-1', 'ap-southeast-2', 'ap-south-1', 'us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'ca-central-1', 'eu-west-1', 'eu-west-2', 'eu-central-1', 'eu-north-1', 'sa-east-1'] },
+  r2: { label: 'Cloudflare R2', jurisdictions: ['', 'eu', 'fedramp'] },
+  vultr: { label: 'Vultr Object Storage', hosts: ['sgp1', 'sgp2', 'blr1', 'blr2', 'del1', 'ams1', 'ams2', 'lhr1', 'ewr1', 'ewr2', 'atl1', 'atl2', 'chi3', 'lax1', 'sea1', 'sjc1'] },
+  custom: { label: '其他 S3 兼容' }
+};
+function s3Preset(x) {
+  const provider = S3_PROVIDERS[x.provider] ? x.provider : 'custom';
+  if (provider === 'aws') {
+    const region = S3_PROVIDERS.aws.regions.includes(x.region) ? x.region : 'ap-northeast-1';
+    return { provider, region, endpoint: `https://s3.${region}.amazonaws.com`, pathStyle: false };
+  }
+  if (provider === 'r2') {
+    const accountId = String(x.accountId || '').trim().toLowerCase(), j = S3_PROVIDERS.r2.jurisdictions.includes(x.jurisdiction) ? x.jurisdiction : '';
+    if (accountId && !/^[0-9a-f]{32}$/.test(accountId)) throw new BackupError('Cloudflare 账户 ID 应为 32 位十六进制');
+    return { provider, accountId, jurisdiction: j, region: 'auto', endpoint: accountId ? `https://${accountId}${j ? '.' + j : ''}.r2.cloudflarestorage.com` : '', pathStyle: true };
+  }
+  if (provider === 'vultr') {
+    const host = String(x.vultrHost || '').trim().toLowerCase();
+    if (host && !/^[a-z]{3}\d$/.test(host)) throw new BackupError('Vultr 地区不正确');
+    return { provider, vultrHost: host, region: 'us-east-1', endpoint: host ? `https://${host}.vultrobjects.com` : '', pathStyle: true };
+  }
+  return { provider };
+}
+
 /* ---------- settings ---------- */
 const clean = (v, n = 300) => String(v ?? '').trim().slice(0, n);
 const days = (v, d) => { const n = Math.round(Number(v)); return n >= 1 && n <= 3650 ? n : d; };
@@ -200,7 +228,8 @@ function normalize(input, old = {}, defaults = {}) {
       enabled: !!(is.enabled ?? os.enabled), endpoint: clean(is.endpoint ?? os.endpoint), region: clean(is.region ?? os.region ?? 'us-east-1', 64) || 'us-east-1',
       bucket: clean(is.bucket ?? os.bucket, 128), prefix: clean(is.prefix ?? os.prefix ?? 'x-erp/', 200).replace(/^\/+/, ''),
       accessKey: clean(is.accessKey ?? os.accessKey, 256), secretKey: is.secretKey ? String(is.secretKey) : os.secretKey || '',
-      pathStyle: (is.pathStyle ?? os.pathStyle) !== false, keepDays: days(is.keepDays ?? os.keepDays, 90)
+      pathStyle: (is.pathStyle ?? os.pathStyle) !== false, keepDays: days(is.keepDays ?? os.keepDays, 90),
+      provider: clean(is.provider ?? os.provider ?? 'custom', 20), accountId: clean(is.accountId ?? os.accountId, 64), jurisdiction: clean(is.jurisdiction ?? os.jurisdiction, 16), vultrHost: clean(is.vultrHost ?? os.vultrHost, 16)
     },
     webdav: {
       enabled: !!(iw.enabled ?? ow.enabled), url: clean(iw.url ?? ow.url, 500).replace(/\/+$/, ''), username: clean(iw.username ?? ow.username, 200),
@@ -208,6 +237,7 @@ function normalize(input, old = {}, defaults = {}) {
       keepDays: days(iw.keepDays ?? ow.keepDays, 90)
     }
   };
+  Object.assign(out.s3, s3Preset(out.s3));
   if (out.passphrase && out.passphrase.length < 8) throw new BackupError('加密密码至少 8 个字符');
   if (out.ext.enabled) {
     if (!out.ext.dir || !path.isAbsolute(out.ext.dir)) throw new BackupError('外部备份文件夹必须是绝对路径');
@@ -434,4 +464,4 @@ function createOffsite({ dataDir, getMeta, setMeta, log, snapshot, defaultExtDir
   return { view, save, tick, runNow, list, fetchForRestore, fetchExtra, testS3, testWebdav, BackupError };
 }
 
-module.exports = { davRequest, davList, davCheckUrl, lanHost, TARGETS, createOffsite, mountedFromHost, encryptFile, decryptFile, isEncrypted, s3Request, s3List, s3Sign, s3Target, normalize, publicView, NAME_RE, BackupError };
+module.exports = { S3_PROVIDERS, s3Preset, davRequest, davList, davCheckUrl, lanHost, TARGETS, createOffsite, mountedFromHost, encryptFile, decryptFile, isEncrypted, s3Request, s3List, s3Sign, s3Target, normalize, publicView, NAME_RE, BackupError };
