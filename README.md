@@ -5,7 +5,7 @@
 
 ## 與原作者版本的差異
 
-本儲存庫（wartw/x.erp）是 [Zyc009234/x.erp](https://github.com/Zyc009234/x.erp) 的 fork，會持續同步原作者的更新（同步前先做資安檢查），差異如下。安裝包一律從本儲存庫的 [GitHub Releases](https://github.com/wartw/x.erp/releases) 下載；原作者的官網、線上演示與 FnDepot 應用源分發的是原版，不要混用。
+本儲存庫（wartw/x.erp）是 [Zyc009234/x.erp](https://github.com/Zyc009234/x.erp) 的 fork，會持續同步原作者的更新（同步前先做資安檢查），**目前同步到原作者 v2.22.1**，差異如下。安裝包一律從本儲存庫的 [GitHub Releases](https://github.com/wartw/x.erp/releases) 下載；原作者的官網、線上演示與 FnDepot 應用源分發的是原版，不要混用。
 
 **語言**
 - 介面預設繁體中文（台灣用語），可切換簡體中文、English、Español；README 與文件以繁體撰寫
@@ -21,7 +21,7 @@
 **版本與發佈**
 - 應用內檢查更新只看本儲存庫的 `updates.json` 與 Release，只下載不自動安裝
 - Docker 映像（`ghcr.io/wartw/xerp`）、飛牛 fnOS、Windows、Android 安裝包都由本儲存庫的 GitHub Actions 建置發佈
-- 版本號採四段式，例如 `v2.21.7.2`（原作者版號 + 本 fork 修訂號）
+- 版本號：剛同步原作者時用他的三段版號（例如 `v2.22.1`），之後本 fork 自己的修訂加第四段（`v2.22.1.1`、`v2.22.1.2`⋯）
 
 **資安強化**
 - 預設密碼 `admin123` 只能從伺服器本機登入，遠端一律拒絕，改密碼後解除
@@ -36,6 +36,12 @@
 - 年度／季度歸檔：已結清的舊單據移到 `archive/<年>.db`，可查詢歷史、出報表、匯出 Excel，可撤銷，見 [docs/archive.md](docs/archive.md)
 - 效能：資料只傳變更部分、單據讀取快取、回應壓縮，資料量大時載入更快
 
+**原作者新功能的調整**
+- 原作者 2.22 新增的多門市、採購合批、多級儲位、批次電子面單、行事曆與待辦等功能都保留，介面文字改成台灣用語（門市、雲端硬碟、權杖、行程、新增、輸入、儲位、感熱、追蹤等）
+- 原作者的「網盤直連備份」（WebDAV，上傳未加密的整個資料庫）不保留，改成加密異地備份的一種目的地，舊設定升級時自動搬過去
+- 原作者新增的西班牙文介面，本 fork 新增的功能也補上了西班牙文
+- 原作者的淘寶／拼多多訂單匯入瀏覽器擴充功能保留（使用可撤銷的專用權杖），但不隨安裝包發佈
+
 **幣別**
 - 本位幣為新台幣（NT$），可設定任意外幣匯率，手動輸入或自動抓臺灣銀行牌告（FinMind）
 - 同一張訂單可用不同幣別付款；總帳自動核算支援所有幣別
@@ -45,7 +51,7 @@
 
 輕量級企業資源規劃（ERP）系統，面向中小企業，可部署在 **飛牛 fnOS NAS**、**Docker**（群暉、威聯通等任意 NAS）或任意裝有 Node.js 22+ 的機器上，透過瀏覽器多人同時使用。進銷存、財務、人事一站搞定，全部免費，完全離線可用，資料留在你自己手裡。
 
-> **English**: x.erp is a free, open-source (AGPL-3.0) self-hosted inventory / ERP for small businesses — products, purchase & sales orders, returns, payments, multi-warehouse stock, finance and reports. Runs on fnOS, Docker (Synology, QNAP, Unraid, CasaOS / ZimaOS) or any machine with Node.js 22+. The UI defaults to Traditional Chinese; Simplified Chinese and English are also available.
+> **English**: x.erp is a free, open-source (AGPL-3.0) self-hosted inventory / ERP for small businesses — products, purchase & sales orders, returns, payments, multi-warehouse stock, finance and reports. Runs on fnOS, Docker (Synology, QNAP, Unraid, CasaOS / ZimaOS) or any machine with Node.js 22+. The UI defaults to Traditional Chinese; Simplified Chinese, English and Spanish are also available.
 
 | 工作台 | 庫存 |
 |---|---|
