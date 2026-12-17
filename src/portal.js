@@ -120,6 +120,28 @@ function companyRolesAndUsers(c) {
   } catch (e) { return { roles: [], usersByName: {} }; }
   finally { db.close(); }
 }
+// Fork: a password typed for an existing account in the member dialogs used to be ignored while the dialog
+// reported "saved". It now changes the password everywhere the account signs in (the portal and every company
+// it belongs to) and signs the account out, when the requester may manage all of those companies.
+const PWD_MAX = 256;
+function pwdProblem(pwd) { return pwd.length < 6 ? '密码至少 6 位' : pwd.length > PWD_MAX ? '密码最长 ' + PWD_MAX + ' 位' : ''; }
+function setAccountPassword(me, user, pwd) {
+  const comps = reg.prepare('SELECT c.* FROM members m JOIN companies c ON c.id = m.company_id WHERE m.user_id = ?').all(user.id);
+  if (!me.admin && (user.admin || comps.some(c => !canManage(me, c.id)))) return '只有全局管理员能修改这个账号的密码';
+  const p = hashPwd(pwd);
+  reg.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').run(p.salt, p.hash, user.id);
+  reg.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+  for (const c of comps) {
+    if (!fs.existsSync(path.join(c.dir, 'erp.db'))) continue;
+    const db = companyDb(c);
+    try {
+      const row = db.prepare('SELECT id FROM users WHERE username = ?').get(user.username);
+      if (row) { db.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').run(p.salt, p.hash, row.id); db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.id); }
+    } catch (e) { log('同步账号密码失败', c.code, e.message); }
+    finally { db.close(); }
+  }
+  return '';
+}
 function syncCompanyMember(c, u, role, { disable = false, revoke = false, roleId = null } = {}) {
   if (!c || !u || !fs.existsSync(path.join(c.dir, 'erp.db'))) return;
   if (!disable) {
@@ -708,10 +730,11 @@ const server = http.createServer(async (req, res) => {
       if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username)) return json(res, 400, { error: '用户名只能是 2-32 位字母、数字、. _ -' });
       let user = userByName(username);
       const isNewUser = !user;
+      const newPwd = String(b.password || '');
       if (isNewUser) {
-        const pwd = String(b.password || '');
-        if (pwd.length < 6) return json(res, 400, { error: '新账号需要设置至少 6 位密码' });
+        if (newPwd.length < 6) return json(res, 400, { error: '新账号需要设置至少 6 位密码' });
       }
+      if (newPwd && pwdProblem(newPwd)) return json(res, 400, { error: pwdProblem(newPwd) });
       const roleMode = b.role === 'admin' ? 'admin' : b.role === 'user' ? 'user' : 'keep';
       const companyRoleMap = b.companyRoles && typeof b.companyRoles === 'object' ? b.companyRoles : {};
       const wantCodes = new Set(Array.isArray(b.companies) ? b.companies.map(x => String(x || '').trim()) : []);
@@ -769,6 +792,7 @@ const server = http.createServer(async (req, res) => {
         if (step.action === 'upsert') syncCompanyMember(step.c, user, step.targetRole, { revoke: step.demoted, roleId: step.targetRoleId });
         else syncCompanyMember(step.c, user, 'user', { disable: true, revoke: true });
       }
+      if (!isNewUser && newPwd) { const err = setAccountPassword(me, user, newPwd); if (err) return json(res, 403, { error: err }); return json(res, 200, { ok: true, passwordChanged: true }); }
       return json(res, 200, { ok: true });
     }
     if (p === '/api/portal/members' && req.method === 'GET') {
@@ -802,8 +826,10 @@ const server = http.createServer(async (req, res) => {
       const username = String(b.username || '').trim();
       if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username)) return json(res, 400, { error: '用户名只能是 2-32 位字母、数字、. _ -' });
       let user = userByName(username);
+      const newPwd = String(b.password || ''), existed = !!user;
+      if (newPwd && pwdProblem(newPwd)) return json(res, 400, { error: pwdProblem(newPwd) });
       if (!user) {
-        const pwd = String(b.password || '');
+        const pwd = newPwd;
         if (pwd.length < 6) return json(res, 400, { error: '新账号需要设置至少 6 位密码' });
         const p = hashPwd(pwd);
         reg.prepare('INSERT INTO users (id, username, name, salt, hash, admin, created) VALUES (?,?,?,?,?,0,?)')
@@ -822,6 +848,7 @@ const server = http.createServer(async (req, res) => {
       const demoted = !!(prev && prev.role === 'admin' && role !== 'admin');
       syncCompanyMember(c, user, role, { revoke: demoted, roleId });
       if (demoted) reg.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').run(user.id, c.id);
+      if (existed && newPwd) { const err = setAccountPassword(me, user, newPwd); if (err) return json(res, 403, { error: err }); return json(res, 200, { ok: true, passwordChanged: true }); }
       return json(res, 200, { ok: true });
     }
     if (p === '/api/portal/members' && req.method === 'DELETE') {
