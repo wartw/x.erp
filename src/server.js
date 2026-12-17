@@ -26,7 +26,8 @@ const EA=require('./ecommerce-analytics');
 const FX=require('./currency');
 const OFFSITE=require('./backup-offsite');
 const CHAT=require('./notify-chat');
-const ZIP=require('./zip-lite');  // fork: browser extension download  // fork: Telegram / LINE reminder channels
+const ZIP=require('./zip-lite');
+const LG=require('./login-guard');  // fork: sign-in records, attempt limits, Turnstile  // fork: browser extension download  // fork: Telegram / LINE reminder channels
 const ARCHIVE_MOD=require('./archive');
 const AUTHF=require('./auth-factors');
 const fxSettings=()=>getMeta('settings',{});
@@ -9472,22 +9473,40 @@ gap = require('./gap-features').createGapFeatures({ orderStep: (kind, old) => or
 route('GET', '/api/ping', () => {
   const adm = S.userByName.get('admin');
   const defaultPwd = !!(adm && checkPwd(adm, 'admin123')) && !list('products').length && !list('sales').length && !list('purchases').length && !list('stockDocs').length;
-  return { ok: true, app: 'XERP', version: VERSION, company: getMeta('settings', {}).company || '', defaultPwd };
+  return { ok: true, app: 'XERP', version: VERSION, company: getMeta('settings', {}).company || '', defaultPwd, ...loginGuard.loginPage() };
 }, { auth: false });
-route('POST', '/api/login', ctx => login(ctx, ctx.body), { auth: false });
+// Fork: sign-in records, attempt limits and Turnstile (src/login-guard.js) around the sign-in routes.
+const loginGuard = LG.createLoginGuard({ db, log });
+const guardFail = e => fail(e.message, e.status || 400, e.extra);
+function loginReason(e) { const m = String(e && e.message || ''); return e?.status === 429 ? 'locked' : /两步验证码不正确/.test(m) ? 'otp' : e?.status === 403 ? 'blocked' : 'password'; }
+async function guardedLogin(ctx, method, run) {
+  const b = ctx.body || {}, uname = str(b.username, 32), ua = String(ctx.headers['user-agent'] || ''), dev = LG.clientDevice(b);
+  try { loginGuard.check(method === 'passkey' ? '' : uname, ctx.ip); } catch (e) { loginGuard.lockedAttempt(uname, ctx.ip, ua, { method, ...dev }); guardFail(e); }
+  try { await loginGuard.verifyTurnstile(b.turnstile, ctx.ip); } catch (e) { loginGuard.record({ username: uname, ok: false, reason: 'turnstile', method, ip: ctx.ip, ua, ...dev }); guardFail(e); }
+  let r;
+  try { r = run(); }
+  catch (e) { if (!e?.extra?.needOtp || /不正确/.test(e.message)) loginGuard.record({ username: uname, ok: false, reason: loginReason(e), method: b.otp ? 'otp' : method, ip: ctx.ip, ua, ...dev }); throw e; }
+  const who = r?.user?.username || uname;
+  const { newDevice } = loginGuard.record({ username: who, ok: true, method: b.otp ? 'otp' : method, ip: ctx.ip, ua, ...dev });
+  return newDevice ? { ...r, newDevice: true } : r;
+}
+route('POST', '/api/login', ctx => guardedLogin(ctx, 'password', () => login(ctx, ctx.body)), { auth: false });
+route('GET', '/api/login-guard', () => loginGuard.publicConf(), { admin: true });
+route('PUT', '/api/login-guard', ctx => { let r; try { r = loginGuard.saveConf(ctx.body); } catch (e) { guardFail(e); } audit(ctx, '修改登录防护设置', `账号 ${r.maxPerAccount} 次、IP ${r.maxPerIp} 次 / ${r.windowMin} 分钟，锁定 ${r.lockMin} 分钟，Turnstile ${r.turnstile.enabled ? '开' : '关'}`); return r; }, { admin: true });
+route('GET', '/api/login-log', ctx => { const q = Object.fromEntries(ctx.query); return loginGuard.list({ ...q, username: ctx.user.role === 'admin' ? q.username : ctx.user.username }); });
 route('POST', '/api/currency/refresh', async ctx => { const r = await (fxRefreshing ||= refreshRates().finally(() => { fxRefreshing = null; })); audit(ctx, '更新汇率', JSON.stringify(r.rates || {})); return { ...r, currency: getMeta('settings', {}).currency }; }, { admin: true });
 // Sign-in factors (fork addition, see src/auth-factors.js): settings for the signed-in user, passkey sign-in.
 for (const [m, p, auth] of [['GET', '/api/auth/factors', true], ['POST', '/api/auth/totp/setup', true], ['POST', '/api/auth/totp/enable', true], ['POST', '/api/auth/totp/disable', true],
   ['POST', '/api/auth/recovery', true], ['POST', '/api/auth/passkey/register/options', true], ['POST', '/api/auth/passkey/register', true], ['POST', '/api/auth/passkey/remove', true], ['POST', '/api/auth/passkey/login/options', false]])
   route(m, p, ctx => { const r = factors.handle(m, p, ctx.body, ctx.user ? { userId: ctx.user.id, username: ctx.user.username, name: ctx.user.name } : null, AUTHF.rpFrom(ctx.headers)); if (auth && m === 'POST' && !p.endsWith('/options') && !p.endsWith('/setup')) audit(ctx, '账号安全', p.split('/').slice(3).join(' ')); return r; }, { auth });
-route('POST', '/api/auth/passkey/login', ctx => {
+route('POST', '/api/auth/passkey/login', ctx => guardedLogin(ctx, 'passkey', () => {
   const f = loginFails.get(ctx.ip) || { n: 0, t: 0 };
   if (f.n >= 10 && Date.now() - f.t < 10 * 60e3) fail('登录失败次数过多，请 10 分钟后再试', 429);
   let userId; try { userId = factors.login(AUTHF.rpFrom(ctx.headers), ctx.body.credential); } catch (e) { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); throw e; }
   const u = S.userById.get(userId) || fail('账号不存在或已停用', 401);
   loginFails.delete(ctx.ip);
   return issueSession(ctx, u, '通行金钥登录');
-}, { auth: false });
+}), { auth: false });
 route('POST', '/api/auth/reset', ctx => { const u = S.userByName.get(str(ctx.body.username, 32)) || fail('账号不存在', 404); factors.reset(u.id); audit(ctx, '重置两步验证与通行金钥', u.username); return { ok: true }; }, { admin: true });
 route('POST', '/api/logout', ctx => { db.prepare('DELETE FROM sessions WHERE token = ?').run(ctx.user.token); });
 // 推送地址带密钥，只给管理员看；快递鸟 AppKey 谁都不下发，只告诉前端设没设、能不能下电子面单
@@ -13628,7 +13647,7 @@ openApiTimer.unref();
 /* ================= HTTP 服务 ================= */
 // 在线演示（XERP_DEMO=1）：公开给所有人试用。屏蔽改密码 / 账号 / 角色、推送、快递鸟、导入备份 / 清空、问题反馈、上传商品图片
 // ——这些会把别人锁在门外、往外发请求或打扰作者。数据重置靠部署侧（每小时重启并清空数据目录）。
-const DEMO_BLOCK = [/^POST \/api\/document-files\//,/^POST \/api\/projects\/[^/]+\/uploads(?:\/|$)/, /^POST \/api\/restore\/archive$/,/^POST \/api\/password$/, /^(POST|PUT|DELETE) \/api\/(users|roles)(\/|$)/, /^(PUT|POST) \/api\/settings\/(notify|kdn)(\/|$)/,
+const DEMO_BLOCK = [/^PUT \/api\/login-guard$/,/^POST \/api\/document-files\//,/^POST \/api\/projects\/[^/]+\/uploads(?:\/|$)/, /^POST \/api\/restore\/archive$/,/^POST \/api\/password$/, /^(POST|PUT|DELETE) \/api\/(users|roles)(\/|$)/, /^(PUT|POST) \/api\/settings\/(notify|kdn)(\/|$)/,
   /^(POST|PUT|DELETE) \/api\/integrations(\/|$)/,
   /^POST \/api\/ship\/(eorder|track-all)$/, /^POST \/api\/shipments\/[^/]+\/(track|cancel-eorder)$/, /^POST \/api\/(restore|clear)$/,
   /^(PUT|DELETE) \/api\/products\/[^/]+\/image$/, /^POST \/api\/expenses\/[^/]+\/images$/, /^\/api\/cloud\//, /^(POST|PUT) \/api\/offsite-backups(\/|$)/, /^POST \/api\/archive(\/|$)/];  // 商品图片：公开演示里不让传图，免得有人传不合适的图片给别的访客看

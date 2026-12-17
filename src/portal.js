@@ -20,6 +20,8 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const log = (...m) => console.log(new Date().toLocaleString('zh-CN', { hour12: false }), ...m);
 
 const reg = new DatabaseSync(path.join(DATA_DIR, 'registry.db'));
+// Fork: sign-in records, attempt limits and Turnstile for portal sign-ins (src/login-guard.js), in the registry.
+const LG = require('./login-guard');
 reg.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA busy_timeout = 5000;
@@ -431,6 +433,19 @@ function loginPayload(user, c) {
 const loginFails = new Map();
 const LOGIN_LIMIT = 8, LOGIN_LIMIT_USER = 20, LOGIN_WIN_MS = 15 * 60 * 1000, LOGIN_FAILS_MAX = 5000;
 const TRUST_PROXY = process.env.XERP_TRUST_PROXY === '1';
+let loginGuardInst = null;
+const loginGuard = () => loginGuardInst || (loginGuardInst = LG.createLoginGuard({ db: reg, log }));
+const guardJson = (res, e) => json(res, e.status || 400, { error: e.message, ...(e.extra || {}) });
+// Runs before a portal sign-in: lock check and Turnstile. Returns false after answering the request.
+async function portalGuardBefore(req, res, b, method) {
+  const ip = portalClientIp(req), ua = String(req.headers['user-agent'] || ''), uname = String(b.username || '').trim(), dev = LG.clientDevice(b);
+  try { loginGuard().check(method === 'passkey' ? '' : uname, ip); } catch (e) { loginGuard().lockedAttempt(uname, ip, ua, { method, ...dev }); guardJson(res, e); return false; }
+  try { await loginGuard().verifyTurnstile(b.turnstile, ip); } catch (e) { loginGuard().record({ username: uname, ok: false, reason: 'turnstile', method, ip, ua, ...dev }); guardJson(res, e); return false; }
+  return true;
+}
+function portalGuardRecord(req, b, username, ok, reason, method) {
+  return loginGuard().record({ username, ok, reason, method: b.otp ? 'otp' : method, ip: portalClientIp(req), ua: String(req.headers['user-agent'] || ''), company: String(b.company || ''), ...LG.clientDevice(b) });
+}
 // /api/auth/*: the portal answers these itself (its users and sessions), never the company servers.
 async function portalAuthFactors(req, res, p, sess) {
   try {
@@ -438,11 +453,12 @@ async function portalAuthFactors(req, res, p, sess) {
     if (p === '/api/auth/passkey/login' && req.method === 'POST') {
       const key = 'ip|' + portalClientIp(req) + '|passkey';
       if (!checkPortalLoginLimit(key, LOGIN_LIMIT)) return json(res, 429, { error: '登录失败次数过多，请 15 分钟后再试' });
-      let userId; try { userId = factors.login(rp, b.credential); } catch (e) { recordPortalLoginFail(key); throw e; }
+      if (!(await portalGuardBefore(req, res, b, 'passkey'))) return;
+      let userId; try { userId = factors.login(rp, b.credential); } catch (e) { recordPortalLoginFail(key); portalGuardRecord(req, b, '', false, 'passkey', 'passkey'); throw e; }
       const user = reg.prepare('SELECT * FROM users WHERE id = ?').get(userId);
       if (!user) return json(res, 401, { error: '账号不存在或已停用' });
       loginFails.delete(key);
-      return finishPortalLogin(res, user, b);
+      return finishPortalLogin(res, user, b, portalGuardRecord(req, b, user.username, true, '', 'passkey'));
     }
     const me = sess ? reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id) : null;
     if (p === '/api/auth/reset' && req.method === 'POST') {
@@ -457,7 +473,7 @@ async function portalAuthFactors(req, res, p, sess) {
   } catch (e) { return json(res, e.status || 500, { error: e.status ? e.message : '服务器内部错误', ...(e.extra || {}) }); }
 }
 // Company selection and session after a successful sign-in (password or passkey).
-function finishPortalLogin(res, user, b) {
+function finishPortalLogin(res, user, b, rec) {
   let c;
   if (b.company) {
     c = companyByCode(String(b.company));
@@ -475,6 +491,7 @@ function finishPortalLogin(res, user, b) {
   reg.prepare('INSERT INTO sessions (token, user_id, company_id, company_token, expires) VALUES (?,?,?,?,?)').run(t, user.id, c.id, ct, now() + SESSION_DAYS * 86400);
   const out = loginPayload(user, c);
   out.token = t;
+  if (rec && rec.newDevice) out.newDevice = true;
   return json(res, 200, out);
 }
 function portalClientIp(req) {
@@ -535,7 +552,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/portal/info') {
       const list = reg.prepare('SELECT code, name FROM companies WHERE enabled = 1 ORDER BY created').all();
-      return json(res, 200, { portal: true, multi: list.length > 1, hideCompanySelect: true, companies: [] });
+      return json(res, 200, { portal: true, multi: list.length > 1, hideCompanySelect: true, companies: [], ...loginGuard().loginPage() });
     }
     if (p === '/api/portal/login' && req.method === 'POST') {
       const b = await body(req);
@@ -543,24 +560,40 @@ const server = http.createServer(async (req, res) => {
       const unameKey = 'u|' + uname.toLowerCase();
       const limitKey = 'ip|' + portalClientIp(req) + '|' + uname.toLowerCase();
       if (!checkPortalLoginLimit(limitKey, LOGIN_LIMIT) || (uname && !checkPortalLoginLimit(unameKey, LOGIN_LIMIT_USER))) {
+        portalGuardRecord(req, b, uname, false, 'locked', 'password');
         return json(res, 429, { error: '登录失败次数过多，请 15 分钟后再试' });
       }
+      if (!(await portalGuardBefore(req, res, b, 'password'))) return;
       const user = userByName(uname);
-      if (!user) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
+      if (!user) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); portalGuardRecord(req, b, uname, false, 'password', 'password'); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
       const a = Buffer.from(hashPwd(String(b.password || ''), user.salt).hash, 'hex'), h = Buffer.from(user.hash || '', 'hex');
-      if (a.length !== h.length || !crypto.timingSafeEqual(a, h)) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
+      if (a.length !== h.length || !crypto.timingSafeEqual(a, h)) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); portalGuardRecord(req, b, uname, false, 'password', 'password'); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
       // Fork hardening: the public default password works only from the server itself (see AGENTS.md).
       if (process.env.XERP_DEMO !== '1' && String(b.password || '') === 'admin123' && !/^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(portalClientIp(req))) return json(res, 403, { error: '默认密码 admin123 只能在服务器本机登录。请在本机登录后修改密码，或在数据目录放入 admin-password.txt（内容为新密码）后重启服务' });
       // Fork addition: authenticator-app code when the account has one (see src/auth-factors.js).
       const second = factors.secondFactor(user.id, b.otp);
       if (second === 'needed') return json(res, 401, { error: '请输入两步验证码', needOtp: true });
-      if (second === 'bad') { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); return json(res, 401, { error: '两步验证码不正确', needOtp: true }); }
+      if (second === 'bad') { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); portalGuardRecord(req, b, uname, false, 'otp', 'password'); return json(res, 401, { error: '两步验证码不正确', needOtp: true }); }
       loginFails.delete(limitKey);
       if (uname) loginFails.delete(unameKey);
-      return finishPortalLogin(res, user, b);
+      return finishPortalLogin(res, user, b, portalGuardRecord(req, b, user.username, true, '', 'password'));
     }
     const sess = sessionOf(req);
     if (p.startsWith('/api/auth/')) return portalAuthFactors(req, res, p, sess);
+    // Fork: sign-in records (admins: everyone; others: their own) and sign-in protection settings (global admins).
+    if (p === '/api/portal/login-log' && req.method === 'GET') {
+      if (!sess) return json(res, 401, { error: '登录已失效' });
+      const me = reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id), q = Object.fromEntries(url.searchParams);
+      return json(res, 200, loginGuard().list({ ...q, username: me.admin ? q.username : me.username }));
+    }
+    if (p === '/api/portal/login-guard' && (req.method === 'GET' || req.method === 'PUT')) {
+      if (!sess) return json(res, 401, { error: '登录已失效' });
+      const me = reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id);
+      if (!me.admin) return json(res, 403, { error: '需要全局管理员权限' });
+      if (req.method === 'GET') return json(res, 200, loginGuard().publicConf());
+      if (process.env.XERP_DEMO === '1') return json(res, 403, { error: '演示环境不能修改' });
+      try { const r = loginGuard().saveConf(await body(req)); log('修改登录防护设置', me.username); return json(res, 200, r); } catch (e) { return guardJson(res, e); }
+    }
     if (p === '/api/portal/open-api/logs' && req.method === 'GET') {
       if (!sess) return json(res, 401, { error: '登录已失效' });
       const user = reg.prepare('SELECT admin FROM users WHERE id=?').get(sess.user_id);

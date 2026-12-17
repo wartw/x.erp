@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）；網址列預覽不再出現簡體；S3 備份直接選 AWS S3、Cloudflare R2、Vultr
+changelog             = 修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）；網址列預覽不再出現簡體；S3 備份直接選 AWS S3、Cloudflare R2、Vultr；登入記錄、登入失敗鎖定、Cloudflare Turnstile

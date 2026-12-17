@@ -67,6 +67,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | 首頁靜態內容（登入畫面、頂部列）由伺服器先轉成繁體再送出，網址列預覽與載入瞬間不會出現簡體；選了其他語言的瀏覽器（cookie `xerp_lang`）拿到原文，由前端翻譯；切換語言時若不一致會重新載入一次 | `src/server.js` 的 `indexHtmlFor`、`zhTwFull`；`src/index.html` 的 `syncShellLanguage`；`tests/fork-shell-zh-tw.test.mjs` |
 | 密碼最長 256 字元、任何符號都可；表單不再修剪密碼前後空白；入口的成員視窗填密碼給已有帳號會真的重設（以前被忽略卻顯示已儲存），同步到所有帳套並登出 | `src/server.js`（`createUser`、`/api/password`、`PUT /api/users/:id`）；`src/portal.js` 的 `pwdProblem`、`setAccountPassword`、`/api/portal/members*`；`src/index.html` 的 `readForm`、`fieldHtml`；`tests/fork-password-length.test.mjs` |
 | 異地備份 S3 服務商預設（AWS S3、Cloudflare R2、Vultr、其他相容） | `src/backup-offsite.js` 的 `S3_PROVIDERS`、`s3Preset`；`src/index.html` 的 `#offS3Prov`、`s3Show`；`docs/backup.md`；`tests/fork-s3-providers.test.mjs` |
+| 登入記錄（帳號、結果、方式、IP、裝置、裝置 ID、指紋、新裝置）與登入防護（帳號／IP 失敗次數鎖定，依記錄計算；Cloudflare Turnstile，預設關閉，是使用者要求的對外連線）；入口與單一帳套共用同一個模組 | `src/login-guard.js`（`XERP_TURNSTILE_URL` 測試用）；`src/server.js` 的 `guardedLogin`、`/api/login-guard`、`/api/login-log`、`/api/ping` 的 `turnstileSiteKey`；`src/portal.js` 的 `portalGuardBefore`、`portalGuardRecord`、`/api/portal/login-guard`、`/api/portal/login-log`、`/api/portal/info`；`src/index.html` 的 `deviceInfo`、`setupTurnstile`、`loginExtras`、`uxLoginLog`、`uxLoginGuard`；`docs/login-security.md`；`tests/fork-login-guard.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
@@ -79,7 +80,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - upstream 若修改 `visibleData`：新加的讀取一律用 `listV(col)`，不要用 `list(col)`；不可修改 `listV` 回傳的物件（要改就先複製，例如 `{...o}`）。驗證時用 `XERP_DOC_CACHE_STRICT=1` 跑全部測試，任何修改共用物件的程式都會直接報錯。`XERP_DOC_CACHE=0` 可關閉讀取快取。
 - 新增 `src/*.js` 模組時，要同時加進 `Dockerfile`、`.dockerignore`（白名單）、`windows/build-windows.ps1`、`fnos/build-fnos.ps1` 的複製清單（`backup-offsite` 測試會檢查）。異地備份是使用者自己的儲存，不是原作者的付費雲端，請勿和 3a 節混淆而刪除。
 - upstream 若修改帳戶餘額公式（前端 `acctBal`、伺服器 `acctBalance`）：一定要保留 `archiveCarry`（前端 `acctCarry(a)`），否則歸檔後餘額會少算。upstream 新增會「從全部歷史加總」的計算時，要確認歸檔後仍正確（見 `docs/archive.md`）。
-- upstream 若修改登入（伺服器 `login`、入口 `/api/portal/login`、前端 `doLogin`）：要保留兩步驟驗證檢查（`secondFactor`）與預設密碼的本機限制；入口登入成功後的流程在 `finishPortalLogin`，原作者改那段時要搬進去。
+- upstream 若修改登入（伺服器 `login`、入口 `/api/portal/login`、前端 `doLogin`）：要保留兩步驟驗證檢查（`secondFactor`）、預設密碼的本機限制、登入記錄與防護（`guardedLogin`／`portalGuardBefore`／`portalGuardRecord`，前端送出 `loginExtras()`）；入口登入成功後的流程在 `finishPortalLogin`，原作者改那段時要搬進去。
 - **幣別**：程式裡代表「本位幣」的地方一律用 `BASE_CUR()`（伺服器）、`BASE`／`B`（總帳）、`baseCurrency()`（前端），不要寫死 `'CNY'`；只有原作者的人民幣對比索相容路徑保留 `'CNY'`／`'PHP'`。原作者測試會把前端單一函式抽到隔離環境執行，所以被抽出的函式裡要寫成 `typeof baseCurrency==='function'?baseCurrency():'CNY'`。`four-feature-integration-ui` 的幣別選項數改為 20（新增新台幣等）。
 - upstream 若修改 `/api/data` 或前端 `reload()`：保留協定 2（只傳變更），不要改回每次下載全部資料。原作者自 2.22 起也有自己的 `X-Data-Hash` 版本（`apiDataFor` 只回 `dataUnchanged`）：同步時保留本 fork 的協定 2，但要吸收他加進快取鍵與 `apiDataHead` 的內容（例如門市範圍 `userStoreScope`、`allowedStores`）。他的 `tests/db-scaling.test.mjs` 第 3 支測試已改成檢查協定 2；本 fork 自己的資料量測試改名為 `tests/fork-db-scaling.test.mjs`。
 - 語言註冊表（`src/vendor/i18n.js` 的 `LANGUAGES`）以本 fork 為準；原作者新增語言（例如 2.22 的西班牙文 `es`）時，把那一筆加進本 fork 的註冊表（含 `locale`），詞庫檔照原作者的。
