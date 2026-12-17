@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "2.22.1.1",
-  "publishedAt": "2026-12-17T14:31:14+08:00",
+  "publishedAt": "2026-12-17T14:31:28+08:00",
   "notes": [
     "修正帳號密碼（已有帳號在成員視窗設定的密碼沒有生效、最長 256 字元）",
     "網址列預覽不再出現簡體",
@@ -30,6 +30,16 @@
       "file": "xerp-scanner-2.22.1.1-android.apk",
       "kind": "apk",
       "versionCode": 2220101
+    },
+    "docker": {
+      "version": "2.22.1.1",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:2.22.1.1",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
     }
   }
 }
