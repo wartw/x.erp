@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "2.22.1.3",
-  "publishedAt": "2026-12-17T23:37:55+08:00",
+  "publishedAt": "2026-12-17T23:38:32+08:00",
   "notes": [
     "發行版（--data-locale zh-TW）首次啟動的示範資料庫改為繁體（台灣用語），涵蓋商品、客戶、供應商、員工、快遞、費用等業務資料",
     "狀態與列舉值維持原值由介面翻譯",
@@ -41,6 +41,16 @@
       "file": "xerp-scanner-2.22.1.3-android.apk",
       "kind": "apk",
       "versionCode": 2220103
+    },
+    "docker": {
+      "version": "2.22.1.3",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:2.22.1.3",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v2.22.1.3/xerp-2.22.1.3-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v2.22.1.3/xerp-2.22.1.3-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
     }
   }
 }
