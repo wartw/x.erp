@@ -9587,6 +9587,7 @@ const publicSettings = ctx => {
     telegram: notify.telegram ? { ...notify.telegram, token: '', hasToken: !!notify.telegram.token } : undefined,
     line: notify.line ? { ...notify.line, token: '', hasToken: !!notify.line.token } : undefined } : notify;
   s.cnFeatures = cnEnabled();
+  s.defaultUnit = s.defaultUnit || DEF_UNIT;  // Fork: always send the locale-correct default unit so the UI never falls back to its hard-coded default.
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, expenseFlow: expenseFlow || {}, kdn: pub };
 };
 // /api/data carries every visible document, so it grows with history (fork addition, see AGENTS.md).

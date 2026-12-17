@@ -33,7 +33,10 @@ export const OVERRIDES = {
   // Account linking: Taiwan software says 綁定 (not OpenCC's data-binding 繫結).
   '绑定': '綁定', '解除绑定': '解除綁定', '回调': '回呼',
   // Taiwan says 合約 (contract), not mainland 合同.
-  '合同': '合約'
+  '合同': '合約',
+  // Taiwan invoice / tax terminology (發票 not 開票, 統一編號 not 納稅人識別號, 登記 not 註冊).
+  '开票抬头': '發票抬頭', '开票注册地址': '發票登記地址', '开票注册电话': '發票登記電話',
+  '纳税人识别号': '統一編號', '注册地址': '登記地址', '注册电话': '登記電話'
 };
 // Final character fixes for common Taiwan usage (OpenCC keeps the formal 臺).
 const FINAL_CHARS = { '臺': '台', '賬': '帳' };
