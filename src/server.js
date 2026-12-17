@@ -31,6 +31,7 @@ const LG=require('./login-guard');
 const BRANDING=require('./branding');  // fork: own name, icon, login text and footer  // fork: sign-in records, attempt limits, Turnstile  // fork: browser extension download  // fork: Telegram / LINE reminder channels
 const ARCHIVE_MOD=require('./archive');
 const AUTHF=require('./auth-factors');
+const AUTHPOL=require('./auth-policy');  // Fork: when a second factor is required at sign-in.
 const fxSettings=()=>getMeta('settings',{});
 const fxConvert=(amount,from,to)=>FX.convert(amount,from,to,fxSettings());
 const BASE_CUR=()=>FX.base(fxSettings());  // fork: configurable base currency (src/currency.js)
@@ -1081,12 +1082,26 @@ function login(ctx, body) {
   if (!u || !checkPwd(u, body.password)) { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); fail('用户名或密码错误，请核对账号与大小写，仍无法登录请联系管理员重置密码', 401); }
   // Fork hardening: the public default password works only from the server itself (see AGENTS.md).
   if (!DEMO && String(body.password) === DEFAULT_ADMIN_PWD && !isLoopbackIp(ctx.ip)) fail('默认密码 admin123 只能在服务器本机登录。请在本机登录后修改密码，或在数据目录放入 admin-password.txt（内容为新密码）后重启服务', 403);
-  // Fork addition: authenticator-app code when the account has one (see src/auth-factors.js).
-  const second = factors.secondFactor(u.id, body.otp);
-  if (second === 'needed') fail('请输入两步验证码', 401, { needOtp: true });
-  if (second === 'bad') { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); fail('两步验证码不正确', 401, { needOtp: true }); }
+  // Fork: second-factor policy (see src/auth-policy.js). On an unverified device a TOTP code or a passkey is
+  // required when the account has one; an admin with no second factor is forced to set one up (mustSetup2fa).
+  const dev = LG.clientDevice(body);
+  const pol = AUTHPOL.decide({ method: 'password', isAdmin: u.role === 'admin', hasSecond: factors.hasSecond(u.id),
+    deviceVerified: loginGuard.deviceSeen(u.username, dev.deviceId, dev.fingerprint) });
+  if (pol.need) {
+    const st = factors.status(u.id), avail = { needSecond: true, otp: st.totp, passkey: st.passkeys.length > 0 };
+    if (body.passkey2fa) {
+      try { factors.secondPasskey(u.id, AUTHF.rpFrom(ctx.headers), body.passkey2fa); }
+      catch (e) { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); fail(e.message, e.status || 401, avail); }
+    } else if (st.totp) {
+      const second = factors.secondFactor(u.id, body.otp);
+      if (second === 'needed') fail('请输入两步验证码', 401, { needOtp: true, ...avail });
+      if (second === 'bad') { loginFails.set(ctx.ip, { n: f.n + 1, t: Date.now() }); fail('两步验证码不正确', 401, { needOtp: true, ...avail }); }
+    } else fail('请用通行金钥完成二次验证', 401, avail);
+  }
   loginFails.delete(ctx.ip);
-  return issueSession(ctx, u, '登录');
+  const sess = issueSession(ctx, u, '登录');
+  if (pol.forceSetup) sess.mustSetup2fa = true;
+  return sess;
 }
 function issueSession(ctx, u, action) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -9490,7 +9505,12 @@ async function guardedLogin(ctx, method, run) {
   try { await loginGuard.verifyTurnstile(b.turnstile, ctx.ip); } catch (e) { loginGuard.record({ username: uname, ok: false, reason: 'turnstile', method, ip: ctx.ip, ua, ...dev }); guardFail(e); }
   let r;
   try { r = run(); }
-  catch (e) { if (!e?.extra?.needOtp || /不正确/.test(e.message)) loginGuard.record({ username: uname, ok: false, reason: loginReason(e), method: b.otp ? 'otp' : method, ip: ctx.ip, ua, ...dev }); throw e; }
+  catch (e) {
+    // A bare second-factor prompt (needOtp/needSecond, no wrong code or failed key) is not a failed attempt.
+    const promptOnly = (e?.extra?.needOtp || e?.extra?.needSecond) && !/不正确|验证失败|不符|计数异常|过期/.test(e.message);
+    if (!promptOnly) loginGuard.record({ username: uname, ok: false, reason: loginReason(e), method: b.otp ? 'otp' : method, ip: ctx.ip, ua, ...dev });
+    throw e;
+  }
   const who = r?.user?.username || uname;
   const { newDevice } = loginGuard.record({ username: who, ok: true, method: b.otp ? 'otp' : method, ip: ctx.ip, ua, ...dev });
   return newDevice ? { ...r, newDevice: true } : r;

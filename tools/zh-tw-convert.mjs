@@ -29,7 +29,9 @@ export const OVERRIDES = {
   '天后': '天後', '分区': '分區', '代码': '代碼', '程序代码': '程式碼', '源代码': '原始碼', '网卡': '網卡',
   // Taiwan developer / IT wording used in the README and UI.
   '客户端': '用戶端', '服务端': '伺服器端', '镜像': '映像', '构建': '建置', '网关': '閘道', '局域网': '區域網路',
-  '摄像头': '相機', '安卓': 'Android', '企业资源计划': '企業資源規劃', '教程': '教學', '后台服务': '背景服務'
+  '摄像头': '相機', '安卓': 'Android', '企业资源计划': '企業資源規劃', '教程': '教學', '后台服务': '背景服務',
+  // Account linking: Taiwan software says 綁定 (not OpenCC's data-binding 繫結).
+  '绑定': '綁定', '解除绑定': '解除綁定', '回调': '回呼'
 };
 // Final character fixes for common Taiwan usage (OpenCC keeps the formal 臺).
 const FINAL_CHARS = { '臺': '台', '賬': '帳' };

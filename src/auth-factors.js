@@ -149,6 +149,14 @@ function createAuthFactors({ db, issuer = 'x.erp', verifyPassword }) {
     if (r && r.data.codes.includes(h)) { Q.upd.run(JSON.stringify({ codes: r.data.codes.filter(x => x !== h) }), r.id); return 'ok'; }
     return 'bad';
   }
+  // Does the account have ANY second factor (TOTP or a passkey)? Used to decide whether 2FA is required.
+  function hasSecond(userId) { return !!one(userId, 'totp') || all(userId, 'passkey').length > 0; }
+  // A passkey assertion used as a second factor: it must verify AND belong to this very account.
+  function secondPasskey(userId, rp, cred) {
+    const who = login(rp, cred);              // throws on a bad assertion
+    if (who !== userId) throw new FactorError('通行金钥与账号不符', 401);
+    return 'ok';
+  }
 
   /* Passkeys */
   const challenges = new Map();
@@ -242,7 +250,7 @@ function createAuthFactors({ db, issuer = 'x.erp', verifyPassword }) {
     if (method === 'POST' && path === '/api/auth/passkey/login/options') return loginOptions(rp);
     return undefined;
   }
-  return { status, secondFactor, login, reset, handle, totpStep, FactorError };
+  return { status, secondFactor, hasSecond, secondPasskey, login, loginOptions, reset, handle, totpStep, FactorError };
 }
 // Relying party from a request: host name and Host header (the browser's origin must match).
 function rpFrom(headers) {

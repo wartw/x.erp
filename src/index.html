@@ -621,8 +621,10 @@ html.mobile .spec-sub{display:block;margin-top:2px}
     <label class="field"><span>用户名</span><input id="lUser" autocomplete="username"></label>
     <label class="field"><span>密码</span><input id="lPass" type="password" maxlength="256" autocomplete="current-password"></label>
     <label class="field" id="lOtpBox" style="display:none"><span>两步验证码</span><input id="lOtp" inputmode="numeric" autocomplete="one-time-code" placeholder="验证器 App 的 6 位数字，或备用码"></label>
+    <button class="btn" id="l2faPasskey" type="button" style="display:none;width:100%;margin-bottom:8px">用通行金钥完成二次验证</button>
     <button class="btn primary" id="lBtn">登 录</button>
     <button class="btn" id="lPasskey" type="button" style="display:none;width:100%;margin-top:8px">使用通行金钥登录</button>
+    <div id="lSocial" style="display:none;margin-top:8px"></div>
     <p id="loginHint" style="color:var(--muted);font-size:12px;text-align:center;margin-top:16px">首次使用账号 admin，密码为安装时设置的密码；未设置时默认密码 admin123 只能在服务器本机登录</p>
   </form>
   <div class="login-foot" id="loginFoot"></div>
@@ -1088,9 +1090,11 @@ async function afterLogin(p, user) {
   LS.set('token', p.token); LS.set('lastUser', user || p.user?.username || '');
   if (p.newDevice) setTimeout(() => toast('这是这个账号第一次从这台设备登录，记录在「设置 → 登录记录」'), 1500);
   if (PORTAL) { LS.set('portalCompany', JSON.stringify(p.company || null)); LS.set('portalCompanies', JSON.stringify(p.companies || [])); LS.set('portalAdmin', p.user && p.user.admin ? '1' : ''); }
-  if ($('#lOtpBox')) { $('#lOtpBox').style.display = 'none'; $('#lOtp').value = ''; }
+  if (typeof reset2fa === 'function') reset2fa();
   await enterApp();
   toast('欢迎回来，' + (ME.name || user || ''));
+  // Fork: an administrator with no second factor is asked to set one up right away (see auth-policy.js).
+  if (p.mustSetup2fa) setTimeout(() => { toast('为保护管理员账号，请设置两步验证或通行金钥', 'error'); if (typeof uxAuthFactors === 'function') uxAuthFactors(); }, 900);
 }
 const pkB64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const pkBuf = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -1129,32 +1133,97 @@ function setupTurnstile(key, provider = 'turnstile') {  // name kept; dispatches
   window.onXerpTurnstile = render;
   if (!document.getElementById('cfTurnstileJs')) { const sc = document.createElement('script'); sc.id = 'cfTurnstileJs'; sc.async = true; sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onXerpTurnstile'; document.head.appendChild(sc); }
 }
+// A WebAuthn assertion in the shape the server expects, used for passkey sign-in and passkey-as-2FA.
+async function getAssertion() {
+  const o = await api('POST', '/api/auth/passkey/login/options', {});
+  const c = await navigator.credentials.get({ publicKey: { ...o, challenge: pkBuf(o.challenge), allowCredentials: [] } });
+  const r = c.response;
+  return { id: c.id, response: { clientDataJSON: pkB64(r.clientDataJSON), authenticatorData: pkB64(r.authenticatorData), signature: pkB64(r.signature), userHandle: r.userHandle ? pkB64(r.userHandle) : '' } };
+}
 async function passkeyLogin() {
   try {
-    const o = await api('POST', '/api/auth/passkey/login/options', {});
-    const c = await navigator.credentials.get({ publicKey: { ...o, challenge: pkBuf(o.challenge), allowCredentials: [] } });
-    const r = c.response, company = PORTAL ? (($('#coBox') && $('#coBox').style.display !== 'none' && $('#lCompany')?.value) || LS.get('defaultCompany', '') || '') : '';
     if (TURNSTILE_KEY && !TS_TOKEN) return toast('请先完成人机验证', 'error');
-    const p = await api('POST', '/api/auth/passkey/login', { ...(company ? { company } : {}), ...loginExtras(), credential: { id: c.id, response: { clientDataJSON: pkB64(r.clientDataJSON), authenticatorData: pkB64(r.authenticatorData), signature: pkB64(r.signature), userHandle: r.userHandle ? pkB64(r.userHandle) : '' } } });
+    const company = PORTAL ? (($('#coBox') && $('#coBox').style.display !== 'none' && $('#lCompany')?.value) || LS.get('defaultCompany', '') || '') : '';
+    const p = await api('POST', '/api/auth/passkey/login', { ...(company ? { company } : {}), ...loginExtras(), credential: await getAssertion() });
     await afterLogin(p, p.user?.username);
   } catch (e) { if (e.name !== 'NotAllowedError') toast(e.message, 'error'); }
   finally { turnstileReset(); }
+}
+// Fork: a second factor was required after the first (password or social). PENDING_2FA re-posts that same
+// sign-in with the factor added (a TOTP code or a passkey assertion); the login page shows the matching UI.
+let PENDING_2FA = null;
+function show2fa(d) {
+  if (d.otp) { $('#lOtpBox').style.display = ''; $('#lOtp').value = ''; $('#lOtp').focus(); }
+  if ($('#l2faPasskey')) $('#l2faPasskey').style.display = d.passkey ? '' : 'none';
+}
+function reset2fa() {
+  PENDING_2FA = null;
+  if ($('#lOtpBox')) { $('#lOtpBox').style.display = 'none'; $('#lOtp').value = ''; }
+  if ($('#l2faPasskey')) $('#l2faPasskey').style.display = 'none';
+}
+async function loginPasskey2fa() {
+  if (!PENDING_2FA) return;
+  if (TURNSTILE_KEY && !TS_TOKEN) return toast('请先完成人机验证', 'error');
+  const btn = $('#l2faPasskey'); btn.disabled = true;
+  try { const cred = await getAssertion(); await PENDING_2FA({ passkey2fa: cred }); }
+  catch (e) { if (e.name !== 'NotAllowedError') toast(e.message, 'error'); if (e.data && (e.data.needSecond || e.data.needOtp)) show2fa(e.data); }
+  finally { btn.disabled = false; turnstileReset(); }
+}
+// Fork: Google/LINE/Facebook bind-only sign-in buttons on the login page (src/social-login.js).
+const SOCIAL_LABEL = { google: '使用 Google 登录', line: '使用 LINE 登录', facebook: '使用 Facebook 登录' };
+function renderSocialButtons() {
+  const box = $('#lSocial'); if (!box) return;
+  const list = (PORTAL && PORTAL.social) || [];
+  if (!list.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.innerHTML = '<div style="text-align:center;color:var(--muted);font-size:12px;margin:10px 0 2px">或使用第三方账号登录</div>' +
+    list.map(s => `<button class="btn" type="button" data-social="${esc(s.id)}" style="width:100%;margin-top:6px">${esc(SOCIAL_LABEL[s.id] || s.label)}</button>`).join('');
+  box.style.display = '';
+  $$('[data-social]', box).forEach(b => b.onclick = async () => {
+    try { const r = await api('POST', '/api/portal/social/' + encodeURIComponent(b.dataset.social) + '/start', { bind: false }); location.href = r.url; }
+    catch (e) { toast(e.message, 'error'); }
+  });
+}
+// Start a bind from inside the app (the account settings). Requires 2FA already on (the server enforces it).
+async function socialBindStart(provider) {
+  try { const r = await api('POST', '/api/portal/social/' + encodeURIComponent(provider) + '/start', { bind: true }); location.href = r.url; }
+  catch (e) { toast(e.message, 'error'); }
+}
+// Handle the provider's redirect back (the callback left a #social_ticket= or #social_error= on our URL).
+async function handleSocialReturn() {
+  const h = location.hash || '';
+  if (!/social_ticket=|social_error=/.test(h)) return false;
+  const params = new URLSearchParams(h.replace(/^#/, ''));
+  history.replaceState(null, '', location.pathname + location.search);
+  if (params.get('social_error')) { toast('第三方登录未完成（' + params.get('social_error') + '）', 'error'); return false; }
+  const ticket = params.get('social_ticket'); if (!ticket) return false;
+  if (params.get('bind') === '1') {
+    if (!LS.get('token')) { toast('请先登录再绑定第三方账号', 'error'); return false; }
+    try { await api('POST', '/api/portal/social/bind', { ticket }); toast('已绑定第三方账号'); if (typeof uxAuthFactors === 'function' && $('#modal')?.classList.contains('show')) uxAuthFactors(); }
+    catch (e) { toast(e.message, 'error'); }
+    return false;
+  }
+  const run = extra => api('POST', '/api/portal/social/login', { ticket, ...extra, ...loginExtras() }).then(p => afterLogin(p, p.user?.username));
+  try { await run({}); return true; }
+  catch (e) { if (e.data && (e.data.needSecond || e.data.needOtp)) { PENDING_2FA = extra => run(extra); showLogin(); show2fa(e.data); toast('请完成二次验证以继续', 'error'); } else toast(e.message, 'error'); }
+  return false;
 }
 async function doLogin() {
   const btn = $('#lBtn'), user = $('#lUser').value.trim();
   if (!user || !$('#lPass').value) return toast('请输入用户名和密码', 'error');
   if (TURNSTILE_KEY && !TS_TOKEN) return toast('请先完成人机验证', 'error');
   btn.disabled = true; btn.textContent = '登录中…';
+  const pass = $('#lPass').value;
+  const company = (PORTAL && $('#coBox') && $('#coBox').style.display !== 'none' && $('#lCompany') && $('#lCompany').value) || LS.get('defaultCompany', '') || '';
+  const path = PORTAL ? '/api/portal/login' : '/api/login';
+  // Re-posts this same password sign-in with a second factor added, when the server asks for one.
+  const attempt = extra => api('POST', path, { ...(company ? { company } : {}), username: user, password: pass, ...extra, ...loginExtras() }).then(p => afterLogin(p, user));
   try {
     if (CLIENT_MODE && !(await testServer())) throw new Error('无法连接服务器，请检查服务器地址');
-    if (PORTAL) {
-      const company = ($('#coBox') && $('#coBox').style.display !== 'none' && $('#lCompany') && $('#lCompany').value) || LS.get('defaultCompany', '') || '';
-      const p = await api('POST', '/api/portal/login', { ...(company ? { company } : {}), username:user, password:$('#lPass').value, ...loginOtp(), ...loginExtras() });
-      return await afterLogin(p, user);
-    }
-    const r = await api('POST', '/api/login', {username:user, password:$('#lPass').value, ...loginOtp(), ...loginExtras()});
-    return await afterLogin(r, user);
-  } catch (e) { if (e.data?.needOtp) { $('#lOtpBox').style.display = ''; $('#lOtp').value = ''; $('#lOtp').focus(); } toast(e.message, 'error'); }
+    await attempt({ ...loginOtp() });
+  } catch (e) {
+    if (e.data && (e.data.needSecond || e.data.needOtp)) { PENDING_2FA = extra => attempt(extra); show2fa(e.data); }
+    toast(e.message, 'error');
+  }
   finally { btn.disabled = false; btn.textContent = '登 录'; turnstileReset(); }
 }
 async function enterApp() {
@@ -1265,10 +1334,13 @@ async function boot() {
       } else if ($('#coBox')) {
         $('#coBox').style.display = 'none';
       }
+      renderSocialButtons();
     }
   } catch (e) {}
   $('#lUser').value = LS.get('lastUser', 'admin');
-  if (LS.get('token')) { try { await enterApp(); return; } catch (e) { LS.set('token', null); } }
+  const bindReturn = /social_ticket=/.test(location.hash) && /bind=1/.test(location.hash);
+  if (LS.get('token')) { try { await enterApp(); if (bindReturn) await handleSocialReturn(); return; } catch (e) { LS.set('token', null); } }
+  if (await handleSocialReturn()) return;  // a third-party sign-in completed
   showLogin();
 }
 // 每 30 秒同步一次其他用户的修改（编辑中不打扰）
@@ -14941,7 +15013,7 @@ function pageSettings() {
       <div class="setting-row"><div class="sr-group"><b>两步验证与通行金钥</b><small>登录时多一道验证，或用指纹、脸部、PIN 直接登录</small></div><button class="btn" data-act="authFactors">设置</button></div>
       <div class="setting-row"><div class="sr-group"><b>登录记录</b><small>每次登录的账号、时间、IP、设备与设备指纹，可看出是否有陌生设备</small></div><button class="btn" data-act="loginLog">查看</button></div>
       ${PORTAL && typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>维护管理员（安全金钥）</b><small>给维护人员的隐藏账号，只能用硬件安全金钥登录；在服务器本机或放入登记档案后可登记</small></div><button class="btn" data-act="maintenance">管理</button></div>` : ''}
-      ${typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>品牌与登录页</b><small>系统名称、网页标题与图标、登录页说明、页尾公司与版权标注</small></div><button class="btn" data-act="brand">设置</button></div><div class="setting-row"><div class="sr-group"><b>登录防护</b><small>登录失败次数限制与锁定时间；登录页可加上 Cloudflare Turnstile 人机验证</small></div><button class="btn" data-act="loginGuard">设置</button></div>` : ''}
+      ${typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>品牌与登录页</b><small>系统名称、网页标题与图标、登录页说明、页尾公司与版权标注</small></div><button class="btn" data-act="brand">设置</button></div><div class="setting-row"><div class="sr-group"><b>登录防护</b><small>登录失败次数限制与锁定时间；登录页可加上 Cloudflare Turnstile 人机验证</small></div><button class="btn" data-act="loginGuard">设置</button></div>${PORTAL ? `<div class="setting-row"><div class="sr-group"><b>第三方账号登录</b><small>Google／LINE／Facebook 登录（仅限已绑定的账号，绑定时强制开启两步验证）；填入各平台的 Client ID 与密钥</small></div><button class="btn" data-act="socialConfig">设置</button></div>` : ''}` : ''}
       <div class="setting-row"><div class="sr-group"><b>退出登录</b><small>${CLIENT_MODE ? '退出后可切换账号或服务器地址' : '退出当前账号'}</small></div><button class="btn" data-act="logout">退出登录</button></div>
       <div class="setting-row"><div class="sr-group"><b>服务器</b><small>${esc(SERVER_ADDR)}</small></div><span style="display:flex;gap:8px;align-items:center"><span class="badge green">服务端 v${esc(st.version || '-')}</span>${NATIVE ? `<button class="btn sm" data-act="nativeServer">切换服务器</button>` : ''}</span></div>
     </div></div>
@@ -17472,15 +17544,44 @@ async function uxLoginGuard() {
   const capShow = () => { const v = $('#lgCap').value; $('#lgCapTs').style.display = v === 'turnstile' ? '' : 'none'; $('#lgCapRc').style.display = v === 'recaptcha' ? '' : 'none'; };
   $('#lgCap').onchange = capShow; capShow();
 }
+// Fork: Google/LINE/Facebook sign-in provider keys (src/social-login.js). Global admin only.
+async function uxSocialConfig(){
+  let c; try { c = await api('GET', '/api/portal/social/config'); } catch (e) { return toast(e.message, 'error'); }
+  const docs = { google: 'Google Cloud 控制台 → API 和服务 → 凭据，建立 OAuth 2.0 客户端（网页应用）', line: 'LINE Developers → 建立 LINE Login channel', facebook: 'Meta for Developers → 建立应用 → Facebook 登录' };
+  const ids = ['google', 'line', 'facebook'];
+  const redirect = location.origin + '/api/portal/social/<平台>/callback';
+  openModal(modalHead('第三方账号登录') + `<div class="m-body">
+   <p class="muted">只有<b>已经绑定</b>的账号能用第三方登录，不会自动建立新账号。绑定时会强制该账号开启两步验证或通行金钥；第三方登录在未验证过的设备上仍需两步验证。请在各平台把回调地址设为：<br><code>${esc(location.origin)}/api/portal/social/<b>{google|line|facebook}</b>/callback</code></p>
+   ${ids.map(id => { const p = c[id] || {}; return `<h4 translate="no">${esc(p.label || id)}</h4>
+     <label class="field"><span><input type="checkbox" id="so_${id}_on" ${p.enabled ? 'checked' : ''}> 启用</span></label>
+     <div class="muted" style="margin:2px 0 6px">${esc(docs[id])}</div>
+     <div class="form-grid"><label class="field"><span>Client ID</span><input class="input" id="so_${id}_id" value="${esc(p.clientId || '')}" autocomplete="off"></label>
+      <label class="field"><span>Client Secret</span><input class="input" id="so_${id}_sec" type="password" autocomplete="new-password" placeholder="${p.clientSecret ? '已设置，留空不修改' : ''}"></label></div>`; }).join('')}
+   </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="soSave">保存</button></div>`, 'lg');
+  $('#soSave').onclick = async () => {
+    const body = {};
+    for (const id of ids) body[id] = { enabled: $('#so_' + id + '_on').checked, clientId: $('#so_' + id + '_id').value.trim(), clientSecret: $('#so_' + id + '_sec').value };
+    try { await api('PUT', '/api/portal/social/config', body); closeModal(); toast('第三方登录设置已保存'); } catch (e) { toast(e.message, 'error'); }
+  };
+}
 async function uxAuthFactors(){
  const st=await api('GET','/api/auth/factors');
+ // Fork: Google/LINE/Facebook bindings live at the portal only (src/social-login.js).
+ let soc=null; if(PORTAL && (PORTAL.social||[]).length){ try{ soc=await api('GET','/api/portal/social'); }catch(e){} }
+ const socHtml = soc ? `<h4>第三方账号登录</h4>
+  <p>${soc.hasSecond?'绑定后可用这些账号直接登录；为安全起见，第三方登录在未验证过的设备上仍需两步验证或通行金钥。':'<b>请先启用上方的两步验证或通行金钥</b>，才能绑定第三方账号。'}</p>
+  ${soc.bindings.map(x=>`<p><b>${esc(x.label)}</b>${x.email?' · '+esc(x.email):''} <button class="btn sm danger-text" data-soc-del="${esc(x.provider)}">解除绑定</button></p>`).join('')||'<p class="muted">尚未绑定</p>'}
+  ${soc.hasSecond?(PORTAL.social||[]).filter(p=>!soc.bindings.some(b=>b.provider===p.id)).map(p=>`<p><button class="btn" data-soc-add="${esc(p.id)}">绑定 ${esc(p.label)}</button></p>`).join(''):''}` : '';
  openModal(modalHead('两步验证与通行金钥')+`<div class="m-body">
   <h4>验证器 App（两步验证）</h4><p>${st.totp?'已启用 · 剩余备用码 '+st.recoveryLeft+' 组':'未启用。启用后登录时除了密码，还要输入手机验证器 App（Google Authenticator、Microsoft Authenticator 等）显示的 6 位数字。'}</p>
   <p>${st.totp?'<button class="btn" id="afRecovery">重新产生备用码</button> <button class="btn danger-text" id="afTotpOff">停用</button>':'<button class="btn primary" id="afTotpOn">启用</button>'}</p><div id="afTotpOut"></div>
   <h4>通行金钥</h4><p>${passkeyUsable()?'用设备的指纹、脸部或 PIN 直接登录，不必输入密码。':'通行金钥需要用网域名称并通过 HTTPS 访问（例如 https://erp.example.com），目前的网址无法使用。'}</p>
   ${st.passkeys.map(k=>`<p><b data-i18n-user>${esc(k.name)}</b> · ${esc(k.created.slice(0,10))}${k.lastUsed?' · 最近使用 '+esc(k.lastUsed.slice(0,10)):''} <button class="btn sm danger-text" data-af-del="${esc(k.id)}">删除</button></p>`).join('')||'<p class="muted">尚未添加</p>'}
   ${passkeyUsable()?'<p><button class="btn primary" id="afPkAdd">添加通行金钥</button></p>':''}
+  ${socHtml}
   ${isAdmin()?'<h4>管理员</h4><p>员工手机遗失时，可以清除他的两步验证与通行金钥，让他用密码登录后重新设置。</p><p><button class="btn" id="afReset">清除其他账号的两步验证</button></p>':''}</div>`,'lg');
+ $$('[data-soc-add]').forEach(b=>b.onclick=()=>socialBindStart(b.dataset.socAdd));
+ $$('[data-soc-del]').forEach(b=>b.onclick=async()=>{try{await api('POST','/api/portal/social/unbind',{provider:b.dataset.socDel});toast('已解除绑定');uxAuthFactors();}catch(e){toast(e.message,'error');}});
  const withPwd=(title,fn)=>formModal({title,fields:[{n:'password',l:'当前密码',type:'password',req:1}],onSubmit:async v=>{await fn(v.password);}});
  const showCodes=codes=>openModal(modalHead('备用码')+`<div class="m-body"><p>手机遗失时可用备用码登录，每组只能用一次。请抄下或打印后妥善保存，关闭后就看不到了。</p><pre data-i18n-user style="font-size:16px;line-height:1.8">${codes.map(esc).join('\n')}</pre></div><div class="m-foot"><button class="btn primary" data-act="closeModal">我已保存</button></div>`);
  if($('#afTotpOn'))$('#afTotpOn').onclick=async()=>{try{const s=await api('POST','/api/auth/totp/setup',{});$('#afTotpOut').innerHTML=`<p>用验证器 App 扫描下方条码，或手动输入密钥：<b data-i18n-user style="letter-spacing:1px">${esc(s.secret.replace(/(.{4})/g,'$1 ').trim())}</b></p><div>${qrSvg(s.uri)}</div><div class="form-grid"><div class="field"><label>App 显示的 6 位数字</label><input class="input" id="afCode" inputmode="numeric" autocomplete="one-time-code"></div></div><p><button class="btn primary" id="afConfirm">确认启用</button></p>`;$('#afConfirm').onclick=async()=>{try{const r=await api('POST','/api/auth/totp/enable',{code:$('#afCode').value});showCodes(r.recoveryCodes);}catch(e){toast(e.message,'error');}};}catch(e){toast(e.message,'error');}};
@@ -18122,6 +18223,7 @@ const A = {
   about: () => uxAbout(),
   maintenance: () => uxMaintenance(),
   loginGuard: () => uxLoginGuard(),
+  socialConfig: () => uxSocialConfig(),
   changePwd: () => formModal({title:'修改密码', okText:'确认修改', fields:[
     {n:'old', l:'当前密码', type:'password', req:1}, {n:'pwd', l:'新密码（至少 6 位）', type:'password', req:1}, {n:'pwd2', l:'确认新密码', type:'password', req:1}],
     onSubmit:async v => {
@@ -19024,6 +19126,8 @@ async function eaOpenImportWizard() {
 
 $('#lBtn').onclick = doLogin;
 if (passkeyUsable() && !CLIENT_MODE) { $('#lPasskey').style.display = ''; $('#lPasskey').onclick = passkeyLogin; }
+if ($('#l2faPasskey')) $('#l2faPasskey').onclick = loginPasskey2fa;
+$('#lOtp')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doLogin(); } });
 $('#srvTest').onclick = testServer;
 boot();
 </script>

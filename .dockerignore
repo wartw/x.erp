@@ -17,5 +17,7 @@
 !extensions/
 !src/archive.js
 !src/auth-factors.js
+!src/auth-policy.js
+!src/social-login.js
 !src/index.html
 !src/vendor/

@@ -128,6 +128,14 @@ function createLoginGuard({ db, log = () => {} }) {
     } catch (e) { log('登录记录写入失败：' + e.message); return { newDevice: false }; }
   }
   const lockedAttempt = (username, ip, ua, extra = {}) => record({ username, ok: false, reason: LOCKED, ip, ua, ...extra });
+  // Has this account signed in successfully from this device (by device id or fingerprint) before? Used to
+  // decide whether a second factor is required: a known device is trusted and skips the 2FA prompt.
+  function deviceSeen(username, deviceId, fingerprint) {
+    const u = String(username || '').toLowerCase().slice(0, 64);
+    const did = String(deviceId || '').replace(/[^\w-]/g, '').slice(0, 64), fp = String(fingerprint || '').replace(/[^\w-]/g, '').slice(0, 64);
+    if (!u || (!did && !fp)) return false;
+    return !!S.seen.get(u, did || '-', fp);
+  }
   function list({ username, q = '', ok, from = '', to = '', page = 1, size = 50 } = {}) {
     const where = [], args = [];
     if (username) { where.push('username = ?'); args.push(String(username).toLowerCase()); }
@@ -141,7 +149,7 @@ function createLoginGuard({ db, log = () => {} }) {
     const rows = db.prepare('SELECT id, at, username, ok, reason, method, ip, device, ua, device_id AS deviceId, fingerprint, new_device AS newDevice, company FROM login_log' + w + ' ORDER BY id DESC LIMIT ? OFFSET ?').all(...args, size, (page - 1) * size);
     return { total, page, size, rows: rows.map(r => ({ ...r, ok: !!r.ok, newDevice: !!r.newDevice })) };
   }
-  return { conf, publicConf, saveConf, loginPage, check, verifyTurnstile, verifyCaptcha, record, lockedAttempt, list, GuardError };
+  return { conf, publicConf, saveConf, loginPage, check, verifyTurnstile, verifyCaptcha, record, lockedAttempt, deviceSeen, list, GuardError };
 }
 
 // Values the login page sends about the browser (see deviceInfo() in index.html).

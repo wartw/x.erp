@@ -62,6 +62,8 @@ if (process.argv.includes('--base-currency')) process.env.XERP_BASE_CURRENCY = p
 if (process.argv.includes('--data-locale')) process.env.XERP_DATA_LOCALE = process.argv[process.argv.indexOf('--data-locale') + 1] || '';
 const ADMIN_ROLE_NAME = process.env.XERP_DATA_LOCALE === 'zh-TW' ? '\u7ba1\u7406\u54e1' : '\u7ba1\u7406\u5458';
 const AUTHF = require('./auth-factors');
+const AUTHPOL = require('./auth-policy');  // Fork: when a second factor is required at sign-in.
+const SOCIAL = require('./social-login');  // Fork: Google/LINE/Facebook bind-only sign-in.
 const factors = AUTHF.createAuthFactors({ db: reg, verifyPassword: (id, pw) => {
   const u = reg.prepare('SELECT * FROM users WHERE id = ?').get(id); if (!u) return false;
   const a = Buffer.from(hashPwd(String(pw || ''), u.salt).hash, 'hex'), h = Buffer.from(u.hash || '', 'hex');
@@ -76,6 +78,29 @@ const maint = MAINTMOD.createMaintenanceAdmin({
   countKeys: () => reg.prepare("SELECT COUNT(*) AS n FROM auth_factors WHERE user_id = ? AND kind = 'passkey'").get(MAINTMOD.MAINT_ID).n,
 });
 const maintKeys = () => reg.prepare("SELECT id, data, created FROM auth_factors WHERE user_id = ? AND kind = 'passkey' ORDER BY created").all(MAINTMOD.MAINT_ID).map(r => { let d = {}; try { d = JSON.parse(r.data); } catch (e) {} return { id: r.id, name: d.name || '安全金钥', created: r.created, lastUsed: d.lastUsed || '' }; });
+// Fork: Google/LINE/Facebook bind-only sign-in (src/social-login.js). The only outbound connections, off by default.
+const social = SOCIAL.createSocialLogin({ db: reg, log: (...a) => log(...a) });
+// Fork: decide and check the second factor at sign-in (src/auth-policy.js). Returns one of:
+//   { ok, forceSetup }                       — passed (or none needed); forceSetup => admin must set 2FA up now
+//   { fail, status, body, badCode }          — a response to send; badCode marks a wrong code (count it)
+function secondGate(req, user, b, method) {
+  const dev = LG.clientDevice(b);
+  const verified = loginGuard().deviceSeen(user.username, dev.deviceId, dev.fingerprint);
+  const pol = AUTHPOL.decide({ method, isAdmin: !!user.admin, hasSecond: factors.hasSecond(user.id), deviceVerified: verified });
+  if (!pol.need) return { ok: true, forceSetup: pol.forceSetup };
+  const st = factors.status(user.id), avail = { needSecond: true, otp: st.totp, passkey: st.passkeys.length > 0 };
+  if (b.passkey2fa) {
+    try { factors.secondPasskey(user.id, AUTHF.rpFrom(req.headers), b.passkey2fa); return { ok: true }; }
+    catch (e) { return { fail: true, badCode: true, status: e.status || 401, body: { error: e.message, ...avail } }; }
+  }
+  if (st.totp) {
+    const s = factors.secondFactor(user.id, b.otp);
+    if (s === 'ok') return { ok: true };
+    if (s === 'needed') return { fail: true, status: 401, body: { error: '请输入两步验证码', needOtp: true, ...avail } };
+    return { fail: true, badCode: true, status: 401, body: { error: '两步验证码不正确', needOtp: true, ...avail } };
+  }
+  return { fail: true, status: 401, body: { error: '请用通行金钥完成二次验证', ...avail } };  // passkey-only
+}
 const memberOf = (uid, cid) => reg.prepare('SELECT * FROM members WHERE user_id = ? AND company_id = ?').get(uid, cid);
 const canManage = (u, cid) => !!u.admin || (memberOf(u.id, cid) || {}).role === 'admin';
 const memberships = uid => reg.prepare('SELECT c.* FROM members m JOIN companies c ON c.id = m.company_id WHERE m.user_id = ? AND c.enabled = 1').all(uid);
@@ -486,7 +511,7 @@ async function portalAuthFactors(req, res, p, sess) {
   } catch (e) { return json(res, e.status || 500, { error: e.status ? e.message : '服务器内部错误', ...(e.extra || {}) }); }
 }
 // Company selection and session after a successful sign-in (password or passkey).
-function finishPortalLogin(res, user, b, rec) {
+function finishPortalLogin(res, user, b, rec, extra) {
   let c;
   if (b.company) {
     c = companyByCode(String(b.company));
@@ -505,7 +530,19 @@ function finishPortalLogin(res, user, b, rec) {
   const out = loginPayload(user, c);
   out.token = t;
   if (rec && rec.newDevice) out.newDevice = true;
+  if (extra && extra.mustSetup2fa) out.mustSetup2fa = true;  // admin signed in with no 2FA: front-end forces setup
   return json(res, 200, out);
+}
+// Scheme+host of the incoming request, used to build the OAuth redirect_uri the provider calls back.
+function reqOrigin(req) {
+  const host = String(req.headers.host || '').trim();
+  if (!host) return '';
+  let proto = 'http';
+  const peer = String(req.socket.remoteAddress || '');
+  const localPeer = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
+  if (TRUST_PROXY && localPeer && req.headers['x-forwarded-proto']) proto = String(req.headers['x-forwarded-proto']).split(',')[0].trim() || 'http';
+  else if (req.socket.encrypted) proto = 'https';
+  return proto + '://' + host;
 }
 function portalClientIp(req) {
   const peer = String(req.socket.remoteAddress || '').trim();
@@ -565,7 +602,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/portal/info') {
       const list = reg.prepare('SELECT code, name FROM companies WHERE enabled = 1 ORDER BY created').all();
-      return json(res, 200, { portal: true, multi: list.length > 1, hideCompanySelect: true, companies: [], ...loginGuard().loginPage() });
+      return json(res, 200, { portal: true, multi: list.length > 1, hideCompanySelect: true, companies: [], social: social.publicConf(), ...loginGuard().loginPage() });
     }
     if (p === '/api/portal/login' && req.method === 'POST') {
       const b = await body(req);
@@ -584,15 +621,76 @@ const server = http.createServer(async (req, res) => {
       if (a.length !== h.length || !crypto.timingSafeEqual(a, h)) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); portalGuardRecord(req, b, uname, false, 'password', 'password'); return json(res, 401, { error: '用户名或密码不正确，请核对账号与大小写，仍无法登录请联系管理员重置密码' }); }
       // Fork hardening: the public default password works only from the server itself (see AGENTS.md).
       if (process.env.XERP_DEMO !== '1' && String(b.password || '') === 'admin123' && !/^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(portalClientIp(req))) return json(res, 403, { error: '默认密码 admin123 只能在服务器本机登录。请在本机登录后修改密码，或在数据目录放入 admin-password.txt（内容为新密码）后重启服务' });
-      // Fork addition: authenticator-app code when the account has one (see src/auth-factors.js).
-      const second = factors.secondFactor(user.id, b.otp);
-      if (second === 'needed') return json(res, 401, { error: '请输入两步验证码', needOtp: true });
-      if (second === 'bad') { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); portalGuardRecord(req, b, uname, false, 'otp', 'password'); return json(res, 401, { error: '两步验证码不正确', needOtp: true }); }
+      // Fork: second-factor policy — on an unverified device a TOTP code or a passkey is required when the
+      // account has one; administrators without any second factor are forced to set one up (see auth-policy.js).
+      const gate = secondGate(req, user, b, 'password');
+      if (gate.fail) { if (gate.badCode) { recordPortalLoginFail(limitKey); if (uname) recordPortalLoginFail(unameKey); portalGuardRecord(req, b, uname, false, 'otp', 'password'); } return json(res, gate.status, gate.body); }
       loginFails.delete(limitKey);
       if (uname) loginFails.delete(unameKey);
-      return finishPortalLogin(res, user, b, portalGuardRecord(req, b, user.username, true, '', 'password'));
+      return finishPortalLogin(res, user, b, portalGuardRecord(req, b, user.username, true, '', 'password'), { mustSetup2fa: gate.forceSetup });
     }
     const sess = sessionOf(req);
+    // Fork: Google/LINE/Facebook bind-only sign-in (src/social-login.js). Start -> provider consent;
+    // callback -> redirect back with a one-time ticket; the browser then posts the ticket to login/bind so
+    // the device fingerprint and 2FA checks run client-side-aware. An unknown identity is never registered.
+    if (p.startsWith('/api/portal/social')) {
+      const mSelf = sess ? reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id) : null;
+      const startM = p.match(/^\/api\/portal\/social\/([a-z]+)\/start$/);
+      if (startM && req.method === 'POST') {
+        // POST (not a redirect) so the session header reaches us for a bind; the browser then navigates to url.
+        try {
+          const b = await body(req), bind = !!b.bind;
+          if (bind && !mSelf) return json(res, 401, { error: '请先登录再绑定第三方账号' });
+          const u = social.startUrl(startM[1], { mode: bind ? 'bind' : 'login', userId: bind ? mSelf.id : '', origin: reqOrigin(req) });
+          return json(res, 200, { url: u });
+        } catch (e) { return json(res, e.status || 400, { error: e.message }); }
+      }
+      const cbM = p.match(/^\/api\/portal\/social\/([a-z]+)\/callback$/);
+      if (cbM && req.method === 'GET') {
+        const out = await social.callback(cbM[1], { code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error') }, reqOrigin(req));
+        res.writeHead(302, { Location: out.redirect }); return res.end();
+      }
+      if (p === '/api/portal/social/login' && req.method === 'POST') {
+        const b = await body(req), ip = portalClientIp(req);
+        try { loginGuard().check('', ip); } catch (e) { return guardJson(res, e); }
+        // Peek (don't consume) so a pending second factor can be retried with the same ticket.
+        let tk; try { tk = social.peekTicket(b.ticket); } catch (e) { return json(res, e.status || 400, { error: e.message }); }
+        if (tk.mode !== 'login') { social.dropTicket(b.ticket); return json(res, 400, { error: '第三方登录已过期，请重试' }); }
+        const uid = social.resolve(tk.provider, tk.subject);
+        const method = 'social:' + tk.provider;
+        if (!uid) { social.dropTicket(b.ticket); portalGuardRecord(req, b, tk.email || tk.provider, false, 'social-unbound', method); return json(res, 403, { error: '这个第三方账号还没有绑定到任何账号，请先用账号密码登录后在设置里绑定' }); }
+        const user = reg.prepare('SELECT * FROM users WHERE id = ?').get(uid);
+        if (!user || user.maintenance) { social.dropTicket(b.ticket); return json(res, 403, { error: '账号不存在或不可用' }); }
+        const gate = secondGate(req, user, b, 'social');
+        if (gate.fail) { if (gate.badCode) portalGuardRecord(req, b, user.username, false, 'otp', method); return json(res, gate.status, gate.body); }
+        social.dropTicket(b.ticket);  // success — spend it now
+        return finishPortalLogin(res, user, b, portalGuardRecord(req, b, user.username, true, '', method), { mustSetup2fa: gate.forceSetup });
+      }
+      if (p === '/api/portal/social' && req.method === 'GET') {
+        if (!mSelf) return json(res, 401, { error: '登录已失效' });
+        return json(res, 200, { bindings: social.listFor(mSelf.id), hasSecond: factors.hasSecond(mSelf.id) });
+      }
+      if (p === '/api/portal/social/bind' && req.method === 'POST') {
+        if (!mSelf) return json(res, 401, { error: '登录已失效' });
+        const b = await body(req);
+        // Linking forces 2FA: the account must already have a second factor (see auth-policy.canLinkSocial).
+        if (!AUTHPOL.canLinkSocial(factors.hasSecond(mSelf.id))) return json(res, 400, { error: '绑定第三方账号前，请先启用两步验证或通行金钥', need2fa: true });
+        let tk; try { tk = social.takeTicket(b.ticket); } catch (e) { return json(res, e.status || 400, { error: e.message }); }
+        try { const list = social.bind(mSelf.id, tk.provider, tk.subject, tk.email); return json(res, 200, { ok: true, bindings: list }); }
+        catch (e) { return json(res, e.status || 400, { error: e.message }); }
+      }
+      if (p === '/api/portal/social/unbind' && req.method === 'POST') {
+        if (!mSelf) return json(res, 401, { error: '登录已失效' });
+        const b = await body(req);
+        return json(res, 200, { ok: true, bindings: social.unbind(mSelf.id, String(b.provider || '')) });
+      }
+      if (p === '/api/portal/social/config' && (req.method === 'GET' || req.method === 'PUT')) {
+        if (!mSelf || !mSelf.admin) return json(res, 403, { error: '需要管理员权限' });
+        if (req.method === 'GET') return json(res, 200, social.adminConf());
+        const b = await body(req); return json(res, 200, social.saveConf(b));
+      }
+      return json(res, 404, { error: '接口不存在' });
+    }
     // Fork: hidden hardware-key maintenance account. Enrol from the server (loopback) or a one-time
     // data/maint-enroll file, or while already signed in with a maintenance key; manage from loopback or
     // signed in as maintenance. Hidden otherwise (404).
