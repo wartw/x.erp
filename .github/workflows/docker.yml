@@ -103,3 +103,6 @@ jobs:
           test "$(stat -c %s "xerp-$VER-docker-arm64.tar.gz")" -gt 10000000
           tar -tzf "xerp-$VER-docker-arm64.tar.gz" | grep -q manifest.json
           node tools/upload-release.mjs "$TAG" xerp-*-docker-*.tar.gz
+          # fork: the browser extension (Chrome / Edge, load unpacked) as its own Release asset
+          node tools/pack-extension.mjs "xerp-order-importer-$VER.zip"
+          node tools/upload-release.mjs "$TAG" "xerp-order-importer-$VER.zip"

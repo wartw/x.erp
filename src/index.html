@@ -16655,10 +16655,22 @@ async function pluginTokenModal(newTokenInfo = null) {
     <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
       <input id="ptName" class="select" style="flex:1;min-width:180px" placeholder="令牌备注，如：运营电脑 Chrome 插件">
       <button type="button" class="btn primary sm" id="ptCreateBtn">${ic('plus')}生成新令牌</button>
+      <button type="button" class="btn sm" id="ptExtBtn">${ic('download')}下载浏览器插件</button>
     </div>
+    <p class="sub-t" style="margin-bottom:10px">安装方法：解压下载的 ZIP，在 Chrome 或 Edge 打开 chrome://extensions（或 edge://extensions），开启「开发者模式」，点「加载已解压的扩展程序」选择解压出的 xerp-order-importer 文件夹。</p>
     ${list.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>名称</th><th>前缀</th><th>归属账号</th><th>最近使用</th><th>操作</th></tr></thead><tbody>${list.map(t => `<tr><td><b>${esc(t.name)}</b></td><td><code>${esc(t.prefix)}</code></td><td>${esc(t.userName || t.username)}</td><td class="sub-t">${t.lastUsedAt ? esc(fmtTime(t.lastUsedAt)) : '尚未使用'}</td><td><button class="tbtn danger-text" data-pt-rev="${esc(t.id)}">吊销</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">暂无有效插件令牌，点击上方「生成新令牌」创建</div>'}
   </div><div class="m-foot"><button class="btn" data-act="closeModal">关闭</button></div>`, 'lg');
   if ($('#ptCopyBtn')) $('#ptCopyBtn').onclick = () => { navigator.clipboard?.writeText(newTokenInfo.token).catch(() => {}); $('#ptNewVal')?.select(); toast('令牌已复制'); };
+  // Fork: the extension ships with the install package; download it as a zip.
+  $('#ptExtBtn').onclick = async () => {
+    try {
+      const r = await fetch('/api/plugin-extension.zip', { headers: { Authorization: 'Bearer ' + LS.get('token') } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || '下载失败');
+      const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
+      a.href = url; a.download = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'xerp-order-importer.zip';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { toast(e.message, 'error'); }
+  };
   $('#ptCreateBtn').onclick = async () => {
     try { const r = await api('POST', '/api/plugin-tokens', { name: $('#ptName').value.trim() || '浏览器插件令牌' }); pluginTokenModal(r); }
     catch (e) { toast(e.message, 'error'); }
