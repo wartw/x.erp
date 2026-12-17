@@ -1,13 +1,29 @@
 {
   "schema": 1,
   "latest": "2.22.1",
-  "publishedAt": "2026-12-17T12:37:49+08:00",
+  "publishedAt": "2026-12-17T12:38:00+08:00",
   "notes": [
     "同步原作者 v2.22.1（多門市、採購合批、批次電子面單、多級儲位、西班牙文介面等）",
     "WebDAV 網盤改為加密異地備份",
     "新功能用語改為台灣用語"
   ],
   "packages": {
+    "fnos": {
+      "version": "2.22.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1/xerp-2.22.1.fpk",
+      "sha256": "2c4fe07f2a156be5d036b49391b005dd1ab9a5282cab002ee78964a9963255b4",
+      "size": 2018338,
+      "file": "xerp-2.22.1.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "2.22.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1/xerp-2.22.1-windows-x64-setup.exe",
+      "sha256": "d6f93a0bed68aa260e596b3c16ddc5bb1c6dcff95570998995cbfd322731714f",
+      "size": 24634104,
+      "file": "xerp-2.22.1-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "2.22.1",
       "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1/xerp-2.22.1-android.apk",

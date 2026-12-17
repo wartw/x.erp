@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "2.22.1": {
+          "changelog": "同步原作者 v2.22.1（多門市、採購合批、批次電子面單、多級儲位、西班牙文介面等）；WebDAV 網盤改為加密異地備份；新功能用語改為台灣用語",
+          "updated_at": "2026-12-17T12:38:00+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.22.1/xerp-2.22.1.fpk",
+              "sha256": "2c4fe07f2a156be5d036b49391b005dd1ab9a5282cab002ee78964a9963255b4",
+              "size": 2018338
+            }
+          }
+        },
         "2.21.7.5": {
           "changelog": "維護版本，內容同 v2.21.7.4（系統預設資料改為繁體、訊息通知新增 Telegram 與 LINE），可用來確認應用內檢查更新",
           "updated_at": "2026-12-15T17:58:53+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.4/xerp-2.21.7.4.fpk",
               "sha256": "d70caf211827fef2f9a69e385987e5a971c00bfd4a2065d8731c45e47e8199cc",
               "size": 1729151
-            }
-          }
-        },
-        "2.21.7.3": {
-          "changelog": "修正檢查更新失敗（清單格式不正確），支援四段式版本號",
-          "updated_at": "2026-12-15T17:21:01+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.21.7.3/xerp-2.21.7.3.fpk",
-              "sha256": "3048613047659a23876882fafb525614803cc116ce3c5077309438de9d5daf88",
-              "size": 1721163
             }
           }
         }
