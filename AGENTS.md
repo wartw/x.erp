@@ -79,7 +79,8 @@ This file governs every AI assistant working on this fork. Read it before making
 - **幣別**：程式裡代表「本位幣」的地方一律用 `BASE_CUR()`（伺服器）、`BASE`／`B`（總帳）、`baseCurrency()`（前端），不要寫死 `'CNY'`；只有原作者的人民幣對比索相容路徑保留 `'CNY'`／`'PHP'`。原作者測試會把前端單一函式抽到隔離環境執行，所以被抽出的函式裡要寫成 `typeof baseCurrency==='function'?baseCurrency():'CNY'`。`four-feature-integration-ui` 的幣別選項數改為 20（新增新台幣等）。
 - upstream 若修改 `/api/data` 或前端 `reload()`：保留協定 2（只傳變更），不要改回每次下載全部資料。原作者自 2.22 起也有自己的 `X-Data-Hash` 版本（`apiDataFor` 只回 `dataUnchanged`）：同步時保留本 fork 的協定 2，但要吸收他加進快取鍵與 `apiDataHead` 的內容（例如門市範圍 `userStoreScope`、`allowedStores`）。他的 `tests/db-scaling.test.mjs` 第 3 支測試已改成檢查協定 2；本 fork 自己的資料量測試改名為 `tests/fork-db-scaling.test.mjs`。
 - 語言註冊表（`src/vendor/i18n.js` 的 `LANGUAGES`）以本 fork 為準；原作者新增語言（例如 2.22 的西班牙文 `es`）時，把那一筆加進本 fork 的註冊表（含 `locale`），詞庫檔照原作者的。
-- 原作者的 WebDAV 網盤備份保留，但 `PUT /api/settings/webdav` 多一條檢查：`http://` 只接受本機或內網位址，網際網路網盤一定要 `https://`（整個資料庫與密碼都在請求裡）。同步時不要被覆蓋掉（`tests/fork-webdav-https.test.mjs`）。
+- **原作者 2.22 的 WebDAV 網盤備份（未加密 JSON 上傳）不保留**：本 fork 把 WebDAV 做成異地備份的第三種目的地（`src/backup-offsite.js` 的 `davRequest`／`davList`，一律加密、`http://` 只限本機或內網）。原作者的 `/api/settings/webdav`、`/api/backup/webdav*` 路由、`webdavModal`、每日 `pushWebdavBackup` 已移除，設定頁按鈕改開異地備份；舊設定由 `forkWebdavToOffsite` 在啟動時搬一次。原作者測試 `todo-batch-b5`、`todo-batch-b6-a` 的 WebDAV 案例已移除，`fix-v2221-security-store` 第 1 支改查 `/api/offsite-backups/config`；本 fork 的測試是 `tests/fork-webdav-offsite.test.mjs`。同步時原作者若再改這些 WebDAV 程式，一律丟棄。
+- 西班牙文詞庫（`i18n-es.json`）也要涵蓋本 fork 新增的介面文字：新增中文字串時，英文、西班牙文都要補（`tests/fork-i18n-es.test.mjs` 會檢查）。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
 
 ## 3a. 不保留任何付費功能 / No paid features

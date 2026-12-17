@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 同步原作者 v2.22.1（多門市、採購合批、批次電子面單、倉庫多級貨位、WebDAV 網盤備份、西班牙文介面等），保留本 fork 的繁體與安全修改
+changelog             = 同步原作者 v2.22.1（多門市、採購合批、批次電子面單、多級儲位、西班牙文介面等）；WebDAV 網盤改為加密異地備份；新功能用語改為台灣用語

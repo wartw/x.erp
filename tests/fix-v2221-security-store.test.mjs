@@ -24,14 +24,15 @@ test('Blocker-1: publicSettings strips webdav.password, pluginTokens, and storeS
   await h.ok('PUT', '/api/settings', { modules: ['inventory', 'products', 'sales', 'purchase', 'parties', 'finance'] });
 
   const secretPwd = 'WebDAV-Super-Secret-9988!';
-  await h.ok('PUT', '/api/settings/webdav', {
+  // Fork (wartw/x.erp): WebDAV is a target of the encrypted off-site backup (/api/offsite-backups/config).
+  await h.ok('PUT', '/api/offsite-backups/config', { passphrase: 'backup pass 123', webdav: {
     url: 'http://127.0.0.1:9999/dav',
     username: 'davuser',
     password: secretPwd,
     folder: 'xerp',
-    autoDaily: true,
-    keepCount: 5,
-  });
+    enabled: true,
+    keepDays: 5,
+  } });
   const tok = await h.ok('POST', '/api/plugin-tokens', { name: 'MyPluginTok' });
   assert.ok(tok.token);
 
@@ -64,11 +65,11 @@ test('Blocker-1: publicSettings strips webdav.password, pluginTokens, and storeS
   assert.ok(!adminData.text.includes(secretPwd), 'admin /api/data leaked plaintext webdav password');
 
   // Admin masked WebDAV endpoint still works; staff gets 403
-  const adminDav = await apiAs(h.base, h.token, 'GET', '/api/backup/webdav');
+  const adminDav = await apiAs(h.base, h.token, 'GET', '/api/offsite-backups/config');
   assert.equal(adminDav.status, 200);
-  assert.equal(adminDav.json.hasPassword, true);
-  assert.ok(!adminDav.json.password && !adminDav.text.includes(secretPwd));
-  const staffDav = await apiAs(h.base, staffToken, 'GET', '/api/backup/webdav');
+  assert.equal(adminDav.json.webdav.passwordSet, true);
+  assert.ok(!adminDav.json.webdav.password && !adminDav.text.includes(secretPwd));
+  const staffDav = await apiAs(h.base, staffToken, 'GET', '/api/offsite-backups/config');
   assert.equal(staffDav.status, 403);
 });
 

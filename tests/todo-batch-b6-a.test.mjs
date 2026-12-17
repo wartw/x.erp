@@ -3,41 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { start } from './helpers/open-api.mjs';
 
-test('#59 WebDAV autoDaily config and keepCount prunes oldest remote backups via DELETE', async t => {
-  const methods = [];
-  const dav = http.createServer((req, res) => {
-    const chunks = [];
-    req.on('data', c => chunks.push(c));
-    req.on('end', () => {
-      methods.push({ method: req.method, url: req.url });
-      if (req.method === 'MKCOL' || req.method === 'PUT' || req.method === 'DELETE') { res.writeHead(200); res.end(); return; }
-      res.writeHead(200); res.end();
-    });
-  });
-  await new Promise(r => dav.listen(0, '127.0.0.1', r));
-  t.after(() => new Promise(r => dav.close(r)));
-
-  const h = await start();
-  t.after(() => h.close());
-
-  const cfg = await h.ok('PUT', '/api/settings/webdav', {
-    url: `http://127.0.0.1:${dav.address().port}/dav`,
-    folder: 'bak',
-    autoDaily: true,
-    keepCount: 2,
-  });
-  assert.equal(cfg.autoDaily, true);
-  assert.equal(cfg.keepCount, 2);
-
-  const p1 = await h.ok('POST', '/api/backup/webdav/push', {});
-  const p2 = await h.ok('POST', '/api/backup/webdav/push', {});
-  const p3 = await h.ok('POST', '/api/backup/webdav/push', {});
-  assert.equal(p1.pruned.length, 0);
-  assert.equal(p2.pruned.length, 0);
-  assert.equal(p3.pruned.length, 1);
-  assert.equal(p3.pruned[0], p1.fileName);
-  assert.ok(methods.some(m => m.method === 'DELETE' && m.url.endsWith(encodeURIComponent(p1.fileName))));
-});
+// Fork (wartw/x.erp): upstream's #59 WebDAV autoDaily / keepCount test is replaced by tests/fork-webdav-offsite.test.mjs
+// (WebDAV is a target of the encrypted off-site backup; retention is keepDays).
 
 test('#45 purchaseBatches CRUD, supplierBatch, unbind-before-delete, and cross-batch move guard for received/landedCost POs', async t => {
   const h = await start();
