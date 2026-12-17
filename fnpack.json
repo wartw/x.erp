@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "2.22.1.3": {
+          "changelog": "發行版（--data-locale zh-TW）首次啟動的示範資料庫改為繁體（台灣用語），涵蓋商品、客戶、供應商、員工、快遞、費用等業務資料；狀態與列舉值維持原值由介面翻譯；台灣用語「合約」（原為合同）",
+          "updated_at": "2026-12-17T23:37:42+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.3/xerp-2.22.1.3.fpk",
+              "sha256": "568ab0720d38090117bc27f5a33c9fcd2740e0c700869bc6db95e773824c77af",
+              "size": 2069089
+            }
+          }
+        },
         "2.22.1.2": {
           "changelog": "第三方帳號登入（Google／LINE／Facebook，只綁定）；二次驗證政策（未驗證裝置才需第二因素、管理員強制、通行金鑰可當第二因素）；維護管理員可限定各帳套能用的模組，一般管理員不可超出；登入人機驗證新增 Google reCAPTCHA v2；CI 升級 Node 24",
           "updated_at": "2026-12-17T14:58:51+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.1/xerp-2.22.1.1.fpk",
               "sha256": "3ab73f76b4a375d96d8308f427a7428c6f40eff055ac1a38932cec26af451606",
               "size": 2063574
-            }
-          }
-        },
-        "2.22.1": {
-          "changelog": "同步原作者 v2.22.1（多門市、採購合批、批次電子面單、多級儲位、西班牙文介面等）；WebDAV 網盤改為加密異地備份；新功能用語改為台灣用語",
-          "updated_at": "2026-12-17T12:38:00+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v2.22.1/xerp-2.22.1.fpk",
-              "sha256": "2c4fe07f2a156be5d036b49391b005dd1ab9a5282cab002ee78964a9963255b4",
-              "size": 2018338
             }
           }
         }
