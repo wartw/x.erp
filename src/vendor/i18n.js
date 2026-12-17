@@ -6,8 +6,9 @@
   // punctuation is rewritten to ASCII. Add a language by shipping its i18n-<code>.json
   // and listing it here and in the Settings dropdown.
   const LANGUAGES={
-    'en':{label:'English',file:'i18n-en.json',join:' ',punct:true},
-    'zh-TW':{label:'繁體中文',file:'i18n-zh-TW.json',join:'',punct:false}
+    'en':{label:'English',file:'i18n-en.json',join:' ',punct:true,locale:'en-US'},
+    'zh-TW':{label:'繁體中文',file:'i18n-zh-TW.json',join:'',punct:false,locale:'zh-TW'},
+    'es':{label:'Español',file:'i18n-es.json',join:' ',punct:true,locale:'es-ES'}
   };
   if(typeof module==='object'&&module.exports){module.exports=factory;module.exports.LANGUAGES=LANGUAGES;}
   else {

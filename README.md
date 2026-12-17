@@ -26,6 +26,7 @@
 **資安強化**
 - 預設密碼 `admin123` 只能從伺服器本機登入，遠端一律拒絕，改密碼後解除
 - 兩步驟驗證（驗證器 App＋備用碼）與通行金鑰（指紋、臉部、PIN 免密碼登入），見 [docs/login-security.md](docs/login-security.md)
+- 原作者的 WebDAV 網盤備份只允許 https（明文 http 只限本機或內網），因為整個資料庫和密碼都在同一個請求裡
 
 **訊息通知**
 - 每日經營提醒除了群機器人、郵件，新增 Telegram（貼上機器人 Token 後按「自動設定」就會找到聊天）與 LINE（LINE Notify 已停止服務，改用 LINE 官方帳號 Messaging API），見 [docs/notify.md](docs/notify.md)

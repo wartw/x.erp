@@ -49,7 +49,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | 多語系測試 | `tests/i18n-zh-tw.test.mjs`、`tests/i18n-en.test.mjs` |
 | 回應壓縮（gzip／brotli） | `src/server.js` 的 `sendBody`、`COMPRESSIBLE` |
 | `/api/data` 資料雜湊與快取（沒變就不重傳） | `src/server.js` 的 `apiDataFor`、`dbRevision`、`apiDataHead`；`src/index.html` 的 `reload()`、`api()` 的 `opts` |
-| 資料量擴充測試 | `tests/db-scaling.test.mjs` |
+| 資料量擴充測試 | `tests/fork-db-scaling.test.mjs` |
 | `/api/data` 只傳變更（協定 2：`X-Data-Proto: 2`、`X-Data-Base`；回 `delta` 或 `dataFull`，完整資料走 `/api/data/full` 並快取壓縮結果） | `src/server.js` 的 `apiDataBuild`、`apiDataDelta`、`apiDataJson`、`/api/data/full`；`src/index.html` 的 `loadData`、`dataStore*`；`tests/data-delta.test.mjs` |
 | 單據讀取快取（觸發器記錄變更到 `doc_changes`，只重讀有變的單據；快取物件凍結，被修改時自動退回一般讀取） | `src/server.js` 的 `DOC_CACHE`、`docCacheSync`、`listV`、`docMemo`；`visibleData` 一律用 `listV` 讀取 |
 | 異地備份（外部資料夾、S3 相容儲存，AES-256-GCM 加密、保留天數、還原；Docker 預設 `XERP_BACKUP_DIR=/backup`，沒掛載到主機不准啟用） | `src/backup-offsite.js`（SigV4、加密、排程）；`src/server.js` 的 `offsite`、`/api/offsite-backups*` 路由、`autoBackup` 裡的 `offsite.tick`、`pmRestoreDatabase` 保留 `offsiteBackup` 設定；`src/index.html` 的 `uxOffsiteBackups`；`tools/backup-decrypt.mjs`；`docs/backup.md`；`tests/backup-offsite.test.mjs` |
@@ -77,7 +77,9 @@ This file governs every AI assistant working on this fork. Read it before making
 - upstream 若修改帳戶餘額公式（前端 `acctBal`、伺服器 `acctBalance`）：一定要保留 `archiveCarry`（前端 `acctCarry(a)`），否則歸檔後餘額會少算。upstream 新增會「從全部歷史加總」的計算時，要確認歸檔後仍正確（見 `docs/archive.md`）。
 - upstream 若修改登入（伺服器 `login`、入口 `/api/portal/login`、前端 `doLogin`）：要保留兩步驟驗證檢查（`secondFactor`）與預設密碼的本機限制；入口登入成功後的流程在 `finishPortalLogin`，原作者改那段時要搬進去。
 - **幣別**：程式裡代表「本位幣」的地方一律用 `BASE_CUR()`（伺服器）、`BASE`／`B`（總帳）、`baseCurrency()`（前端），不要寫死 `'CNY'`；只有原作者的人民幣對比索相容路徑保留 `'CNY'`／`'PHP'`。原作者測試會把前端單一函式抽到隔離環境執行，所以被抽出的函式裡要寫成 `typeof baseCurrency==='function'?baseCurrency():'CNY'`。`four-feature-integration-ui` 的幣別選項數改為 20（新增新台幣等）。
-- upstream 若修改 `/api/data` 或前端 `reload()`：保留協定 2（只傳變更），不要改回每次下載全部資料。
+- upstream 若修改 `/api/data` 或前端 `reload()`：保留協定 2（只傳變更），不要改回每次下載全部資料。原作者自 2.22 起也有自己的 `X-Data-Hash` 版本（`apiDataFor` 只回 `dataUnchanged`）：同步時保留本 fork 的協定 2，但要吸收他加進快取鍵與 `apiDataHead` 的內容（例如門市範圍 `userStoreScope`、`allowedStores`）。他的 `tests/db-scaling.test.mjs` 第 3 支測試已改成檢查協定 2；本 fork 自己的資料量測試改名為 `tests/fork-db-scaling.test.mjs`。
+- 語言註冊表（`src/vendor/i18n.js` 的 `LANGUAGES`）以本 fork 為準；原作者新增語言（例如 2.22 的西班牙文 `es`）時，把那一筆加進本 fork 的註冊表（含 `locale`），詞庫檔照原作者的。
+- 原作者的 WebDAV 網盤備份保留，但 `PUT /api/settings/webdav` 多一條檢查：`http://` 只接受本機或內網位址，網際網路網盤一定要 `https://`（整個資料庫與密碼都在請求裡）。同步時不要被覆蓋掉（`tests/fork-webdav-https.test.mjs`）。
 - 原則上**不翻譯業務資料**（商品名、客戶名、公司名、備註、金額、列舉值）；只翻介面文案。
 
 ## 3a. 不保留任何付費功能 / No paid features
