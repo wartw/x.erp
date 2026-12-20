@@ -11,7 +11,9 @@
 //   server checks its token with Cloudflare before looking at the password.
 const crypto = require('crypto');
 
-const DEFAULTS = { maxPerAccount: 8, maxPerAccountAll: 20, maxPerIp: 30, windowMin: 15, lockMin: 15, keepDays: 180, turnstile: { enabled: false, siteKey: '', secretKey: '' } };
+// Fork (req 1): default login-record retention is 90 days (admin-configurable 7–3650); records older than
+// keepDays are pruned daily (and opportunistically on write), plus a hard cap of 50000 rows.
+const DEFAULTS = { maxPerAccount: 8, maxPerAccountAll: 20, maxPerIp: 30, windowMin: 15, lockMin: 15, keepDays: 90, turnstile: { enabled: false, siteKey: '', secretKey: '' } };
 const TURNSTILE_URL = () => process.env.XERP_TURNSTILE_URL || 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const RECAPTCHA_URL = () => process.env.XERP_RECAPTCHA_URL || 'https://www.google.com/recaptcha/api/siteverify';
 // The human check: Cloudflare Turnstile or Google reCAPTCHA (v2 checkbox). One provider is active at a time.
@@ -127,6 +129,9 @@ function createLoginGuard({ db, log = () => {} }) {
       return { newDevice: !!fresh };
     } catch (e) { log('登录记录写入失败：' + e.message); return { newDevice: false }; }
   }
+  // Fork (req 1): prune expired login records once a day so retention is enforced even on quiet servers.
+  const pruneOld = () => { try { S.prune.run(since(conf().keepDays * 1440)); S.cap.run(); } catch (e) { log('登录记录清理失败：' + e.message); } };
+  try { pruneOld(); const t = setInterval(pruneOld, 24 * 3600e3); if (t.unref) t.unref(); } catch {}
   const lockedAttempt = (username, ip, ua, extra = {}) => record({ username, ok: false, reason: LOCKED, ip, ua, ...extra });
   // Has this account signed in successfully from this device (by device id or fingerprint) before? Used to
   // decide whether a second factor is required: a known device is trusted and skips the 2FA prompt.
