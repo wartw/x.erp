@@ -89,7 +89,6 @@
   "期间格式不正确": "Invalid period",
   "只能归档": "Only periods before",
   "以前的期间": "can be archived",
-  "主库保留当年与前一年": "the main database keeps this year and last year",
   "归档正在进行": "Archiving is in progress",
   "这个期间没有可以归档的单据": "Nothing in this period can be archived",
   "归档完成": "Archive finished",
@@ -13335,5 +13334,8 @@
   "已取消模块限制": "Module limit removed",
   "取消限制": "limit removed",
   "无权存取": "Access denied",
-  "请至少启用一个维护管理员允许的模块": "Please enable at least one module allowed by the maintenance admin"
+  "请至少启用一个维护管理员允许的模块": "Please enable at least one module allowed by the maintenance admin",
+  "暂无可归档的年度": "No years available to archive",
+  "主库只保留当年与前一年": "the main database keeps the current and previous year",
+  "主库保留当年与前一年": "the main database keeps the current and previous year"
 }

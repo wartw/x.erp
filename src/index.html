@@ -17680,9 +17680,12 @@ async function uxOffsiteBackups(){
 const AR_COLS=[['sales','销售单'],['purchases','采购单'],['salesReturns','销售退货单'],['purchaseReturns','采购退货单'],['stockDocs','出入库单'],['stockLogs','库存流水'],['finance','收支流水'],['acctTransfers','账户转账'],['partyPayments','往来款']];
 async function uxArchiveAdmin(){
  const o=await api('GET','/api/archive'),last=o.runs[o.runs.length-1];
- const y=+o.keepFrom.slice(0,4)-1,opts=[];for(let k=y;k>=y-9;k--){opts.push(String(k));for(let q=4;q>=1;q--)opts.push(k+'-Q'+q);}
+ // Fork (req 13): offer only years that actually hold archivable data; fall back to a guessed list if none reported.
+ let yrs=Array.isArray(o.archivableYears)?o.archivableYears.map(Number).filter(n=>n):[];
+ if(!yrs.length&&!(Array.isArray(o.archivableYears))){const y=+o.keepFrom.slice(0,4)-1;for(let k=y;k>=y-9;k--)yrs.push(k);}
+ const opts=[];for(const k of yrs){opts.push(String(k));for(let q=4;q>=1;q--)opts.push(k+'-Q'+q);}
  openModal(modalHead('数据归档')+`<div class="m-body"><p>把已结清的旧单据移到年度归档文件，主库只保留 ${esc(o.keepFrom)} 之后的资料，日常操作更快。未结清、仍被引用的单据不会移动；账户余额与库存成本自动结转。每次归档与撤销前都会先完整备份。</p>
- <div class="form-grid"><div class="field"><label>归档期间</label><select class="select" id="arPeriod">${opts.map(v=>`<option value="${v}">${v}</option>`).join('')}</select></div></div>
+ <div class="form-grid"><div class="field"><label>归档期间</label><select class="select" id="arPeriod"${opts.length?'':' disabled'}>${opts.length?opts.map(v=>`<option value="${v}">${v}</option>`).join(''):'<option value="">暂无可归档的年度（主库只保留当年与前一年）</option>'}</select></div></div>
  <p><button class="btn" id="arPlan">预览</button> <button class="btn primary" id="arRun">开始归档</button> <button class="btn" id="arHist">历史归档查询</button></p><div id="arPlanOut"></div>
  <h4>归档记录</h4>${o.runs.length?o.runs.slice().reverse().map(r=>`<p><b data-i18n-user>${esc(r.period)}</b> · ${esc(r.at)} · <span data-i18n-user>${esc(r.user)}</span> · ${Object.values(r.counts).reduce((a,b)=>a+b,0)} 张${last&&r.id===last.id?` <button class="btn sm" id="arUndo">撤销</button>`:''}</p>`).join(''):'<p class="muted">尚未归档</p>'}
  <h4>归档文件</h4>${o.years.length?o.years.map(x=>`<p><b data-i18n-user>${esc(x.year)}</b> · ${AR_COLS.filter(([c])=>x.counts[c]).map(([c,l])=>l+' '+x.counts[c]).join('，')}</p>`).join(''):'<p class="muted">暂无</p>'}</div>`,'lg');

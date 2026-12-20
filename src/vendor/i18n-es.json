@@ -13111,7 +13111,6 @@
   "期间格式不正确": "Período no válido",
   "只能归档": "Solo se pueden archivar períodos anteriores a",
   "以前的期间": "(períodos anteriores)",
-  "主库保留当年与前一年": "la base principal conserva este año y el anterior",
   "归档正在进行": "Hay un archivo en curso",
   "这个期间没有可以归档的单据": "No hay nada archivable en este período",
   "归档完成": "Archivo terminado",
@@ -13332,5 +13331,8 @@
   "已取消模块限制": "Límite de módulos eliminado",
   "取消限制": "límite eliminado",
   "无权存取": "Acceso denegado",
-  "请至少启用一个维护管理员允许的模块": "Habilite al menos un módulo permitido por el administrador de mantenimiento"
+  "请至少启用一个维护管理员允许的模块": "Habilite al menos un módulo permitido por el administrador de mantenimiento",
+  "暂无可归档的年度": "No hay años archivables",
+  "主库只保留当年与前一年": "la base principal conserva el año actual y el anterior",
+  "主库保留当年与前一年": "la base principal conserva el año actual y el anterior"
 }

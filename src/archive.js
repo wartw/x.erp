@@ -74,6 +74,18 @@ function createArchive({ db, dataDir, getMeta, setMeta, uid, log, today, round2,
   const years = () => fs.existsSync(dir) ? fs.readdirSync(dir).map(n => /^(\d{4})\.db$/.exec(n)?.[1]).filter(Boolean).sort().reverse() : [];
   // The earliest date that must stay in the main database: January 1 of the previous year.
   const keepFrom = () => (+today().slice(0, 4) - 1) + '-01-01';
+  // Fork (req 13): the distinct years that actually hold archivable (pre-keepFrom) history in the
+  // main DB, so the UI offers real years instead of a fixed guessed list.
+  function archivableYears() {
+    const cut = keepFrom().slice(0, 4), set = new Set();
+    for (const row of S.all.iterate()) {
+      if (!HIST.includes(row.col)) continue;
+      let d = ''; try { d = JSON.parse(row.data).date || ''; } catch (e) {}
+      const y = String(d).slice(0, 4);
+      if (/^\d{4}$/.test(y) && y < cut) set.add(y);
+    }
+    return [...set].sort().reverse();
+  }
 
   // Walk every string in a value.
   function strings(v, out) {
@@ -275,7 +287,7 @@ function createArchive({ db, dataDir, getMeta, setMeta, uid, log, today, round2,
     return Object.values(months).sort((p, q) => p.month.localeCompare(q.month)).map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === 'number' && !k.endsWith('Count') ? round2(v) : v])));
   }
   function overview() {
-    return { keepFrom: keepFrom(), runs: runs().map(({ refs, ...r }) => r), years: years().map(y => {
+    return { keepFrom: keepFrom(), archivableYears: archivableYears(), runs: runs().map(({ refs, ...r }) => r), years: years().map(y => {
       const a = openYear(y); if (!a) return { year: y, counts: {} };
       try { return { year: y, counts: Object.fromEntries(a.prepare('SELECT col, COUNT(*) n FROM docs GROUP BY col').all().map(r => [r.col, r.n])) }; } finally { a.close(); }
     }) };
