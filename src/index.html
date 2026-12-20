@@ -15045,12 +15045,25 @@ async function openApiSettingsPage(body) {
     $('#oaMapping').onclick = () => formModal({ title:'匹配商城商品规格', fields:[{n:'shopId',l:'店铺',type:'select',opts:shops.filter(s => s.platform === 'crmeb').map(s => [s.id,s.name]),req:true},{n:'externalSkuId',l:'外部规格 ID',req:true},{n:'productId',l:'ERP 商品',type:'select',opts:db.products.map(p => [p.id,p.sku + ' ' + p.name]),req:true},{n:'unit',l:'销售单位（留空使用基本单位）'}], onSubmit:async v => { try { await api('PUT','/api/ecommerce/sku-mappings',v); closeModal(); toast('映射已保存'); } catch(e) { toast(e.message,'error'); } } });
   } catch (e) { toast(e.message, 'error'); }
 }
+// Fork (req 2): dedicated admin-only 登录安全 tab — third-party login, branding/login page, login
+// protection and maintenance admin, moved out of the personal account card into one place.
+function securitySettingsPage(body) {
+  const row = (title, desc, act) => `<div class="setting-row"><div class="sr-group"><b>${title}</b><small>${desc}</small></div><button class="btn" data-act="${act}">设置</button></div>`;
+  body.innerHTML = `<div class="card"><div class="card-head"><h3>登录与品牌</h3></div><div class="card-body">
+    ${row('品牌与登录页', '系统名称、网页标题与图标、登录页说明、页尾公司与版权标注', 'brand')}
+    ${row('登录防护', '登录失败次数限制与锁定时间；登录页可加上 Cloudflare Turnstile 或 Google reCAPTCHA 人机验证', 'loginGuard')}
+    ${PORTAL ? row('第三方账号登录', 'Google／LINE／Facebook 登录（仅限已绑定的账号，绑定时强制开启两步验证）；填入各平台的 Client ID 与密钥', 'socialConfig') : ''}
+    <div class="setting-row"><div class="sr-group"><b>登录记录</b><small>每次登录的账号、时间、真实 IP（反向代理后取 CF-Connecting-IP／X-Forwarded-For）、设备与指纹；管理员可查看全部账号</small></div><button class="btn" data-act="loginLog">查看</button></div>
+    ${PORTAL ? row('维护管理员（安全金钥）', '给维护人员的隐藏账号，只能用硬件安全金钥登录；在服务器本机或放入登记档案后可登记', 'maintenance') : ''}
+  </div></div>`;
+}
 function pageSettings() {
   const items = [['general', '常规设置']];
   if (isAdmin() || can('exp.flow')) items.push(['approval', '审批流程']);
   if (isAdmin() || can('tpl.edit')) items.push(['print', '打印模板']);
   if (medOn()) items.push(['gsp', '医疗器械']);
   if (PORTAL && (PORTAL_ADMIN || isAdmin())) items.push(['companies', '公司管理']);
+  if (typeof guardAdmin === 'function' && guardAdmin()) items.push(['security', '登录安全']);
   if (isAdmin()) items.push(['users', '用户管理'], ['roles', '角色管理'], ['integrations', '开放 API'], ['data', '数据管理'], ['audit', '操作日志']);
   if (!items.some(i => i[0] === ui.setTab)) ui.setTab = 'general';
   const st = db.settings;
@@ -15060,6 +15073,7 @@ function pageSettings() {
   if (ui.setTab === 'print') printTplPage(body);
   else if (ui.setTab === 'gsp') gspPage(body);
   else if (ui.setTab === 'companies') companiesPage(body);
+  else if (ui.setTab === 'security') securitySettingsPage(body);
   else if (ui.setTab === 'integrations') openApiSettingsPage(body);
   else if (ui.setTab === 'general') {
     body.innerHTML = `<div class="grid g2">
@@ -15069,8 +15083,7 @@ function pageSettings() {
       <div class="setting-row"><div class="sr-group"><b>登录密码</b><small>定期修改密码可提升账户安全</small></div><button class="btn" data-act="changePwd">修改密码</button></div>
       <div class="setting-row"><div class="sr-group"><b>两步验证与通行金钥</b><small>登录时多一道验证，或用指纹、脸部、PIN 直接登录</small></div><button class="btn" data-act="authFactors">设置</button></div>
       <div class="setting-row"><div class="sr-group"><b>登录记录</b><small>每次登录的账号、时间、IP、设备与设备指纹，可看出是否有陌生设备</small></div><button class="btn" data-act="loginLog">查看</button></div>
-      ${PORTAL && typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>维护管理员（安全金钥）</b><small>给维护人员的隐藏账号，只能用硬件安全金钥登录；在服务器本机或放入登记档案后可登记</small></div><button class="btn" data-act="maintenance">管理</button></div>` : ''}
-      ${typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>品牌与登录页</b><small>系统名称、网页标题与图标、登录页说明、页尾公司与版权标注</small></div><button class="btn" data-act="brand">设置</button></div><div class="setting-row"><div class="sr-group"><b>登录防护</b><small>登录失败次数限制与锁定时间；登录页可加上 Cloudflare Turnstile 人机验证</small></div><button class="btn" data-act="loginGuard">设置</button></div>${PORTAL ? `<div class="setting-row"><div class="sr-group"><b>第三方账号登录</b><small>Google／LINE／Facebook 登录（仅限已绑定的账号，绑定时强制开启两步验证）；填入各平台的 Client ID 与密钥</small></div><button class="btn" data-act="socialConfig">设置</button></div>` : ''}` : ''}
+      ${typeof guardAdmin === 'function' && guardAdmin() ? `<div class="setting-row"><div class="sr-group"><b>登录安全设置</b><small>品牌与登录页、登录防护、第三方账号登录、维护管理员，已集中到「登录安全」分页</small></div><button class="btn" data-act="gotoSecurity">前往设置</button></div>` : ''}
       <div class="setting-row"><div class="sr-group"><b>退出登录</b><small>${CLIENT_MODE ? '退出后可切换账号或服务器地址' : '退出当前账号'}</small></div><button class="btn" data-act="logout">退出登录</button></div>
       <div class="setting-row"><div class="sr-group"><b>服务器</b><small>${esc(SERVER_ADDR)}</small></div><span style="display:flex;gap:8px;align-items:center"><span class="badge green">服务端 v${esc(st.version || '-')}</span>${NATIVE ? `<button class="btn sm" data-act="nativeServer">切换服务器</button>` : ''}</span></div>
     </div></div>
@@ -18291,6 +18304,7 @@ const A = {
   saveApprove: () => mutate('PUT', '/api/settings', {docApprove:{in:$('#apIn').checked, out:$('#apOut').checked}, orderApprove:{purchase:!!($('#apPurchase') && $('#apPurchase').checked), sales:!!($('#apSales') && $('#apSales').checked)}, salesApproval:!!($('#apSales') && $('#apSales').checked)}, '审核设置已保存'),
   saveDefaultUnit: () => mutate('PUT', '/api/settings', {defaultUnit:($('#sDefaultUnit').value || '').trim() || '个'}, '商品默认单位已保存'),
   saveSalesTaxRate: () => mutate('PUT', '/api/settings', {salesTaxRate:($('#sSalesTaxRate').value || '').trim()}, '预设销售税率已保存'),
+  gotoSecurity: () => { ui.setTab = 'security'; render(); },
   basicDictManage: () => basicDictManage(),
   saveOverTol: () => mutate('PUT', '/api/settings', {overTolerancePct:+$('#sOverTol').value || 0, allowNegativeStock:!!($('#sAllowNeg') && $('#sAllowNeg').checked), hideStockDocPrice:!!($('#sHideDocPrice') && $('#sHideDocPrice').checked), allowExpiredBatchSale:!!($('#sAllowExpiredSale') && $('#sAllowExpiredSale').checked)}, '容差与仓库设置已保存'),
   expFlowModal: () => expFlowModal(),

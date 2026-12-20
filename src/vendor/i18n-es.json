@@ -13369,5 +13369,16 @@
   "留空则台湾版预设": "dejar vacío para el valor predeterminado de Taiwán",
   "预设销售税率已保存": "Tasa de impuesto de ventas guardada",
   "清除": "Borrar",
-  "预设销售税率需在": "La tasa predeterminada debe estar"
+  "预设销售税率需在": "La tasa predeterminada debe estar",
+  "登录安全": "Seguridad de acceso",
+  "登录与品牌": "Acceso y marca",
+  "真实": "real",
+  "反向代理后取": "tras un proxy inverso usa",
+  "设备与指纹": "dispositivo y huella",
+  "管理员可查看全部账号": "los administradores ven todas las cuentas",
+  "登录安全设置": "Ajustes de seguridad de acceso",
+  "已集中到": "se han movido a",
+  "分页": "pestaña",
+  "前往设置": "Ir a ajustes",
+  "登录记录清理失败": "No se pudieron limpiar los registros de acceso"
 }

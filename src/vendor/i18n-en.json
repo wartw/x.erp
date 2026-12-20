@@ -13372,5 +13372,16 @@
   "留空则台湾版预设": "leave blank for the Taiwan default",
   "预设销售税率已保存": "Default sales tax rate saved",
   "清除": "Clear",
-  "预设销售税率需在": "The default sales tax rate must be"
+  "预设销售税率需在": "The default sales tax rate must be",
+  "登录安全": "Login security",
+  "登录与品牌": "Login & branding",
+  "真实": "real",
+  "反向代理后取": "behind a reverse proxy uses",
+  "设备与指纹": "device & fingerprint",
+  "管理员可查看全部账号": "admins can view all accounts",
+  "登录安全设置": "Login security settings",
+  "已集中到": "have been moved to",
+  "分页": "tab",
+  "前往设置": "Go to settings",
+  "登录记录清理失败": "Failed to prune login records"
 }
