@@ -1621,6 +1621,12 @@ function fieldHtml(f, d) {
   } else if (f.type === 'combo') {
     const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
     input = `<div class="pcombo fcombo" data-fcombo="${f.n}"><input name="${f.n}" value="${esc(v)}" placeholder="${esc(f.ph || '')}" autocomplete="off" ${dis}>${dis ? '' : '<button type="button" class="pcombo-clr fcombo-tog" tabindex="-1" aria-label="展开选项">▾</button>'}<datalist id="dl-${f.n}">${opts.map(o => `<option value="${esc(o)}">`).join('')}</datalist><div class="pcombo-drop"></div></div>`;
+  } else if (f.type === 'search') {
+    // Fork (req 14): searchable select — type to filter many options (employees, customers, products).
+    // Visible input filters by label; a hidden input holds the chosen value (e.g. id) that readForm reads.
+    const opts = (typeof f.opts === 'function' ? f.opts() : f.opts).map(o => Array.isArray(o) ? o : [o, o]);
+    const cur = opts.find(o => String(o[0]) === String(v));
+    input = `<div class="pcombo fsearch" data-fsearch="${f.n}"><input type="hidden" name="${f.n}" value="${esc(v)}"><input class="fsearch-text" value="${esc(cur ? cur[1] : '')}" placeholder="${esc(f.ph || '输入关键字筛选')}" autocomplete="off" ${dis}>${dis ? '' : '<button type="button" class="pcombo-clr fsearch-tog" tabindex="-1" aria-label="展开选项">▾</button>'}<div class="pcombo-drop fsearch-drop" role="listbox" data-opts="${esc(JSON.stringify(opts))}"></div></div>`;
   } else if (f.type === 'textarea') input = `<textarea name="${f.n}" rows="3" ${dis}>${esc(v)}</textarea>`;
   else input = `<input name="${f.n}" type="${f.type || 'text'}" value="${esc(v)}" ${f.type === 'number' ? 'step="any"' : ''}${f.type === 'password' ? ' maxlength="256" autocomplete="new-password"' : ''} placeholder="${esc(f.ph || '')}" ${dis}>`;
   const tag=f.type==='multiselect'?'div':'label';
@@ -1706,10 +1712,47 @@ function wireFormCombos(root) {
     }
   });
 }
+// Fork (req 14): wire searchable selects — filter the option list as you type, keep value (id) in the hidden input.
+function wireFormSearch(root) {
+  if (!root) return;
+  root.querySelectorAll('.fsearch').forEach((box, bi) => {
+    const hid = box.querySelector('input[type=hidden]'), txt = box.querySelector('.fsearch-text'), drop = box.querySelector('.fsearch-drop'), tog = box.querySelector('.fsearch-tog');
+    if (!hid || !txt || !drop || txt.disabled) return;
+    let opts = []; try { opts = JSON.parse(drop.dataset.opts || '[]'); } catch {}
+    let blurT = 0, active = -1;
+    const draw = (showAll = false) => {
+      const kw = showAll ? '' : txt.value.trim().toLowerCase();
+      const list = opts.filter(o => o[0] !== '' && (!kw || String(o[1]).toLowerCase().includes(kw))).slice(0, 50);
+      active = -1;
+      drop.innerHTML = list.length ? list.map((o, i) => `<div class="pcombo-opt" role="option" data-val="${esc(o[0])}" data-i="${i}"><b>${esc(o[1])}</b></div>`).join('') : '<div class="pcombo-opt empty"><b>无匹配项</b></div>';
+      drop.classList.add('open');
+      drop.querySelectorAll('.pcombo-opt[data-val]').forEach(el => {
+        el.onmousedown = e => { e.preventDefault(); pick(el.dataset.val, el.querySelector('b').textContent); };
+      });
+    };
+    const pick = (val, label) => { hid.value = val; txt.value = label; drop.classList.remove('open'); hid.dispatchEvent(new Event('change', { bubbles: true })); };
+    const close = () => drop.classList.remove('open');
+    txt.oninput = () => { hid.value = ''; draw(); };
+    txt.onfocus = () => draw(true);
+    txt.onblur = () => { blurT = setTimeout(close, 150); };
+    if (tog) tog.onmousedown = e => { e.preventDefault(); clearTimeout(blurT); if (drop.classList.contains('open')) close(); else { txt.focus(); draw(true); } };
+    txt.onkeydown = e => {
+      const items = [...drop.querySelectorAll('.pcombo-opt[data-val]')];
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (!drop.classList.contains('open')) return draw(true); active = Math.min(active + 1, items.length - 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); }
+      else if (e.key === 'Enter') { if (active >= 0 && items[active]) { e.preventDefault(); pick(items[active].dataset.val, items[active].textContent); } return; }
+      else if (e.key === 'Escape') { close(); return; }
+      else return;
+      items.forEach((el, i) => el.classList.toggle('hi', i === active));
+      if (items[active]) items[active].scrollIntoView({ block: 'nearest' });
+    };
+  });
+}
 function formModal({title, fields, data = {}, onSubmit, okText = '保存', size = ''}) {
   openModal(`${modalHead(title)}<form id="mform" class="m-body form-grid" onsubmit="return false">${fields.map(f => fieldHtml(f, data)).join('')}</form>
   <div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="mOk">${okText}</button></div>`, size);
   wireFormCombos($('#mform'));
+  wireFormSearch($('#mform'));
   $('#mOk').onclick = async () => {
     const v = readForm(fields); if (!v) return;
     const b = $('#mOk'); b.disabled = true;
@@ -14164,7 +14207,7 @@ function renderLeaves(hrBody,self=false){
       formModal({
         title:'发起请假申请', data:{ empId: opts[0] ? opts[0][0] : '', type:'事假', startDate:today(), endDate:today(), days:1 },
         fields:[
-          ...(opts.length ? [{n:'empId', l:'请假员工', type:'select', opts, req:1}] : [{n:'empName', l:'请假人姓名', req:1, def:ME.name}]),
+          ...(opts.length ? [{n:'empId', l:'请假员工', type:'search', opts, req:1, ph:'输入姓名 / 部门筛选'}] : [{n:'empName', l:'请假人姓名', req:1, def:ME.name}]),
           {n:'type', l:'请假类型', type:'select', opts:['事假', '病假', '年假', '调休', '婚产假', '其他'], req:1},
           {n:'startDate', l:'开始日期', type:'date', req:1}, {n:'endDate', l:'结束日期', type:'date', req:1},
           {n:'days', l:'请假天数（支持 0.5）', type:'number', req:1},
@@ -14252,7 +14295,7 @@ function pageEmployees() {
       formModal({
         title:'登记考勤打卡 / 奖金 / 罚款', data:{ empId:opts[0][0], date:today(), days:1, overtime:0, bonus:0, fine:0 },
         fields:[
-          {n:'empId', l:'员工', type:'select', opts, req:1}, {n:'date', l:'日期', type:'date', req:1},
+          {n:'empId', l:'员工', type:'search', opts, req:1, ph:'输入姓名 / 部门筛选'}, {n:'date', l:'日期', type:'date', req:1},
           {n:'days', l:'出勤天数（支持 0.5）', type:'number', req:1}, {n:'overtime', l:'加班费（元）', type:'number'},
           {n:'bonus', l:'奖金（元）', type:'number'}, {n:'fine', l:'罚款（元）', type:'number'},
           {n:'note', l:'备注', span:1}
