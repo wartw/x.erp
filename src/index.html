@@ -848,7 +848,16 @@ const LEVELS = ['VIP', 'A级', 'B级', 'C级'];
 const DEPTS = ['销售部', '采购部', '仓储部', '财务部', '行政部', '技术部'];
 const deptBase = () => Array.isArray(db.settings.departments) ? db.settings.departments : DEPTS;
 const depts = () => [...new Set([...deptBase(), ...db.employees.map(e => e.dept).filter(Boolean), ...(PEOPLE || []).map(p => p.dept).filter(Boolean)])];
-const METHODS = ['银行转账', '现金', '支付宝', '微信', '承兑汇票'];
+// Fork: payment methods are canonical enum values (translated by i18n for display). On a Taiwan
+// deployment (db.settings.dataTw) drop the China-only wallets and offer Taiwan ones; otherwise keep
+// the original author's set. METHODS() is a function because db.settings loads after parse time.
+const METHODS = () => (db.settings && db.settings.dataTw) ? ['银行转账', '现金', '信用卡', '金融卡', '行动支付'] : ['银行转账', '现金', '支付宝', '微信', '承兑汇票'];
+// Fork: invoice types and the default sales tax rate follow the deployment locale. Taiwan uses the
+// statutory uniform-invoice types and 5% business tax; the original author's VAT types and 13% stay
+// for non-TW. Values are canonical (Simplified) and translated by i18n for display.
+const invTypes = () => (db.settings && db.settings.dataTw) ? ['二联式统一发票', '三联式统一发票', '电子发票', '收据'] : ['增值税普通发票', '增值税专用发票', '电子普通发票', '电子专用发票'];
+const invTypeDefault = () => invTypes()[0];
+const defaultTaxRate = () => { const t = db.settings && db.settings.salesTaxRate; return (t != null && t !== '') ? +t : ((db.settings && db.settings.dataTw) ? 5 : 13); };
 const FIN_CATS = {income: ['销售收款', '采购退款', '其他收入', '投资收益', '退款'], expense: ['采购付款', '销售退款', '工资', '房租', '水电', '办公费', '差旅', '营销推广', '快递费', '其他支出']};
 const AUTO_CATS = ['销售收款', '采购付款', '销售退款', '采购退款', '农产品收购'];  // 单据自动生成的科目，手工记账不能选
 const STATUS_COLOR = {'待发货':'orange','部分发货':'blue','已发货':'blue','已完成':'green','已作废':'gray','待审核':'orange','部分入库':'blue','已审核':'blue','已入库':'green','待入库':'orange','待出库':'orange','已出库':'green','在职':'green','试用期':'blue','离职':'gray','待开具':'orange','已开具':'green','待收票':'orange','已收票':'green','正常':'green'};
@@ -13193,7 +13202,7 @@ function repairView(id) {
         <label class="field span2"><span>检测诊断 / 维修说明</span><input id="rpDiag" value="${esc(o.diagnosis || '')}" placeholder="填写检测结论、维修方案或报价说明"></label>
       </div>
       <div class="line-head" style="margin-top:10px"><b>服务内容 / 收费项（可点选下方常用收费项一键插入）</b><button type="button" class="btn sm" id="rpAddSvc">${ic('plus')}添加服务项</button></div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${[...repairServicePresets(), ...((db.settings.basicDicts && db.settings.basicDicts.servicePrices) || []).map(x => ({ name: x.name, amount: x.price || 0, warranty: '', note: x.note || '' }))].map((ps, pi) => `<button type="button" class="btn sm" data-rp-svc-preset="${pi}">+ ${esc(ps.name)}${ps.amount ? ' ' + (globalThis.curSym?.()??'¥') + ps.amount : ''}</button>`).join('')}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${[...repairServicePresets(), ...((db.settings.basicDicts && db.settings.basicDicts.servicePrices) || []).map(x => ({ name: x.name, amount: x.price || 0, warranty: '', note: x.note || '' }))].map((ps, pi) => `<button type="button" class="btn sm" data-rp-svc-preset="${pi}">+ ${esc(uiDefault(ps.name))}${ps.amount ? ' ' + (globalThis.curSym?.()??'¥') + ps.amount : ''}</button>`).join('')}</div>
       <div id="rpSvcBox"></div>
       <div class="line-head" style="margin-top:10px"><b>维修内容</b><button type="button" class="btn sm" id="rpAddRep">${ic('plus')}添加维修项</button></div>
       <div id="rpRepBox"></div>
@@ -13255,7 +13264,7 @@ function repairView(id) {
     const sp = e.target.closest('[data-rp-svc-preset]');
     if (sp) {
       const ps = allSvcPresets()[+sp.dataset.rpSvcPreset];
-      if (ps) { serviceItems.push({ name: ps.name, amount: ps.amount || 0, cost: 0, technician: o.technician || '', warranty: ps.warranty || '', note: ps.note || '' }); drawSvc(); }
+      if (ps) { serviceItems.push({ name: uiDefault(ps.name), amount: ps.amount || 0, cost: 0, technician: o.technician || '', warranty: uiDefault(ps.warranty || ''), note: ps.note || '' }); drawSvc(); }
       return;
     }
     const pe = e.target.closest('[data-rp-pe]');
@@ -13413,7 +13422,7 @@ function pageRepairs() {
       <label class="field"><span>维修员</span><select id="rpTechNew"><option value="">${esc(ME.name)}（当前账号）</option>${(db.repairTechnicians || db.employees || []).filter(e=>e.status!=='离职').map(e=>`<option value="${esc(e.id)}">${esc(e.name)} · ${esc(e.no || e.id)}</option>`).join('')}</select></label>
       <label class="field"><span>日期</span><input type="date" id="rpDate" value="${today()}"></label>
       <label class="field span2"><span>故障现象描述（可点选下方常用故障话术一键插入）</span>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${repairFaultChips().map(f => `<button type="button" class="btn sm" data-rp-chip="${esc(f)}">${esc(f)}</button>`).join('')}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${repairFaultChips().map(f => { const t = uiDefault(f); return `<button type="button" class="btn sm" data-rp-chip="${esc(t)}">${esc(t)}</button>`; }).join('')}</div>
         <textarea id="rpFault" rows="2" placeholder="客户反馈的故障现象"></textarea></label>
     </div>
     </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="rpCreateSave">${ic('check')}保存工单</button></div>`, 'lg');
@@ -13477,7 +13486,7 @@ function pageContracts() {
     </div></div>`;
     const openTpl = t => formModal({
       title: t ? '编辑合同模板' : '新建合同模板',
-      data: t ? {...t} : { kind:'通用合同', body:'甲方：{{company}}\n乙方：{{party}}\n合同编号：{{no}}   签订日期：{{date}}\n关联单据：{{orderNo}}\n合同金额：人民币 {{amount}} 元\n\n一、甲乙双方本着平等互利原则签订本合同……' },
+      data: t ? {...t} : { kind:'通用合同', body:uiDefault('甲方：{{company}}\n乙方：{{party}}\n合同编号：{{no}}   签订日期：{{date}}\n关联单据：{{orderNo}}\n合同金额：{{amount}} 元\n\n一、甲乙双方本着平等互利原则签订本合同……') },
       fields:[
         {n:'name', l:'模板名称', req:1}, {n:'kind', l:'合同类型', type:'select', opts:['销售合同', '采购合同', '粮食购销合同', '通用合同']},
         {n:'body', l:'合同正文模板（支持 {{company}} / {{party}} / {{amount}} / {{date}} / {{no}} / {{orderNo}}）', type:'textarea', span:1}
@@ -13824,9 +13833,9 @@ function pageFinance() {
         const it = items[+b.dataset.invQuick]; if (!it) return;
         formModal({
           title: (it.dir === 'out' ? '登记销项发票 · ' : '登记进项发票 · ') + it.orderNo,
-          data: { dir: it.dir, invType: '增值税普通发票', date: today(), partyId: it.partyId, partyName: it.partyName, taxId: it.taxId, orderKind: it.orderKind, orderId: it.orderId, amount: it.pendingAmount, taxRate: 13, status: it.dir === 'out' ? '待开具' : '待收票' },
+          data: { dir: it.dir, invType: invTypeDefault(), date: today(), partyId: it.partyId, partyName: it.partyName, taxId: it.taxId, orderKind: it.orderKind, orderId: it.orderId, amount: it.pendingAmount, taxRate: defaultTaxRate(), status: it.dir === 'out' ? '待开具' : '待收票' },
           fields: [
-            {n:'invType', l:'发票类型', type:'select', opts:['增值税普通发票', '增值税专用发票', '电子普通发票', '电子专用发票']},
+            {n:'invType', l:'发票类型', type:'select', opts:invTypes()},
             {n:'invNo', l:'发票号码'}, {n:'date', l:'开票日期', type:'date', req:1},
             {n:'partyName', l:'抬头 / 往来单位', req:1}, {n:'taxId', l:'税号'},
             {n:'amount', l:'含税金额（元）', type:'number', req:1}, {n:'taxRate', l:'税率（%）', type:'number'},
@@ -13840,8 +13849,8 @@ function pageFinance() {
       const pf = ui._invPrefill; delete ui._invPrefill;
       setTimeout(() => formModal({
         title: '登记销售发票 · ' + (pf.orderNo || ''),
-        data: { dir: pf.dir || 'out', invType: '增值税普通发票', date: today(), partyId: pf.partyId || '', partyName: pf.partyName || '', taxId: pf.taxId || '', orderKind: pf.orderKind || '', orderId: pf.orderId || '', amount: pf.amount || 0, taxRate: 13, status: pf.dir==='in'?'待收票':'待开具', note: pf.orderNo ? '关联订单 ' + pf.orderNo : '' },
-        fields: [{n:'invType', l:'发票类型', type:'select', opts:['增值税普通发票', '增值税专用发票', '电子普通发票', '电子专用发票']}, {n:'invNo', l:'发票号码'}, {n:'date', l:'开票日期', type:'date', req:1}, {n:'partyName', l:'抬头 / 客户', req:1}, {n:'taxId', l:'税号'}, {n:'amount', l:'含税金额（元）', type:'number', req:1}, {n:'taxRate', l:'税率（%）', type:'number'}, {n:'note', l:'备注', span:1}],
+        data: { dir: pf.dir || 'out', invType: invTypeDefault(), date: today(), partyId: pf.partyId || '', partyName: pf.partyName || '', taxId: pf.taxId || '', orderKind: pf.orderKind || '', orderId: pf.orderId || '', amount: pf.amount || 0, taxRate: defaultTaxRate(), status: pf.dir==='in'?'待收票':'待开具', note: pf.orderNo ? '关联订单 ' + pf.orderNo : '' },
+        fields: [{n:'invType', l:'发票类型', type:'select', opts:invTypes()}, {n:'invNo', l:'发票号码'}, {n:'date', l:'开票日期', type:'date', req:1}, {n:'partyName', l:'抬头 / 客户', req:1}, {n:'taxId', l:'税号'}, {n:'amount', l:'含税金额（元）', type:'number', req:1}, {n:'taxRate', l:'税率（%）', type:'number'}, {n:'note', l:'备注', span:1}],
         onSubmit: v => mutate('POST', '/api/invoices', { ...v, dir: pf.dir || 'out', ...(pf.partyId ? { partyId: pf.partyId } : {}), ...(pf.orderKind ? { orderKind: pf.orderKind } : {}), ...(pf.orderId ? { orderId: pf.orderId } : {}) }, '发票已登记')
       }), 50);
     }
@@ -13878,7 +13887,7 @@ function pageFinance() {
     ]});
     const faModal = a => formModal({
       title: a ? '编辑固定资产 · ' + a.no : '新增固定资产',
-      data: a ? {...a} : { category:'机械设备', buyDate:today(), salvageRate:5, lifeMonths:36, accumDep:0, status:'使用中' },
+      data: a ? {...a} : { category:uiDefault('机械设备'), buyDate:today(), salvageRate:5, lifeMonths:36, accumDep:0, status:'使用中' },
       fields: [
         {n:'name', l:'资产名称', req:1}, {n:'category', l:'类别', ph:'如：农机设备、办公电脑、运输车辆'},
         {n:'buyDate', l:'购置日期', type:'date', req:1}, {n:'origValue', l:'资产原值（元）', type:'number', req:1},
@@ -13917,7 +13926,7 @@ const finCats = type => [...new Set([...FIN_CATS[type], ...db.finance.filter(f =
 function acctEdit(id) {
   const a = typeof id === 'string' ? byId(db.accounts, id) : null;
   formModal({title:a ? '编辑资金账户' : '新增资金账户', data:a ? {...a, off:a.off ? '1' : ''} : {kind:'银行转账', opening:0},
-    fields:[{n:'name', l:'账户名称', req:1, ph:'如：工商银行对公户、老板微信'}, {n:'kind', l:'类型', type:'select', opts:METHODS.map(m => [m, m === '银行转账' ? '银行账户' : m])},
+    fields:[{n:'name', l:'账户名称', req:1, ph:'如：工商银行对公户、老板微信'}, {n:'kind', l:'类型', type:'select', opts:METHODS().map(m => [m, m === '银行转账' ? '银行账户' : m])},
       {n:'no', l:'账号 / 卡号', ph:'选填'}, {n:'opening', l:'期初余额（元）', type:'number'},
       ...(a ? [{n:'off', l:'状态', type:'select', opts:[['', '启用'], ['1', '停用']]}] : []), {n:'remark', l:'备注', span:1}],
     onSubmit:v => mutate(a ? 'PUT' : 'POST', '/api/accounts' + (a ? '/' + a.id : ''), v, a ? '账户已更新' : '账户已新增：' + v.name)});
@@ -13979,7 +13988,7 @@ function searchableSelect(id, ph, requireMatch=false, source=null) {
 }
 function invModal(id) {
   const x = typeof id === 'string' ? byId(db.invoices || [], id) : null;
-  const d0 = x ? { ...x } : { dir:'out', invType:'增值税普通发票', date:today(), taxRate:13, status:'待开具' };
+  const d0 = x ? { ...x } : { dir:'out', invType:invTypeDefault(), date:today(), taxRate:defaultTaxRate(), status:'待开具' };
   const partyListHtml = dir => '<option value="">选择往来单位（或手动填写名称）</option>' + (dir === 'out' ? db.customers : db.suppliers).map(p => `<option value="${esc(p.id)}" ${d0.partyId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const orderOptsFor = dir => {
     const src = dir === 'out'
@@ -13994,7 +14003,7 @@ function invModal(id) {
   const statusOpts = dir => dir === 'out' ? ['待开具', '已开具', '已作废'] : ['待收票', '已收票', '已作废'];
   openModal(`${modalHead(x ? '编辑发票 · ' + x.no : '登记发票')}<div class="m-body"><div class="form-grid">
     <label class="field"><span>发票方向 <i>*</i></span><select id="ivDir"><option value="out" ${d0.dir === 'out' ? 'selected' : ''}>销项发票（开给客户）</option><option value="in" ${d0.dir === 'in' ? 'selected' : ''}>进项发票（供应商开来）</option></select></label>
-    <label class="field"><span>发票类型</span><select id="ivType">${['增值税普通发票', '增值税专用发票', '电子发票', '收据/其他'].map(t => `<option ${d0.invType === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="field"><span>发票类型</span><select id="ivType">${invTypes().map(t => `<option ${d0.invType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     <label class="field"><span>开票 / 收票日期 <i>*</i></span><input type="date" id="ivDate" value="${esc(d0.date || today())}"></label>
     <label class="field"><span>状态</span><select id="ivStatus">${statusOpts(d0.dir).map(s => `<option ${d0.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
     <label class="field"><span>发票号码</span><input id="ivNo" value="${esc(d0.invNo || '')}" placeholder="税控发票号"></label>

@@ -678,6 +678,11 @@
   "编号": "No.",
   "重量": "Weight",
   "银行转账": "Bank transfer",
+  "信用卡": "Credit card",
+  "金融卡": "Debit card",
+  "二联式统一发票": "Duplicate uniform invoice",
+  "三联式统一发票": "Triplicate uniform invoice",
+  "行动支付": "Mobile payment",
   "销售价": "Selling price",
   "销售成本": "Cost of sales",
   "不正确": "Not correct",
@@ -13348,5 +13353,12 @@
   "恢复演示环境": "Restore the demo environment",
   "确认重置": "Confirm reset",
   "请填写执行原因后再继续": "Please enter a reason before continuing",
-  "原因过长": "The reason is too long"
+  "原因过长": "The reason is too long",
+  "黑猫宅急便": "T-Cat Delivery",
+  "新竹物流": "HCT Logistics",
+  "本岛": "Main island",
+  "离岛": "Outlying islands",
+  "澎湖": "Penghu",
+  "金门": "Kinmen",
+  "连江": "Lienchiang"
 }

@@ -349,7 +349,13 @@ const COLS = ['documentFiles','priceRules','kits','contractConfirmations','order
 const DATED = ['sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'transferDocs', 'shipments', 'shipBills', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'deliveries', 'invoices', 'grainDocs', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'attendance', 'payrolls', 'fixedAssets', 'engJobs', 'farmLogs', 'repairOrders', 'productionOrders', 'outsourceOrders'];
 const CATS = ['电子产品', '办公用品', '家居用品', '食品饮料'];
 const LEVELS = ['VIP', 'A级', 'B级', 'C级'];
-const METHODS = ['银行转账', '现金', '支付宝', '微信', '承兑汇票'];
+// Fork: payment methods are canonical (Simplified) enum values translated by i18n for display.
+// METHODS_ALL is a superset kept for validation and backward compat (legacy/migrated records may
+// hold any of these). The selectable set drops the China-only wallets (Alipay/WeChat/acceptance
+// bill) and offers Taiwan ones (credit card/ATM transfer/mobile payment) when started with
+// --data-locale zh-TW; otherwise the original author's set is unchanged.
+const METHODS_ALL = ['银行转账', '现金', '支付宝', '微信', '承兑汇票', '信用卡', '金融卡', '行动支付'];
+const METHODS = DATA_TW ? ['银行转账', '现金', '信用卡', '金融卡', '行动支付'] : ['银行转账', '现金', '支付宝', '微信', '承兑汇票'];
 const FIN_CATS = { income: ['其他收入', '投资收益', '退款'], expense: ['工资', '房租', '水电', '办公费', '差旅', '营销推广', '快递费', '其他支出'] };
 const ORD = {
   sales: { col: 'sales', prefix: 'SO', title: '销售单', party: 'customers', partyKey: 'customerId', partyLabel: '客户', paidKey: 'received', payWord: '收款', statuses: ['待发货', '已发货', '已完成', '已作废'], perm: 'sales', fin: ['income', '销售收款'] },
@@ -739,7 +745,16 @@ function seed() {
   // 演示快递报价：一家按重量段（电商件常见），一家按首重 + 续重
   const zone = (name, provinces, extra) => ({ name: twD(name), provinces: provinces.map(twD), first: 1, firstFee: 0, addStep: 1, addFee: 0, bands: [], extra: 0, min: 0, ...extra });
   const bands = (...f) => [0.5, 1, 2, 3].map((upTo, i) => ({ upTo, fee: f[i] }));
-  const carriers = [
+  // Fork: Taiwan demo carriers (local couriers, island-based zones, NT$ sample fees) when started with
+  // --data-locale zh-TW; the original author's China couriers/provinces otherwise.
+  const carriers = DATA_TW ? [
+    { id: 'k1', name: twD('黑猫宅急便'), code: 'TCAT', enabled: true, step: 0.1, volDiv: 6000, pack: 0.1, insureRate: 0, insureMin: 0, tol: 0.5, remark: twD('演示报价，请按合同改成自己的价格'), createdAt: dayAgo(200), zones: [
+      zone('本岛', [], { firstFee: 80, addFee: 20 }),
+      zone('离岛', ['澎湖', '金门', '连江'], { firstFee: 150, addFee: 40 })] },
+    { id: 'k2', name: twD('新竹物流'), code: 'HCT', enabled: true, step: 0.1, volDiv: 6000, pack: 0.1, insureRate: 0, insureMin: 0, tol: 0.5, remark: twD('演示报价'), createdAt: dayAgo(200), zones: [
+      zone('本岛', [], { bands: bands(70, 90, 110, 130), addFee: 20 }),
+      zone('离岛', ['澎湖', '金门', '连江'], { firstFee: 140, addFee: 40 })] }
+  ] : [
     { id: 'k1', name: twD('中通快递'), code: 'ZTO', enabled: true, step: 0.1, volDiv: 8000, pack: 0.1, insureRate: 0, insureMin: 0, tol: 0.5, remark: twD('演示报价，请按合同改成自己的价格'), createdAt: dayAgo(200), zones: [
       zone('江浙沪', ['上海', '江苏', '浙江'], { bands: bands(2.8, 3.2, 4, 5), addFee: 1 }),
       zone('一区', ['安徽', '福建', '江西', '山东', '河南', '湖北', '湖南', '广东', '北京', '天津', '河北'], { bands: bands(3.2, 3.8, 5.5, 7.5), addFee: 2 }),
@@ -816,10 +831,10 @@ const ACCT_NAME = { 银行转账: '银行账户' };
 function ensureAccounts() {
   const accts = list('accounts');
   const add = kind => { const a = { id: 'a' + uid(), name: sysName(ACCT_NAME[kind] || kind), kind, no: '', opening: 0, remark: '', createdAt: today() }; put('accounts', a); accts.push(a); return a; };
-  if (!accts.length) ['银行转账', '现金', '微信', '支付宝'].forEach(add);
+  if (!accts.length) (DATA_TW ? ['银行转账', '现金', '信用卡'] : ['银行转账', '现金', '微信', '支付宝']).forEach(add);
   for (const f of list('finance')) {
     if (f.account && accts.some(a => a.id === f.account)) continue;
-    const kind = METHODS.includes(f.method) ? f.method : '银行转账';
+    const kind = METHODS_ALL.includes(f.method) ? f.method : '银行转账';
     f.account = (accts.find(a => a.kind === kind) || add(kind)).id; f.method = kind;
     put('finance', f);
   }
@@ -840,7 +855,7 @@ const acctBalance = id => {
 };
 function saveAccount(ctx, id) {
   const b = ctx.body, name = str(b.name, 30) || fail('请填写账户名称');
-  const kind = METHODS.includes(b.kind) ? b.kind : fail('账户类型不正确');
+  const kind = METHODS_ALL.includes(b.kind) ? b.kind : fail('账户类型不正确');
   const opening = round2(Number(b.opening) || 0);
   return tx(() => {
     const all = list('accounts');
@@ -5399,7 +5414,7 @@ function saveInvoice(ctx, id) {
     if(['已开具','已收票'].includes(status)&&!invNo)fail('登记为已开具／已收票时必须填写发票号码');
     if(invNo&&list('invoices').some(i=>i.id!==id&&i.dir===dir&&i.invNo===invNo&&(i.invCode||'')===invCode))fail('发票号码已登记',409);
     if(existing&&b.version!=null&&b.version!==(existing.version||0))fail('发票台账已变化，请刷新',409);
-    const invType = str(b.invType, 30) || (existing && existing.invType) || '增值税普通发票';
+    const invType = str(b.invType, 30) || (existing && existing.invType) || (DATA_TW ? '二联式统一发票' : '增值税普通发票');
     const rec = {
       id: existing ? existing.id : uid(),
       no: existing ? existing.no : nextNo(INV),
@@ -9506,7 +9521,7 @@ const routes = [];
 const route = (method, pattern, handler, opts = {}) =>
   routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler, auth: opts.auth !== false, admin: !!opts.admin, perm: opts.perm, raw:!!opts.raw });
 
-gap = require('./gap-features').createGapFeatures({ orderStep: (kind, old) => orderAmountStep(kind, old), db, route, tx, get, list, put, getMeta, setMeta, uid, fail, audit, str, permKeys: PERM_KEYS, canApproveRequest:canApprovePurchaseRequest, restoring:()=>pmRestoring, unitQty, nextNo, today, isDate, salesShortageDemand, saveOrder, orderAction, maskOrder, saveContract, orderTotal, needOrderApprove, contractAccess:canSeeContract, cleanSteps:cleanPurchaseSteps, shortages:pmShortages, projectAccess:(ctx,id)=>pmProject(ctx,id,true), linkPurchaseProject:(ctx,o,line,projectId,qty)=>{pmPut('business_allocations',{id:uid(),projectId,sourceType:'purchases',sourceId:o.id,sourceLine:line,qtyUnits:pmQty(qty)});pmPurchaseSync(o);}, orderAccess:(ctx,kind,o)=>{pmBusinessAccess(ctx,o);if(kind==='salesReturn' && !allParties(ctx) && !isOwnOrder(o,ctx) && !canSeeCustomer(get('customers',o.customerId),ctx))fail('无权处理该退货单',403);}, businessVisible:pmBusinessVisible, customerVisible:(ctx,o)=>allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx) });
+gap = require('./gap-features').createGapFeatures({ orderStep: (kind, old) => orderAmountStep(kind, old), db, route, tx, get, list, put, getMeta, setMeta, uid, fail, audit, str, twD, permKeys: PERM_KEYS, canApproveRequest:canApprovePurchaseRequest, restoring:()=>pmRestoring, unitQty, nextNo, today, isDate, salesShortageDemand, saveOrder, orderAction, maskOrder, saveContract, orderTotal, needOrderApprove, contractAccess:canSeeContract, cleanSteps:cleanPurchaseSteps, shortages:pmShortages, projectAccess:(ctx,id)=>pmProject(ctx,id,true), linkPurchaseProject:(ctx,o,line,projectId,qty)=>{pmPut('business_allocations',{id:uid(),projectId,sourceType:'purchases',sourceId:o.id,sourceLine:line,qtyUnits:pmQty(qty)});pmPurchaseSync(o);}, orderAccess:(ctx,kind,o)=>{pmBusinessAccess(ctx,o);if(kind==='salesReturn' && !allParties(ctx) && !isOwnOrder(o,ctx) && !canSeeCustomer(get('customers',o.customerId),ctx))fail('无权处理该退货单',403);}, businessVisible:pmBusinessVisible, customerVisible:(ctx,o)=>allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx) });
 
 route('GET', '/api/ping', () => {
   const adm = S.userByName.get('admin');
@@ -9589,6 +9604,7 @@ const publicSettings = ctx => {
     line: notify.line ? { ...notify.line, token: '', hasToken: !!notify.line.token } : undefined } : notify;
   s.cnFeatures = cnEnabled();
   s.defaultUnit = s.defaultUnit || DEF_UNIT;  // Fork: always send the locale-correct default unit so the UI never falls back to its hard-coded default.
+  s.dataTw = DATA_TW;  // Fork: tell the UI this is a Taiwan (zh-TW data) deployment so it offers Taiwan payment methods, invoice types, etc.
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, expenseFlow: expenseFlow || {}, kdn: pub };
 };
 // /api/data carries every visible document, so it grows with history (fork addition, see AGENTS.md).

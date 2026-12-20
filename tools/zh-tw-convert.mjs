@@ -36,7 +36,11 @@ export const OVERRIDES = {
   '合同': '合約',
   // Taiwan invoice / tax terminology (發票 not 開票, 統一編號 not 納稅人識別號, 登記 not 註冊).
   '开票抬头': '發票抬頭', '开票注册地址': '發票登記地址', '开票注册电话': '發票登記電話',
-  '纳税人识别号': '統一編號', '注册地址': '登記地址', '注册电话': '登記電話'
+  '纳税人识别号': '統一編號', '注册地址': '登記地址', '注册电话': '登記電話',
+  // Taiwan uses 營業稅 (business tax), not mainland 增值稅; bank reference is 帳號, not 卡號.
+  '增值税': '營業稅', '银行卡号': '銀行帳號', '银行卡': '金融卡',
+  // Taiwan says 聯絡 (contact), not OpenCC's 聯繫.
+  '联系电话': '聯絡電話', '联系人': '聯絡人', '联系方式': '聯絡方式'
 };
 // Final character fixes for common Taiwan usage (OpenCC keeps the formal 臺).
 const FINAL_CHARS = { '臺': '台', '賬': '帳' };
