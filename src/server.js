@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.1.4';
+const VERSION = '2.22.1.5';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
@@ -13749,9 +13749,11 @@ function clientIp(req) {
   // Fork: as a portal child the real IP arrives via x-xerp-client-ip (already resolved by the portal).
   const peer = CLIENTIP.stripMapped(req.socket.remoteAddress);
   if (process.env.XERP_PORTAL_CHILD === '1' && (peer === '127.0.0.1' || peer === '::1') && req.headers['x-xerp-client-ip']) return CLIENTIP.stripMapped(req.headers['x-xerp-client-ip']).slice(0,80);
-  // Direct access (standalone, or online demo behind local Caddy): resolve from proxy headers,
-  // trusting CF-Connecting-IP / X-Forwarded-For only from a trusted (private/loopback) proxy peer.
-  return CLIENTIP.resolveClientIp(req.headers, req.socket.remoteAddress) || peer;
+  // Direct access: resolve from proxy headers, trusting CF-Connecting-IP / X-Forwarded-For only from a
+  // trusted proxy peer (XERP_TRUST_PROXY / XERP_TRUST_PROXY_IPS). The online demo sits behind a local
+  // Caddy, so there we always trust the loopback proxy to keep per-visitor login limits working.
+  const env = DEMO ? { ...process.env, XERP_TRUST_PROXY: '1' } : process.env;
+  return CLIENTIP.resolveClientIp(req.headers, req.socket.remoteAddress, env) || peer;
 }
 const demoBlocked = (method, p) => DEMO && DEMO_BLOCK.some(re => re.test(method + ' ' + p));
 let INDEX_HTML = null;

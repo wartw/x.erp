@@ -96,3 +96,7 @@ node tools/backup-decrypt.mjs erp-20261215-020000.xbk erp.db
 ```
 
 輸入加密密碼後得到一般的資料庫檔，可以在新伺服器的「從檔案還原」匯入，或停止服務後直接當作資料資料夾裡的 `erp.db`。
+
+## 破壞性操作前的強制備份
+
+重置演示資料（`/api/reset-demo`）與清空業務資料（`/api/clear`）等會刪除業務資料的操作，執行前都會先以 `VACUUM INTO` 做一次完整備份（檔名 `pre-reset-demo-*.db`、`pre-clear-*.db`，會出現在本地備份清單可下載／還原）；備份若失敗則操作不執行。可填寫「執行原因」，連同使用者、時間、動作與備份檔名記入 `meta.destructiveLog`，管理員可透過 `GET /api/destructive-log` 查詢。

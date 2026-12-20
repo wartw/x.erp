@@ -1,5 +1,5 @@
 appname               = xerp
-version               = 2.22.1.4
+version               = 2.22.1.5
 display_name          = x.erp
 desc                  = 轻量级企业资源计划（ERP）系统：商品与库存、销售、采购、客户/供应商往来、财务收支、人事与经营报表，多账号权限与操作日志，数据保存在 NAS 本地并每日自动备份。
 platform              = all
@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = 修正 zh-TW 發行版的基本單位預設（個）、商品期初成本幣別改用本位幣（TWD 不再寫死 CNY）、客戶表單改台灣發票用語（發票抬頭、統一編號、登記地址）
+changelog             = 修正反向代理/Docker 後取得真實客戶端 IP(原誤記為 ::ffff:172.17.0.1), 歸檔年份改讀資料庫實際年份, 重置/清空等破壞性操作前強制自動備份並可備註原因

@@ -12,9 +12,11 @@
 //   3. socket remoteAddress
 // The ::ffff: IPv4-mapped prefix is always stripped.
 //
-// Trusted proxy sources are configurable to avoid header spoofing: by default we trust private /
-// loopback / link-local peers (covers the Docker-bridge + reverse-proxy deployment). Extra trusted
-// prefixes can be added via XERP_TRUST_PROXY_IPS (comma-separated IP or dotted/colon prefixes).
+// Trusting proxy headers is OPT-IN, to avoid header spoofing from a directly-connecting client:
+//   - XERP_TRUST_PROXY=1       trusts a private / loopback / Docker-bridge peer (reverse proxy in front)
+//   - XERP_TRUST_PROXY_IPS=... extra exact IPs or string prefixes to trust (comma-separated)
+// With neither set (the default) no peer is trusted and the stripped socket address is used as-is;
+// behind Cloudflare / nginx / a Docker bridge, set XERP_TRUST_PROXY=1 to record the real client IP.
 
 // Strip the IPv6-mapped IPv4 prefix: ::ffff:1.2.3.4 -> 1.2.3.4
 function stripMapped(ip) {
@@ -43,13 +45,16 @@ function extraTrusted(env) {
 }
 
 // Is the direct socket peer allowed to speak for the client via proxy headers?
+// Trust is OPT-IN so that forged headers from a directly-connecting client are never believed:
+//   - XERP_TRUST_PROXY=1 trusts a private / loopback / Docker-bridge peer (a reverse proxy in front)
+//   - XERP_TRUST_PROXY_IPS lists extra exact IPs or string prefixes to trust (e.g. a public proxy)
+// With neither set (the default) no peer is trusted and proxy headers are ignored.
 function peerIsTrustedProxy(peer, env) {
   const a = stripMapped(peer);
   if (!a) return false;
-  if (isPrivateIp(a)) return true;
-  // Legacy switch: XERP_TRUST_PROXY=1 kept trusting loopback only; private ranges already cover it,
-  // so this flag now just means "do not narrow the default" and never reduces trust.
-  for (const p of extraTrusted(env)) if (a === p || a.startsWith(p)) return true;
+  const e = env || {};
+  for (const p of extraTrusted(e)) if (a === p || a.startsWith(p)) return true;
+  if (e.XERP_TRUST_PROXY === '1' && isPrivateIp(a)) return true;
   return false;
 }
 
