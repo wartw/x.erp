@@ -18,10 +18,11 @@ test('reset-demo: always backs up first and records the reason', async t => {
   assert.equal(log[0].action, 'reset-demo');
   assert.equal(log[0].reason, '恢复演示环境');
   assert.equal(log[0].backup, r.data.backup);
-  // API stays backward-compatible: a reason is optional, the backup is not skipped.
-  const r2 = await h.admin('POST', '/api/reset-demo', {});
-  assert.equal(r2.status, 200);
-  assert.match(r2.data.backup || '', /^pre-reset-demo-\d+\.db$/);
+  // Fork (req 16): a reason is now required on the API too — a missing reason is refused and nothing runs.
+  const before = backups(h.dir).length;
+  const noReason = await h.admin('POST', '/api/reset-demo', {});
+  assert.equal(noReason.status, 400, 'reset-demo without a reason is refused');
+  assert.equal(backups(h.dir).length, before, 'no backup taken when the reason is missing');
 });
 
 test('clear: still needs the password; always backs up before clearing', async t => {

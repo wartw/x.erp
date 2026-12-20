@@ -7,7 +7,7 @@ import { start, fixture, open } from './helpers/open-api.mjs';
 let h, f, sql;
 const receiver = { name:'买家',phone:'13800000000',province:'浙江',city:'杭州',district:'西湖',address:'示例地址' };
 before(async()=>{h=await start();sql=new DatabaseSync(path.join(h.dir,'erp.db'));sql.exec('PRAGMA busy_timeout=5000');});
-beforeEach(async()=>{await h.ok('POST','/api/clear',{password:'open-test-123'});f=await fixture(h,{},'crmeb');await h.ok('PUT','/api/settings',{overTolerancePct:50});});
+beforeEach(async()=>{await h.ok('POST','/api/clear',{password:'open-test-123',reason:'测试初始化'});f=await fixture(h,{},'crmeb');await h.ok('PUT','/api/settings',{overTolerancePct:50});});
 after(async()=>{sql?.close();await h?.close();});
 async function external(items){
  const rows=items||[{lineId:'L1',merchantSku:f.product.sku,qty:5,unitPriceCents:1000}];

@@ -13395,8 +13395,9 @@ route('DELETE', '/api/warehouse-bins/:id', ctx => tx(() => {
 // Fork (req 16): any operation that deletes business data must first take a full backup and record a
 // reason. If the backup fails the destructive operation does not run (the exception propagates).
 function destructiveBackup(ctx, action) {
-  // The reason is required in the UI; kept optional on the API so existing automation stays compatible.
+  // Fork (req 16): the reason is required — the destructive operation does not run without it (UI and API alike).
   const reason = String((ctx.body && ctx.body.reason) || '').trim().slice(0, 500);
+  if (!reason) fail('请填写执行原因（重置／清空业务数据前必须说明原因）');
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const name = 'pre-' + action + '-' + Date.now() + '.db', file = path.join(BACKUP_DIR, name);
   db.prepare('VACUUM INTO ?').run(file); pmSnapshotFiles(file);

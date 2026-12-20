@@ -53,7 +53,7 @@ async function stop() {
 }
 before(start);
 beforeEach(async () => {
-  await ok('POST', '/api/clear', { password: 'admin123' });
+  await ok('POST', '/api/clear', { password: 'admin123', reason: '测试初始化' });
   await ok('PUT', '/api/settings', { modules: ['inventory', 'products', 'sales', 'parties', 'finance', 'reports'], docApprove: { in: false, out: false } });
   customer = await ok('POST', '/api/customers', { name: '电商测试客户' });
   a = await ok('POST', '/api/products', { sku: 'A1001', name: '商品A', spec: '蓝色', unit: '个', price: 50 });
@@ -243,7 +243,7 @@ test('多平台五表备份、清空、恢复后，映射和去重仍按平台�
   }
   const backup = await ok('GET', '/api/backup');
   for (const t of tables) assert.equal(backup.data.ecommerce[t].length, Object.keys(names).length);
-  await ok('POST', '/api/clear', { password: 'admin123' });
+  await ok('POST', '/api/clear', { password: 'admin123', reason: '测试初始化' });
   for (const t of tables) assert.equal(sql.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n, 0);
   await ok('POST', '/api/restore', backup);
   for (const s of shops) {

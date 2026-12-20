@@ -88,7 +88,7 @@ before(async () => {
     await new Promise(r => setTimeout(r, 100));
   }
   admin = await login('admin', 'admin123');
-  await ok(admin, 'POST', '/api/clear', { password: 'admin123' });  // 清掉演示数据，从空库开始
+  await ok(admin, 'POST', '/api/clear', { password: 'admin123', reason: '测试初始化' });  // 清掉演示数据，从空库开始
 });
 after(() => { srv && srv.kill(); kdnMock && kdnMock.close(); try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (e) {} });
 
