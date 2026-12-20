@@ -33,6 +33,7 @@ const ZIP=require('./zip-lite');
 const LG=require('./login-guard');
 const BRANDING=require('./branding');  // fork: own name, icon, login text and footer  // fork: sign-in records, attempt limits, Turnstile  // fork: browser extension download  // fork: Telegram / LINE reminder channels
 const ARCHIVE_MOD=require('./archive');
+const CLIENTIP=require('./client-ip');  // fork: real client IP behind reverse proxy / Docker bridge
 const AUTHF=require('./auth-factors');
 const AUTHPOL=require('./auth-policy');  // Fork: when a second factor is required at sign-in.
 const fxSettings=()=>getMeta('settings',{});
@@ -13729,10 +13730,12 @@ const DEMO_BLOCK = [/^PUT \/api\/login-guard$/,/^PUT \/api\/brand$/,/^POST \/api
 businessExtras=AGRI.create({route,get,list,put,del,tx,fail,uid,str,today,audit,gap,db,RAW,getMeta,setMeta,settings:()=>getMeta('settings',{}),visibleData,canSeeContract,canEditContract:(ctx,o)=>canSeeContract(o,ctx)&&(['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p))),canEditTemplates:ctx=>['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p)),canSeeCustomer,financeAccess:(ctx,o,write)=>financeAttachment({...ctx,params:{...ctx.params,id:o.id}},write),parseUpload:parseDocFileUpload,approveStockDoc,payGrainDoc,maskGrainDoc,unitQty,nextNo,orderTotal,saveContract,saveStockDoc,maskStockDoc,createFarmLog});
 ecommerceAnalytics = EA.create({ db, route, tx, fail, uid, str, audit, getMeta, setMeta, settings: () => getMeta('settings', {}) });
 function clientIp(req) {
-  const peer = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  if (process.env.XERP_PORTAL_CHILD === '1' && (peer === '127.0.0.1' || peer === '::1') && req.headers['x-xerp-client-ip']) return String(req.headers['x-xerp-client-ip']).slice(0,80);
-  const fwd = DEMO && (peer === '127.0.0.1' || peer === '::1') && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return fwd || peer;
+  // Fork: as a portal child the real IP arrives via x-xerp-client-ip (already resolved by the portal).
+  const peer = CLIENTIP.stripMapped(req.socket.remoteAddress);
+  if (process.env.XERP_PORTAL_CHILD === '1' && (peer === '127.0.0.1' || peer === '::1') && req.headers['x-xerp-client-ip']) return CLIENTIP.stripMapped(req.headers['x-xerp-client-ip']).slice(0,80);
+  // Direct access (standalone, or online demo behind local Caddy): resolve from proxy headers,
+  // trusting CF-Connecting-IP / X-Forwarded-For only from a trusted (private/loopback) proxy peer.
+  return CLIENTIP.resolveClientIp(req.headers, req.socket.remoteAddress) || peer;
 }
 const demoBlocked = (method, p) => DEMO && DEMO_BLOCK.some(re => re.test(method + ' ' + p));
 let INDEX_HTML = null;

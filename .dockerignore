@@ -18,6 +18,7 @@
 !src/archive.js
 !src/auth-factors.js
 !src/auth-policy.js
+!src/client-ip.js
 !src/social-login.js
 !src/index.html
 !src/vendor/

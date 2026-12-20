@@ -74,6 +74,7 @@ const factors = AUTHF.createAuthFactors({ db: reg, verifyPassword: (id, pw) => {
 } });
 // Fork: hidden hardware-key maintenance account (src/maintenance-admin.js).
 const MAINTMOD = require('./maintenance-admin');
+const CLIENTIP = require('./client-ip');  // Fork: real client IP behind reverse proxy / Docker bridge
 try { reg.exec('ALTER TABLE users ADD COLUMN maintenance INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
 const maint = MAINTMOD.createMaintenanceAdmin({
   dataDir: DATA_DIR, factors,
@@ -443,7 +444,8 @@ function syncCompanyUsers(c, liveMutation = false, actor = null, targetUsername 
   finally { db.close(); }
 }
 function proxy(req, res, company, companyToken, onOk) {
-  const headers = { ...req.headers, host: '127.0.0.1:' + company.port, 'x-xerp-client-ip': String(req.socket.remoteAddress || '') };
+  // Fork: forward the resolved real client IP (not the proxy/bridge peer) to the account server.
+  const headers = { ...req.headers, host: '127.0.0.1:' + company.port, 'x-xerp-client-ip': portalClientIp(req) };
   if (companyToken) headers.authorization = 'Bearer ' + companyToken;
   const pr = http.request({ host: '127.0.0.1', port: company.port, path: req.url, method: req.method, headers }, r => {
     if (onOk && r.statusCode >= 200 && r.statusCode < 300) {
@@ -548,13 +550,9 @@ function reqOrigin(req) {
   return proto + '://' + host;
 }
 function portalClientIp(req) {
-  const peer = String(req.socket.remoteAddress || '').trim();
-  const isLocalPeer = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
-  if (TRUST_PROXY && isLocalPeer && req.headers['x-forwarded-for']) {
-    const parts = String(req.headers['x-forwarded-for']).split(',').map(s => s.trim()).filter(Boolean);
-    if (parts.length) return parts[parts.length - 1];
-  }
-  return peer || 'unknown';
+  // Fork: trust CF-Connecting-IP / X-Forwarded-For only from a trusted proxy peer; strip ::ffff: prefix.
+  const ip = CLIENTIP.resolveClientIp(req.headers, req.socket.remoteAddress);
+  return ip || 'unknown';
 }
 function checkPortalLoginLimit(key, max = LOGIN_LIMIT) {
   const rec = loginFails.get(key);
