@@ -9834,6 +9834,11 @@ route('PUT', '/api/settings', ctx => {
     s.defaultUnit = du;
     changes.push('商品默认单位：' + du);
   }
+  // Fork (req 9): configurable default sales tax rate (Taiwan business tax defaults to 5%). 0–100, empty clears.
+  if ('salesTaxRate' in b) {
+    if (b.salesTaxRate === '' || b.salesTaxRate == null) { delete s.salesTaxRate; changes.push('预设销售税率：清除'); }
+    else { const r = Number(b.salesTaxRate); if (!Number.isFinite(r) || r < 0 || r > 100) fail('预设销售税率需在 0 ~ 100 之间'); s.salesTaxRate = r; changes.push('预设销售税率：' + r + '%'); }
+  }
   if (b.basicDicts && typeof b.basicDicts === 'object' && !Array.isArray(b.basicDicts)) {
     const allowedDicts = ['maintTypes', 'units', 'warranties', 'docCats', 'brands', 'carriers', 'servicePrices'];
     const next = { ...(s.basicDicts && typeof s.basicDicts === 'object' ? s.basicDicts : {}) };

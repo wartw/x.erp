@@ -13360,5 +13360,17 @@
   "离岛": "Outlying islands",
   "澎湖": "Penghu",
   "金门": "Kinmen",
-  "连江": "Lienchiang"
+  "连江": "Lienchiang",
+  "输入关键字筛选": "Type to filter",
+  "无匹配项": "No matches",
+  "输入姓名": "Enter name",
+  "部门筛选": "Filter by department",
+  "预设销售税率": "Default sales tax rate",
+  "开立发票与销售单的预设税率": "Default tax rate for invoices and sales orders",
+  "营业税": "Business tax",
+  "台湾一般为": "typically 5% in Taiwan",
+  "留空则台湾版预设": "leave blank for the Taiwan default",
+  "预设销售税率已保存": "Default sales tax rate saved",
+  "清除": "Clear",
+  "预设销售税率需在": "The default sales tax rate must be"
 }

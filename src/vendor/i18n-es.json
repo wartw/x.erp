@@ -13357,5 +13357,17 @@
   "离岛": "Islas periféricas",
   "澎湖": "Penghu",
   "金门": "Kinmen",
-  "连江": "Lienchiang"
+  "连江": "Lienchiang",
+  "输入关键字筛选": "Escribe para filtrar",
+  "无匹配项": "Sin coincidencias",
+  "输入姓名": "Introduce el nombre",
+  "部门筛选": "Filtrar por departamento",
+  "预设销售税率": "Tasa de impuesto de ventas predeterminada",
+  "开立发票与销售单的预设税率": "Tasa predeterminada para facturas y pedidos de venta",
+  "营业税": "Impuesto sobre actividades",
+  "台湾一般为": "normalmente 5% en Taiwán",
+  "留空则台湾版预设": "dejar vacío para el valor predeterminado de Taiwán",
+  "预设销售税率已保存": "Tasa de impuesto de ventas guardada",
+  "清除": "Borrar",
+  "预设销售税率需在": "La tasa predeterminada debe estar"
 }
