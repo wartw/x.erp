@@ -6589,14 +6589,16 @@ function projectEdit(id) {
 function clearAll() {
   openModal(`${modalHead('清空业务数据')}
   <div class="m-body"><p style="color:var(--red);font-weight:600">将删除服务器上的所有商品、单据、往来单位、财务记录等业务数据（保留用户账号和系统设置），此操作不可撤销！</p>
-  <p class="sub-t" style="margin:8px 0 14px">建议先在上面「导出备份」保存一份。确认要清空，请输入当前账号（${esc(ME.name)}）的登录密码。</p>
+  <p class="sub-t" style="margin:8px 0 14px">系统会先自动完整备份再清空。请填写原因，并输入当前账号（${esc(ME.name)}）的登录密码。</p>
+  <label class="field"><span>执行原因</span><input type="text" id="clrReason" placeholder="例如：正式启用前清除测试数据"></label>
   <label class="field"><span>登录密码</span><input type="password" id="clrPwd" autocomplete="current-password"></label></div>
   <div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn danger" id="clrOk">${ic('trash')}确认清空</button></div>`);
   const go = async () => {
-    const pwd = $('#clrPwd').value;
+    const reason = $('#clrReason').value.trim(), pwd = $('#clrPwd').value;
+    if (!reason) return toast('请填写执行原因', 'error'), $('#clrReason').focus();
     if (!pwd) return toast('请输入登录密码', 'error'), $('#clrPwd').focus();
     $('#clrOk').disabled = true;
-    if (!await mutate('POST', '/api/clear', {password:pwd}, '数据已清空')) { $('#clrOk').disabled = false; $('#clrPwd').select(); }
+    if (!await mutate('POST', '/api/clear', {password:pwd,reason}, '数据已清空')) { $('#clrOk').disabled = false; $('#clrPwd').select(); }
   };
   $('#clrOk').onclick = go; $('#clrPwd').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#clrPwd').focus();
 }
@@ -18287,7 +18289,7 @@ const A = {
     } catch (e) { toast(e.message, 'error'); }
   },
   restore: () => $('#importFile').click(),
-  reset: () => confirmBox('将用演示数据覆盖服务器上的全部业务数据，所有用户都会受影响，确定继续？', () => mutate('POST', '/api/reset-demo', {}, '已重置为演示数据')),
+  reset: () => formModal({ title: '重置演示数据', desc: '将用演示数据覆盖服务器上的全部业务数据，所有用户都会受影响。系统会先自动完整备份再重置。', fields: [{ n: 'reason', l: '执行原因', req: 1, ph: '例如：恢复演示环境' }], okText: '确认重置', onSubmit: v => mutate('POST', '/api/reset-demo', { reason: String(v.reason || '').trim() }, '已重置为演示数据') }),
   clearAll: () => clearAll()
 };
 Object.assign(A,uxActions(),agActions());

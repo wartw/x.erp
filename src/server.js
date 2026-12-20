@@ -13371,12 +13371,28 @@ route('DELETE', '/api/warehouse-bins/:id', ctx => tx(() => {
    Fork: upstream's version uploaded the whole database as plain JSON. Here WebDAV is a target of the
    encrypted off-site backup (src/backup-offsite.js, /api/offsite-backups*); upstream's /api/settings/webdav
    and /api/backup/webdav* routes and the settings card are not kept (see AGENTS.md). */
-route('POST', '/api/reset-demo', ctx => tx(() => { writeAll(seed()); setMeta('counters', {}); audit(ctx, '重置演示数据'); }), { admin: true });
+// Fork (req 16): any operation that deletes business data must first take a full backup and record a
+// reason. If the backup fails the destructive operation does not run (the exception propagates).
+function destructiveBackup(ctx, action) {
+  // The reason is required in the UI; kept optional on the API so existing automation stays compatible.
+  const reason = String((ctx.body && ctx.body.reason) || '').trim().slice(0, 500);
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const name = 'pre-' + action + '-' + Date.now() + '.db', file = path.join(BACKUP_DIR, name);
+  db.prepare('VACUUM INTO ?').run(file); pmSnapshotFiles(file);
+  const log = getMeta('destructiveLog', []);
+  log.push({ id: uid(), at: new Date().toISOString(), user: ctx.user?.name || '', action, reason, backup: name });
+  setMeta('destructiveLog', log.slice(-200));
+  return { reason, backup: name };
+}
+route('POST', '/api/reset-demo', ctx => { const bk = destructiveBackup(ctx, 'reset-demo'); tx(() => { writeAll(seed()); setMeta('counters', {}); audit(ctx, '重置演示数据', bk.reason); }); return { ok: true, backup: bk.backup }; }, { admin: true });
 // 清空前要再输一次当前账号的登录密码，防止误点或别人用你没锁的电脑清掉数据
 route('POST', '/api/clear', ctx => {
   if (!checkPwd(ctx.user, ctx.body.password)) fail('密码不正确，数据没有清空');
-  tx(() => { writeAll({}); ecommerceAnalytics?.clearAll(); setMeta('counters', {}); audit(ctx, '清空业务数据'); });
+  const bk = destructiveBackup(ctx, 'clear');
+  tx(() => { writeAll({}); ecommerceAnalytics?.clearAll(); setMeta('counters', {}); audit(ctx, '清空业务数据', bk.reason); });
+  return { ok: true, backup: bk.backup };
 }, { admin: true });
+route('GET', '/api/destructive-log', () => getMeta('destructiveLog', []).slice().reverse(), { admin: true });
 
 /* ================= 消息通知：库存预警 / 应收逾期 / 生日提醒 / 待审批 / 经营日报，通道支持群机器人与邮件 ================= */
 const NOTIFY_EVENTS = {
@@ -14048,7 +14064,7 @@ route('POST','/api/exchanges/:id/settle',ctx=>{uxExchange(ctx,ctx.params.id);ret
  sale.received=round2((sale.received||0)+amount);sale.offset=round2((sale.offset||0)+amount);ret.refunded=round2((ret.refunded||0)+amount);ret.offset=round2((ret.offset||0)+amount);e.offset=round2(e.offset+amount);e.version++;
  put('sales',sale);put('salesReturns',ret);put('exchanges',e);audit(ctx,'换货非现金抵扣',e.returnNo+' → '+e.saleNo+' '+amount);return uxExchangeView({e,sale,ret});
  });},{perm:'finance'});
-function uxBackupFiles(){fs.mkdirSync(BACKUP_DIR,{recursive:true});return fs.readdirSync(BACKUP_DIR).filter(n=>/^(erp-\d{8}|pre-restore-\d+)\.db$/.test(n)).map(name=>{const f=path.join(BACKUP_DIR,name),s=fs.lstatSync(f);return s.isFile()&&!s.isSymbolicLink()?{name,size:s.size,modifiedAt:s.mtime.toISOString()}:null;}).filter(Boolean).sort((a,b)=>b.modifiedAt.localeCompare(a.modifiedAt));}
+function uxBackupFiles(){fs.mkdirSync(BACKUP_DIR,{recursive:true});return fs.readdirSync(BACKUP_DIR).filter(n=>/^(erp-\d{8}|pre-(restore|reset-demo|clear)-\d+)\.db$/.test(n)).map(name=>{const f=path.join(BACKUP_DIR,name),s=fs.lstatSync(f);return s.isFile()&&!s.isSymbolicLink()?{name,size:s.size,modifiedAt:s.mtime.toISOString()}:null;}).filter(Boolean).sort((a,b)=>b.modifiedAt.localeCompare(a.modifiedAt));}
 function uxBackupFile(name){if(!uxBackupFiles().some(f=>f.name===name))fail('备份不存在',404);return path.join(BACKUP_DIR,name);}
 route('GET','/api/local-backups',()=>uxBackupFiles(),{admin:true});
 route('POST','/api/local-backups',async()=>{await autoBackup(true);return uxBackupFiles();},{admin:true});

@@ -13334,5 +13334,16 @@
   "请至少启用一个维护管理员允许的模块": "Habilite al menos un módulo permitido por el administrador de mantenimiento",
   "暂无可归档的年度": "No hay años archivables",
   "主库只保留当年与前一年": "la base principal conserva el año actual y el anterior",
-  "主库保留当年与前一年": "la base principal conserva el año actual y el anterior"
+  "主库保留当年与前一年": "la base principal conserva el año actual y el anterior",
+  "系统会先自动完整备份再清空": "El sistema hace primero una copia de seguridad completa y luego borra los datos",
+  "请填写原因": "Indique un motivo",
+  "并输入当前账号": "e introduzca la de la cuenta actual",
+  "执行原因": "Motivo",
+  "正式启用前清除测试数据": "Borrar datos de prueba antes de la puesta en marcha",
+  "请填写执行原因": "Indique el motivo",
+  "系统会先自动完整备份再重置": "El sistema hace primero una copia de seguridad completa y luego restablece",
+  "恢复演示环境": "Restaurar el entorno de demostración",
+  "确认重置": "Confirmar restablecimiento",
+  "请填写执行原因后再继续": "Indique un motivo antes de continuar",
+  "原因过长": "El motivo es demasiado largo"
 }

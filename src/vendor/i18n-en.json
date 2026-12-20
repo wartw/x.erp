@@ -13337,5 +13337,16 @@
   "请至少启用一个维护管理员允许的模块": "Please enable at least one module allowed by the maintenance admin",
   "暂无可归档的年度": "No years available to archive",
   "主库只保留当年与前一年": "the main database keeps the current and previous year",
-  "主库保留当年与前一年": "the main database keeps the current and previous year"
+  "主库保留当年与前一年": "the main database keeps the current and previous year",
+  "系统会先自动完整备份再清空": "The system takes a full backup first, then clears the data",
+  "请填写原因": "Please enter a reason",
+  "并输入当前账号": "and enter the current account's",
+  "执行原因": "Reason",
+  "正式启用前清除测试数据": "Clear test data before going live",
+  "请填写执行原因": "Please enter a reason",
+  "系统会先自动完整备份再重置": "The system takes a full backup first, then resets",
+  "恢复演示环境": "Restore the demo environment",
+  "确认重置": "Confirm reset",
+  "请填写执行原因后再继续": "Please enter a reason before continuing",
+  "原因过长": "The reason is too long"
 }
