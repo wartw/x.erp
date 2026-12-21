@@ -858,6 +858,9 @@ const METHODS = () => (db.settings && db.settings.dataTw) ? ['银行转账', '�
 const invTypes = () => (db.settings && db.settings.dataTw) ? ['二联式统一发票', '三联式统一发票', '电子发票', '收据'] : ['增值税普通发票', '增值税专用发票', '电子普通发票', '电子专用发票'];
 const invTypeDefault = () => invTypes()[0];
 const defaultTaxRate = () => { const t = db.settings && db.settings.salesTaxRate; return (t != null && t !== '') ? +t : ((db.settings && db.settings.dataTw) ? 5 : 13); };
+// Fork (req 9): profit rate for the "cost + profit" reference price. It's shown ALONGSIDE (never written into) the stored price, in both the product form and the sales order.
+const profitRate = () => { const t = db.settings && db.settings.profitMarkup; return (t != null && t !== '') ? +t : ((db.settings && db.settings.dataTw) ? 11 : 0); };
+const profitPrice = cost => (+cost || 0) * (1 + profitRate() / 100);
 const FIN_CATS = {income: ['销售收款', '采购退款', '其他收入', '投资收益', '退款'], expense: ['采购付款', '销售退款', '工资', '房租', '水电', '办公费', '差旅', '营销推广', '快递费', '其他支出']};
 const AUTO_CATS = ['销售收款', '采购付款', '销售退款', '采购退款', '农产品收购'];  // 单据自动生成的科目，手工记账不能选
 const STATUS_COLOR = {'待发货':'orange','部分发货':'blue','已发货':'blue','已完成':'green','已作废':'gray','待审核':'orange','部分入库':'blue','已审核':'blue','已入库':'green','待入库':'orange','待出库':'orange','已出库':'green','在职':'green','试用期':'blue','离职':'gray','待开具':'orange','已开具':'green','待收票':'orange','已收票':'green','正常':'green'};
@@ -2339,6 +2342,7 @@ function pageProducts() {
     {t:'单位', r:p => esc(p.unit) + ((p.units || []).length ? `<div class="sub-t">${p.units.map(u => '1' + esc(u.name) + '=' + u.rate + esc(p.unit)).join(' ')}</div>` : '')},
     ...(co ? [{t:'成本价', cls:'num', r:p => moneyPrice(p.cost), s:p => p.cost}] : []),
     ...(sp ? [{t:'销售价', cls:'num', r:p => moneyPrice(p.price,salesCurrency()), s:p => p.price}] : []),
+    ...(co && db.settings?.dataTw && profitRate() > 0 ? [{t:'含利润参考价', cls:'num', r:p => p.cost ? `${moneyPrice(profitPrice(p.cost))}<div class="sub-t">含 ${profitRate()}% 利润</div>` : '<span class="sub-t">-</span>', s:p => profitPrice(p.cost)}] : []),
     ...(co ? [{t:'毛利率', cls:'num', r:p => p.price ? ((p.price - salesUnitCost(p.cost)) / p.price * 100).toFixed(1) + '%' : '-', s:p => p.price ? (p.price - salesUnitCost(p.cost)) / p.price : 0}] : []),
     {t:'库存', cls:'num', r:p => `<b>${num(p.stock)}</b>${stockText(p, p.stock) ? `<div class="sub-t">${esc(stockText(p, p.stock))}</div>` : ''}`, s:p => p.stock},
     {t:'状态', r:p => badge(...stockStatus(p))},
@@ -8444,6 +8448,18 @@ function salesDispatchNew(id){
     const r=await mutate('POST',`/api/orders/sales/${id}/dispatch`,v,'快递单号已保存');if(r)orderView('sales',id);
   }});
 }
+// Fork (req 6): open a new purchase order straight from a sales order, carrying products/quantities/
+// cost-reference price/line notes (including the cost note); the supplier is left blank for the user to pick.
+async function salesToPurchase(id){
+  const o=byId(db.sales,id);if(!o)return toast('销售单不存在或无权查看','error');
+  if(!can('purchase'))return toast('需要采购权限','error');
+  try{
+    const pre=await api('GET',`/api/orders/sales/${id}/purchase-prefill`);
+    if(!pre.items.length)return toast('这张销售单没有可带入采购的商品明细','info');
+    const seed={items:pre.items.map(i=>({productId:i.productId,unit:i.unit,qty:i.qty,price:i.price,note:i.note,lineId:safeUUID()})),remark:pre.remark};
+    orderModal('purchase',null,null,{seed});
+  }catch(e){toast(e.message,'error');}
+}
 function salesShortageRequest(id,wh){
   const o=byId(db.sales,id);if(!o)return toast('销售单不存在或无权查看','error');
   if(!can('purchase')&&!can('purchase.request'))return toast('需要采购申请权限','error');
@@ -8658,6 +8674,7 @@ function orderOps(kind, o) {
   } else if (kind === 'sales') {
     if(o.status!=='已作废')b.push(tbtn('生成销售合同','generateSalesContract',o.id));
     if(['待审核','待发货'].includes(o.status)&&!o.earlyClosed&&(can('purchase')||can('purchase.request')))b.push(tbtn('生成采购申请','salesShortageRequest',o.id));
+    if(o.status!=='已作废'&&can('purchase'))b.push(tbtn('生成采购单','salesToPurchase',o.id));
     if (o.status === '待审核') {
       if (!orderApproveOn('sales') && can('inv.out')) b.push(tbtn('发货', 'ship', id, 'primary'));
       else if (orderApproveOn('sales') && (isAdmin() || can('sales.approve') || can('inv.approve'))) b.push(tbtn('审核', 'approve', id, 'primary'));
@@ -8919,13 +8936,15 @@ function orderModal(kind, id, srcId0, options = {}) {
     const rate = rateOf(p, it.unit);
     const unitCost = +((+p.cost || 0) * rate).toFixed(4);
     const costStr = moneyPrice(unitCost, 'CNY');
-    if (it.price === '' || it.price == null || !(unitCost > 0)) return `<span class="sub-t">${costStr}</span>`;
+    // Fork (req 9): show the "cost + profit" reference price alongside the cost, as extra info only — it is never written into the line price.
+    const profitHint = (db.settings?.dataTw && profitRate() > 0 && unitCost > 0) ? `<div class="sub-t" title="成本加 ${profitRate()}% 利润的参考价，仅供参考">参考价 ${moneyPrice(profitPrice(unitCost), 'CNY')}</div>` : '';
+    if (it.price === '' || it.price == null || !(unitCost > 0)) return `<span class="sub-t">${costStr}</span>` + profitHint;
     const cur = salesCurrency();
     const fxRate = cur === 'PHP' ? (+db.settings?.currency?.cnyToPhp || 0) : 1;
     const priceCny = cur === 'PHP' && fxRate > 0 ? +it.price / fxRate : +it.price;
-    if (priceCny < unitCost - 1e-6) return `<span style="color:var(--red);font-weight:600" title="售价低于参考成本（${costStr}）">${costStr}</span><div class="sub-t" style="color:var(--red)">低于成本</div>`;
-    if (Math.abs(priceCny - unitCost) <= 1e-6) return `<span style="color:var(--orange);font-weight:600" title="售价等于参考成本（${costStr}）">${costStr}</span><div class="sub-t" style="color:var(--orange)">平价出库</div>`;
-    return `<span class="sub-t">${costStr}</span>`;
+    if (priceCny < unitCost - 1e-6) return `<span style="color:var(--red);font-weight:600" title="售价低于参考成本（${costStr}）">${costStr}</span><div class="sub-t" style="color:var(--red)">低于成本</div>` + profitHint;
+    if (Math.abs(priceCny - unitCost) <= 1e-6) return `<span style="color:var(--orange);font-weight:600" title="售价等于参考成本（${costStr}）">${costStr}</span><div class="sub-t" style="color:var(--orange)">平价出库</div>` + profitHint;
+    return `<span class="sub-t">${costStr}</span>` + profitHint;
   };
   if ($('#oWideBtn')) {
     const modalEl = $('#modal');
@@ -15272,6 +15291,7 @@ function pageSettings() {
       <div class="setting-row"><div class="sr-group"><b>商品分类</b><small>新增、改名、删除商品分类；改名会同步修改该分类下的商品（商品管理页的「分类」按钮也能进）</small></div><button class="btn" data-act="catManage">${ic('box')}管理分类</button></div>
       <div class="setting-row"><div class="sr-group" style="flex:1"><b>商品默认单位</b><small>新建商品时基本单位默认填入的值（例如 PCS、件、套，留空默认为「个」）</small></div><div style="display:flex;gap:8px;align-items:center"><input class="select" id="sDefaultUnit" list="dlDefUnit" value="${esc(st.defaultUnit || (typeof uiDefault==='function'?uiDefault('个'):'个'))}" maxlength="20" style="width:120px"><datalist id="dlDefUnit">${(typeof units === 'function' ? units() : ['个']).map(u => `<option value="${esc(u)}">`).join('')}</datalist><button class="btn primary" data-act="saveDefaultUnit">保存</button></div></div>
       <div class="setting-row"><div class="sr-group" style="flex:1"><b>预设销售税率</b><small>开立发票与销售单的预设税率（营业税，台湾一般为 5%；留空则台湾版预设 5%）</small></div><div style="display:flex;gap:8px;align-items:center"><input class="select" id="sSalesTaxRate" type="number" min="0" max="100" step="0.01" value="${esc(st.salesTaxRate ?? '')}" placeholder="${(st.dataTw ? '5' : '13')}" style="width:120px"><span>%</span><button class="btn primary" data-act="saveSalesTaxRate">保存</button></div></div>
+      <div class="setting-row"><div class="sr-group" style="flex:1"><b>利润率参考</b><small>在商品与销售单额外显示「成本＋利润参考价」（成本 × (1 + 利润率)），只供参考、不会写进售价（台湾版预设 11%）</small></div><div style="display:flex;gap:8px;align-items:center"><input class="select" id="sProfitMarkup" type="number" min="0" max="100" step="0.01" value="${esc(st.profitMarkup ?? '')}" placeholder="${(st.dataTw ? '11' : '0')}" style="width:120px"><span>%</span><button class="btn primary" data-act="saveProfitMarkup">保存</button></div></div>
       <div class="setting-row"><div class="sr-group"><b>常用信息字典</b><small>维护类型、单位、保修期、文档分类、品牌、物流快递、服务维修价格（供维修工单与基础资料统一引用）</small></div><button class="btn" data-act="basicDictManage">${ic('settings')}管理常用信息</button></div>
       ${(st.modules || []).includes('hr') ? `<div class="setting-row"><div class="sr-group"><b>部门</b><small>新增、改名、删除员工部门；改名会同步修改该部门下的员工（人事管理页的「部门」按钮也能进）</small></div><button class="btn" data-act="deptManage">${ic('dashboard')}管理部门</button></div>` : ''}
     </div></div>
@@ -18095,7 +18115,7 @@ const A = {
   refreshOrderContract:id=>{const c=byId(db.contracts,id);confirmBox('刷新将替换合同草稿正文和来源快照，是否继续？',()=>mutate('POST',`/api/contracts/${id}/refresh-from-order`,{version:c.version,idempotencyKey:safeUUID()},'合同草稿已刷新'),{danger:false});},
   generateSalesContract,
   uxReplenishTransfer,
-  salesDispatchNew, salesShortageRequest:id=>salesShortageRequest(id),
+  salesDispatchNew, salesShortageRequest:id=>salesShortageRequest(id), salesToPurchase:id=>salesToPurchase(id),
   replenishRequest:()=>purchaseRequestEdit(null,repPicked().filter(x=>x.on&&x.qty>0).map(x=>({productId:x.pid,qty:x.qty}))),
   returnReasonManage, returnReasonReport,
   correctReturnReason,
@@ -18477,6 +18497,7 @@ const A = {
   saveApprove: () => mutate('PUT', '/api/settings', {docApprove:{in:$('#apIn').checked, out:$('#apOut').checked}, orderApprove:{purchase:!!($('#apPurchase') && $('#apPurchase').checked), sales:!!($('#apSales') && $('#apSales').checked)}, salesApproval:!!($('#apSales') && $('#apSales').checked)}, '审核设置已保存'),
   saveDefaultUnit: () => mutate('PUT', '/api/settings', {defaultUnit:($('#sDefaultUnit').value || '').trim() || '个'}, '商品默认单位已保存'),
   saveSalesTaxRate: () => mutate('PUT', '/api/settings', {salesTaxRate:($('#sSalesTaxRate').value || '').trim()}, '预设销售税率已保存'),
+  saveProfitMarkup: () => mutate('PUT', '/api/settings', {profitMarkup:($('#sProfitMarkup').value || '').trim()}, '利润率参考已保存'),
   gotoSecurity: () => { ui.setTab = 'security'; render(); },
   basicDictManage: () => basicDictManage(),
   saveOverTol: () => mutate('PUT', '/api/settings', {overTolerancePct:+$('#sOverTol').value || 0, allowNegativeStock:!!($('#sAllowNeg') && $('#sAllowNeg').checked), hideStockDocPrice:!!($('#sHideDocPrice') && $('#sHideDocPrice').checked), allowExpiredBatchSale:!!($('#sAllowExpiredSale') && $('#sAllowExpiredSale').checked)}, '容差与仓库设置已保存'),

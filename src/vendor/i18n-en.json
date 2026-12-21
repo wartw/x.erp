@@ -13515,5 +13515,18 @@
   "停用后这个链接就不能再签署": "Once disabled the link can no longer be used to sign",
   "确定吗": "are you sure?",
   "链接已停用": "Link disabled",
-  "請填寫簽署人姓名": "Please enter the signer name"
+  "請填寫簽署人姓名": "Please enter the signer name",
+  "这张销售单没有可带入采购的商品明细": "This sales order has no line items to carry into purchasing",
+  "含利润参考价": "Price with profit",
+  "成本加": "Cost plus",
+  "利润的参考价": "profit reference price",
+  "利润率参考": "Profit-rate reference",
+  "在商品与销售单额外显示": "Also shown on products and sales orders",
+  "利润参考价": "profit reference price",
+  "利润率": "Profit rate",
+  "只供参考": "for reference only",
+  "不会写进售价": "never written into the price",
+  "台湾版预设": "Taiwan edition default",
+  "利润率参考已保存": "Profit-rate reference saved",
+  "利润率需在": "The profit rate must be between"
 }

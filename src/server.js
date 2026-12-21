@@ -9848,6 +9848,11 @@ route('PUT', '/api/settings', ctx => {
     if (b.salesTaxRate === '' || b.salesTaxRate == null) { delete s.salesTaxRate; changes.push('预设销售税率：清除'); }
     else { const r = Number(b.salesTaxRate); if (!Number.isFinite(r) || r < 0 || r > 100) fail('预设销售税率需在 0 ~ 100 之间'); s.salesTaxRate = r; changes.push('预设销售税率：' + r + '%'); }
   }
+  // Fork (req 9): configurable profit rate for the "cost + profit" reference price shown alongside (never written into) the stored price. 0–100, empty clears.
+  if ('profitMarkup' in b) {
+    if (b.profitMarkup === '' || b.profitMarkup == null) { delete s.profitMarkup; changes.push('利润率参考：清除'); }
+    else { const r = Number(b.profitMarkup); if (!Number.isFinite(r) || r < 0 || r > 100) fail('利润率需在 0 ~ 100 之间'); s.profitMarkup = r; changes.push('利润率参考：' + r + '%'); }
+  }
   if (b.basicDicts && typeof b.basicDicts === 'object' && !Array.isArray(b.basicDicts)) {
     const allowedDicts = ['maintTypes', 'units', 'warranties', 'docCats', 'brands', 'carriers', 'servicePrices'];
     const next = { ...(s.basicDicts && typeof s.basicDicts === 'object' ? s.basicDicts : {}) };
@@ -10770,6 +10775,16 @@ const orderActionPerm = { perm: ctx => {
   return (ORD[ctx.params.kind] || ORD.purchase).perm;
 } };
 route('POST','/api/orders/sales/:id/dispatch',ctx=>tx(()=>registerSalesDispatch(ctx,ctx.params.id,str(ctx.body.stockDocId,80),ctx.body.trackNo)),{perm:ctx=>ctx.perms.has('inv.out')?'inv.out':'sales'});
+// Fork (req 6): open a purchase order straight from a sales order. Carries products, base-unit
+// quantities, a cost-reference unit price and the line notes (including the cost note); the supplier
+// is left for the user to pick. Returns prefill data only, it does not create an order.
+route('GET','/api/orders/sales/:id/purchase-prefill',ctx=>{
+  const o=get('sales',ctx.params.id)||fail('销售单不存在',404);
+  if(!allParties(ctx)&&!isOwnOrder(o,ctx)&&!canSeeCustomer(get('customers',o.customerId),ctx))fail('只能操作自己负责的单据',403);
+  const items=(o.items||[]).filter(i=>i.productId).map(i=>{const p=get('products',i.productId)||{};return {productId:i.productId,name:p.name||'',unit:p.unit||i.unit||DEF_UNIT,qty:i.rate?(i.uqty??i.qty):i.qty,price:i.cost!=null?i.cost:(p.cost||0),note:str(i.note||'',500)};});
+  const remark='来源销售单 '+o.no+(o.remark?('；'+o.remark):'');
+  return {orderNo:o.no,items,remark};
+},{perm:'purchase'});
 route('POST', '/api/orders/:kind/:id/:action', ctx => orderAction(ctx, ctx.params.kind, ctx.params.id, ctx.params.action), orderActionPerm);
 route('PUT', '/api/orders/:kind/:id/pays/:fid', ctx => editPay(ctx, ctx.params.kind, ctx.params.id, ctx.params.fid, false), orderPerm);
 route('DELETE', '/api/orders/:kind/:id/pays/:fid', ctx => editPay(ctx, ctx.params.kind, ctx.params.id, ctx.params.fid, true), orderPerm);

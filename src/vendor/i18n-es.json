@@ -13512,5 +13512,18 @@
   "停用后这个链接就不能再签署": "Una vez desactivado, el enlace no servirá para firmar",
   "确定吗": "¿estás seguro?",
   "链接已停用": "Enlace desactivado",
-  "請填寫簽署人姓名": "Introduce el nombre del firmante"
+  "請填寫簽署人姓名": "Introduce el nombre del firmante",
+  "这张销售单没有可带入采购的商品明细": "Este pedido de venta no tiene artículos para llevar a compras",
+  "含利润参考价": "Precio con beneficio",
+  "成本加": "Coste más",
+  "利润的参考价": "precio de referencia con beneficio",
+  "利润率参考": "Referencia de margen de beneficio",
+  "在商品与销售单额外显示": "Se muestra también en productos y pedidos de venta",
+  "利润参考价": "precio de referencia con beneficio",
+  "利润率": "Margen de beneficio",
+  "只供参考": "solo de referencia",
+  "不会写进售价": "nunca se escribe en el precio",
+  "台湾版预设": "valor por defecto de la edición de Taiwán",
+  "利润率参考已保存": "Referencia de margen guardada",
+  "利润率需在": "El margen de beneficio debe estar entre"
 }
