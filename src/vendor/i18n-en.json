@@ -13530,5 +13530,16 @@
   "利润率参考已保存": "Profit-rate reference saved",
   "利润率需在": "The profit rate must be between",
   "本单专属附件": "Attachments for this document",
-  "和其他单据各自独立": "separate from every other document"
+  "和其他单据各自独立": "separate from every other document",
+  "部分收票": "Partially received",
+  "未收票": "Not received",
+  "已开票": "Invoiced",
+  "部分开票": "Partially invoiced",
+  "未开票": "Not invoiced",
+  "发票已部分收到": "Invoice partially received",
+  "发票已收到": "Invoice received",
+  "发票已部分开具": "Invoice partially issued",
+  "发票已开具": "Invoice issued",
+  "收票": "Receipt",
+  "修改发票": "Edit invoice"
 }

@@ -96,7 +96,7 @@ test('archive: only settled, unreferenced history moves; balances and costs carr
   assert.ok(!back.stockLogs.some(l => l.kind === '归档结转'));
   assert.equal(balance(back, A), balA); assert.equal(balance(back, B), balB);
   assert.equal(fs.existsSync(path.join(h.dir, 'archive', '2023.db')), false, 'empty archive file removed');
-  const { dispatchSummary, ...s1 } = back.sales.find(x => x.id === 's1');  // dispatchSummary is added by /api/data
+  const { dispatchSummary, invoiceSummary, ...s1 } = back.sales.find(x => x.id === 's1');  // dispatchSummary & invoiceSummary are added by /api/data
   assert.deepEqual(JSON.parse(JSON.stringify(s1)), JSON.parse(rows[0][2]), 'documents return unchanged');
 });
 

@@ -5164,6 +5164,51 @@ function grainStatement(name, from, to) {
   const total=k=>+sum(rows.filter(r=>r.group===k),r=>r.amount).toFixed(2);
   return {rows,buy:total('buy'),sale:total('sale'),summary:total('summary'),paid:+sum(rows,r=>r.paid).toFixed(2)};
 }
+// Fork (upstream #97, order-detail part only): prominent invoice-issued banner in the order detail.
+// Finance users compute from full db.invoices; others fall back to the server-sent o.invoiceSummary. The
+// party-statement invoiced-status part of #97 is NOT ported (depends on upstream's statement rewrite).
+function orderInvoiceMeta(kind, o) {
+  if (!o || !['sales', 'purchase', 'salesReturn', 'purchaseReturn'].includes(kind)) return null;
+  const isPurchase = kind === 'purchase' || kind === 'purchaseReturn';
+  const showMoney = isPurchase ? (typeof canCost === 'function' ? canCost() : true) : (typeof canMoney === 'function' ? canMoney() : true);
+  const canFin = typeof can === 'function' ? can('finance') : true;
+  const invList = canFin && Array.isArray(db.invoices) ? db.invoices : null;
+  if (invList) {
+    const active = invList.filter(inv => inv && inv.orderId === o.id && (!inv.orderKind || inv.orderKind === kind) && ['已开具', '已收票'].includes(inv.status));
+    const invNos = [...new Set(active.map(i => String(i.invNo || '').trim()).filter(Boolean))];
+    const count = active.length;
+    const latestDate = active.map(i => String(i.date || '').slice(0, 10)).filter(Boolean).sort().pop() || '';
+    const invoicedAmount = +sum(active, i => +i.amount || 0).toFixed(2);
+    const orderAmount = +Math.max(0, Number(typeof orderTotal === 'function' ? orderTotal(o) : 0) || 0).toFixed(2);
+    const state = !count ? 'none' : (orderAmount > 0 && invoicedAmount + 0.01 < orderAmount ? 'partial' : 'full');
+    const label = isPurchase
+      ? (state === 'full' ? '已收票' : state === 'partial' ? '部分收票' : '未收票')
+      : (state === 'full' ? '已开票' : state === 'partial' ? '部分开票' : '未开票');
+    return { state, label, count, invNos, invNoText: invNos.join('、'), latestDate, isPurchase, showMoney, ...(showMoney ? { invoicedAmount, orderAmount } : {}) };
+  }
+  const s = o.invoiceSummary;
+  if (!s) return { state: 'none', label: isPurchase ? '未收票' : '未开票', count: 0, invNos: [], invNoText: '', latestDate: '', isPurchase, showMoney };
+  const invNos = Array.isArray(s.invNos) ? s.invNos.filter(Boolean) : [];
+  return { state: s.state || 'none', label: s.label || (isPurchase ? '未收票' : '未开票'), count: +s.count || 0, invNos, invNoText: invNos.join('、'), latestDate: s.latestDate || '', isPurchase, showMoney, ...(showMoney && s.invoicedAmount != null ? { invoicedAmount: +s.invoicedAmount, orderAmount: +(s.orderAmount || 0) } : {}) };
+}
+function orderInvoiceBanner(kind, o) {
+  const m = orderInvoiceMeta(kind, o);
+  if (!m || m.state === 'none') return '';
+  const titlePrefix = m.isPurchase
+    ? (m.state === 'partial' ? '发票已部分收到' : '发票已收到')
+    : (m.state === 'partial' ? '发票已部分开具' : '发票已开具');
+  const mainText = m.invNoText ? `${titlePrefix}：${m.invNoText}` : titlePrefix;
+  const metaParts = [`共 ${m.count} 张`];
+  if (m.latestDate) metaParts.push(`${m.isPurchase ? '收票' : '开票'}日期 ${m.latestDate}`);
+  if (m.showMoney && m.invoicedAmount != null) {
+    const amtCur = typeof currencyFor === 'function' ? currencyFor(kind, o) : (typeof baseCurrency === 'function' ? baseCurrency() : 'CNY');
+    metaParts.push(`${m.isPurchase ? '已收票' : '已开票'} ${money(m.invoicedAmount, amtCur)}${m.state === 'partial' && m.orderAmount > 0 ? ` / 订单 ${money(m.orderAmount, amtCur)}` : ''}`);
+  }
+  return `<div class="inv-issued-banner" style="margin-top:12px;padding:10px 14px;border-radius:10px;background:rgba(220,38,38,.08);border:1.5px solid rgba(220,38,38,.45)">
+    <div style="color:#dc2626;font-size:17px;font-weight:800;line-height:1.35;word-break:break-all">${esc(mainText)}</div>
+    <div class="sub-t" style="margin-top:4px;color:#b91c1c">${esc(metaParts.join(' · '))}</div>
+  </div>`;
+}
 function statementData(name, from, to, priceBy, dateBy = 'order') {
   const chosen=statementIdentity(name);
   const belongs=o=>{
@@ -9288,6 +9333,7 @@ function orderView(kind, id) {
     })()}
     ${kind === 'purchase' || kind === 'sales' ? `<div style="margin-top:16px"><div class="line-head"><b>${kind === 'sales' ? '销售单凭证 / 附件' : '采购单据备查'}</b><span class="sub-t" style="margin-left:8px;margin-right:auto">${(o.imgs || []).length ? `已上传 ${o.imgs.length} 张` : (kind === 'sales' ? '可上传送货回单、签收单、转账截图等凭证备查' : '可上传供应商送货单、发票或对账单照片备查')}</span>${can(kind) ? `<label class="btn sm">${ic('upload')}上传凭证<input type="file" id="poImgIn" accept="image/*" multiple hidden></label>` : ''}</div><div id="poImgList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${(o.imgs || []).map(k => `<div style="position:relative;display:inline-block"><img data-auth-src="/api/orders/${kind}/${encodeURIComponent(o.id)}/images/${encodeURIComponent(k)}" style="width:76px;height:76px;object-fit:cover;border-radius:8px;border:1px solid var(--border);cursor:pointer" data-zoom="1">${can(kind) ? `<button type="button" data-po-rm="${esc(k)}" style="position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:var(--red);color:#fff;cursor:pointer;line-height:20px;font-size:12px">×</button>` : ''}</div>`).join('') || '<span class="sub-t">暂无单据照片</span>'}</div></div>` : ''}
     ${kind === 'sales' ? `<div style="margin-top:12px"><div class="line-head"><b>客户手写签字</b><span class="sub-t" style="margin-left:8px;margin-right:auto">${o.signature ? `已签字（${fmtTime(o.signedAt || '')}）` : '支持手机触屏或鼠标手写签字，打印单据时自动输出'}</span>${o.status !== '已作废' && can('sales') ? `<button class="btn sm" id="soSignBtn">${o.signature ? '重新签字' : '手写签字'}</button>` : ''}${can('finance') && o.status !== '已作废' ? `<button class="btn sm" id="soInvBtn" style="margin-left:6px">登记发票</button>` : ''}</div>${o.signature ? `<div style="margin-top:6px"><img src="${esc(o.signature)}" style="max-height:68px;border:1px solid var(--border);border-radius:6px;background:#fff;padding:4px"></div>` : ''}</div>` : ''}
+    ${typeof orderInvoiceBanner === 'function' ? orderInvoiceBanner(kind, o) : ''}
     <div style="margin-top:16px"><div class="line-head"><b>单据附件</b><span class="sub-t" style="margin-left:8px">本单专属附件，图片或 PDF，和其他单据各自独立</span></div><div id="ovAttach" style="margin-top:6px"></div></div>
     ${(() => { const R = ORD[kind + 'Return'], rs = R ? db[R.db].filter(r => r.srcId === o.id) : []; return rs.length ? `<h4 style="margin:18px 0 8px">退货记录</h4><table class="tbl compact"><tbody>${rs.map(r => `<tr><td><a class="link" data-act="orderView" data-id="${kind}Return|${r.id}">${r.no}</a></td><td>${r.date}</td><td>${badge(r.status)}</td><td class="num">${money(orderTotal(r))}</td></tr>`).join('')}</tbody></table>` : ''; })()}
     ${kind === 'sales' ? shipBlock('sales', o, o.status !== '已作废') : ''}

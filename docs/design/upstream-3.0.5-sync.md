@@ -1,0 +1,58 @@
+# 上游 v3.0.5 同步計畫與進度
+
+> 本文件追蹤把上游 `Zyc009234/x.erp` v3.0.0～v3.0.5 的更新**逐功能移植**進本 fork 的工作。
+> 依 AGENTS.md §1/§2/§3/§3a 進行：只吸收有用功能、剔除所有付費／雲端／遙測、保護 fork 自有功能。
+> 工作分支：`sync/upstream-3.0.5`（從 main v2.22.1.6 開出）。發佈前不動 main。
+
+## 為什麼不能直接 merge
+- 合併基準 `7afb740`（2.22.1）之後，雙方各自大改：`server.js` ~+3650、`index.html` ~+3200 行，直接 `git merge` 是上萬行無法自動解的衝突。
+- 上游 3.x 把 fork 已拔除的付費／雲端／遙測整包帶回，且新增雲端 AI 助手。
+- 作法：**開 sync 分支，一次 cherry-pick／手動移植一個功能**，剔掉雲端/付費部分，補 i18n，跑 `fork-no-paid`＋`api`＋相關測試，綠了再進下一個。
+
+## 絕不移植（§3a，`fork-no-paid` 會把關）
+- 雲端 AI 助手：`src/ai-helper.js`、`src/help-kb.json`、`XERP_CLOUD_URL`、`/api/ai*`、`cloudBind`/`cloudAuth`、連 `zhaoyoucai.xyz`
+- 遙測 `STATS_URL`/`statsTick`、雲端備份／隧道 `/api/cloud`・`cloudTunnel`、啟用碼 `FEATURE_PUBKEY`・`/api/settings/redeem`、問題回報 `FEEDBACK_URL`、打賞
+- 1688 外掛價格同步 (#109)：屬中國平台 → 併進 `CN_ROUTES`/`cnOn()` 開關（發行版預設關），不是直接移植
+
+## 必須保護（§3，衝突時以 fork 為準）
+- i18n 預設繁體、語言註冊表、協定2（`/api/data` 只傳變更）、幣別（`BASE_CUR`/`baseCurrency`）、登入二階/防護/第三方、異地備份、歸檔 `archiveCarry`、破壞性備份、req6/req9/req10/req12/req15 等 fork 自有功能（見 AGENTS 功能表）。
+- 移植時：視圖函式被抽到隔離環境測試 → 引用新全域要用 `typeof fn==='function'?fn():…` 守衛。
+- `visibleData` 內讀取用 `listV` 不用 `list`，且不可改到 `listV` 回傳的凍結物件（要 `{...o}`）。
+
+## 上游 3.x 功能清單（移植對照）
+
+| # | 功能 | 主要 commit | 類別 | 狀態 |
+| --- | --- | --- | --- | --- |
+| #97 | 訂單明細發票已開具橫幅＋對帳單已開票狀態 | `8298b3b` | 可移植 | **部分完成**：訂單明細橫幅已移植；對帳單部分未做（相依上游對帳單改版） |
+| #98 | GCash 付款方式＋PHP 資金帳戶 | `02bafa7` | 菲律賓專用 | 暫緩（與台灣在地化無關） |
+| #83 | 儀表板金額眼睛切換 | `d8ecd1b` | 可移植 | 待辦 |
+| #82 | 對帳單已付狀態徽章／跨期日期／篩選／列印／CSV | v3.0.1 | 可移植（較大） | 待辦（#97 對帳單部分相依此） |
+| #101 | 可搜尋商品下拉 combobox | `f631caf` | 與 fork req14 重疊 | 待調和 |
+| #102 | 商品體積 CBM＋海運依體積/重量分攤運費 | `92b8a24` | 可移植 | 待辦 |
+| #99 | 共用倉庫（門市隔離庫存單/流水/盤點） | `f74c209` | 可移植（大） | 待評估（fork 已有部分 storeScope） |
+| #100 | 採購行級空運/海運拆分、在途彙總 | `61ec4b9` | 可移植 | 待辦 |
+| #103 | 商品色彩/尺寸變體、標籤置中、維修重複/序號追蹤 | `ce7a9c5` | 可移植 | 待辦 |
+| #104 | 週期待辦、訂單商品欄加寬、附件範圍/明細 | `e4890f2` | 可移植 | 待辦（附件部分與 fork req12 比對） |
+| #107 | 對帳單雙日期 | — | 可移植 | 待辦 |
+| #108 | 一張發票關聯多張訂單、重號智慧附加 | `66361f5` | 可移植 | 待辦 |
+| #116 | 採購單列印/匯出帶商品圖、商品型錄圖匯出 | `4344875` | 可移植 | 待辦 |
+| #118 | 通用分類範本下載、預覽驗證批次匯入、安全批次刪除 | `4abcfda` | 可移植 | 待辦 |
+| #120 | 期初庫存計入期初結存（修正） | `73b9dac` | 修正 | 待辦 |
+| #121 | P0+P1 單租戶/行業預設通用化（33 類折疊、FX、電商、農務 docType） | `9042ecb` | 可移植 | 待評估 |
+| — | 241×93.1mm 三聯點陣紙 | — | 可移植（小） | 待辦 |
+| — | 預設關閉公網 IPv6＋管理員 opt-in | `84c1420` | 安全 | 待辦 |
+| — | 大量 Codex 稽核修正（fix 類） | 多 | 修正 | 擇與 fork 不衝突者吸收 |
+
+## 建議移植順序（低風險先）
+1. 小而獨立：三聯紙、公網 IPv6 預設、儀表板眼睛切換
+2. 獨立新功能：#118 分類批次、#102 體積運費、#116 圖片匯出、#120 期初修正、#108 多單發票
+3. 與 fork 重疊的調和：#101 搜尋下拉 vs req14、#104 附件 vs req12
+4. 較大：#82 對帳單徽章（含 #97 對帳單部分）、#99 共用倉、#100 空海運
+5. 中國平台類：#109 1688 併進 cnOn
+
+## 已移植明細
+### #97 訂單明細「發票已開具」橫幅（commit 待記）
+- 伺服器 `visibleData`：為 sales/salesReturn/purchase/purchaseReturn 附上 `invoiceSummary`（state/label/count/invNos/latestDate，有金額權限才帶金額）。沿用 fork 既有 maskOrder（只遮 sales/salesReturn），purchases 僅附 summary 不改遮罩；用 `listV` 不用 `list`。保留上游 `saveInvoice`/`deleteInvoice`/`data.invoices` 的 storeScope 強化（fork 已有 storeScope）。
+- 前端 `orderInvoiceMeta`/`orderInvoiceBanner`：訂單明細顯示紅色「發票已開具/已收到」橫幅；金額幣別改用 `currencyFor`/`baseCurrency`（不寫死 CNY）。在 `orderView` #ovAttach 前以 `typeof` 守衛呼叫。
+- **未移植**：#97 的「對帳單已開票狀態」部分（`statementPayMeta`/`statementInvCell`/對帳單改版），相依上游對帳單功能（#82/#107），留待那批一起做。
+- 測試：`tests/fork-invoice-badge.test.mjs`（刪除上游 `invoice-issued-badge.test.mjs`，因其含未移植的對帳單斷言）。

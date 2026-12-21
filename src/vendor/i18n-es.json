@@ -13527,5 +13527,16 @@
   "利润率参考已保存": "Referencia de margen guardada",
   "利润率需在": "El margen de beneficio debe estar entre",
   "本单专属附件": "Adjuntos de este documento",
-  "和其他单据各自独立": "independientes de los demás documentos"
+  "和其他单据各自独立": "independientes de los demás documentos",
+  "部分收票": "Factura parcialmente recibida",
+  "未收票": "Factura no recibida",
+  "已开票": "Facturado",
+  "部分开票": "Parcialmente facturado",
+  "未开票": "No facturado",
+  "发票已部分收到": "Factura parcialmente recibida",
+  "发票已收到": "Factura recibida",
+  "发票已部分开具": "Factura parcialmente emitida",
+  "发票已开具": "Factura emitida",
+  "收票": "Recepción",
+  "修改发票": "Modificar factura"
 }
