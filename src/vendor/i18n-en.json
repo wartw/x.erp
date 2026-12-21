@@ -13603,5 +13603,8 @@
   "时监听": "it listens",
   "修改网络监听设置": "change network listen settings",
   "仅在管理员显式开启": "only when the admin explicitly enables",
-  "或指定": "or specifies"
+  "或指定": "or specifies",
+  "期初库存归入期初结存而非本期入库": "Opening stock counts as opening balance, not period inbound",
+  "期初库存已计入首行期初结存": "Opening stock is counted in the first-row opening balance",
+  "不再重复计入本期入库": "and is not counted again as period inbound"
 }

@@ -13600,5 +13600,8 @@
   "时监听": "escucha",
   "修改网络监听设置": "cambiar la configuración de escucha de red",
   "仅在管理员显式开启": "solo cuando el admin lo activa explícitamente",
-  "或指定": "o especifica"
+  "或指定": "o especifica",
+  "期初库存归入期初结存而非本期入库": "El stock inicial cuenta como saldo inicial, no como entrada del periodo",
+  "期初库存已计入首行期初结存": "El stock inicial ya se cuenta en el saldo inicial de la primera fila",
+  "不再重复计入本期入库": "y no se vuelve a contar como entrada del periodo"
 }
