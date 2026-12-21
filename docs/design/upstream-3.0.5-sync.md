@@ -40,7 +40,7 @@
 | #120 | 期初庫存計入期初結存（修正） | `73b9dac` | 修正 | 待辦 |
 | #121 | P0+P1 單租戶/行業預設通用化（33 類折疊、FX、電商、農務 docType） | `9042ecb` | 可移植 | 待評估 |
 | — | 241×93.1mm 三聯點陣紙 | `320a6ee` | 可移植（小） | **完成**（PAPERS.third／printStyle／pin-feed；補 fork 第三聯簽名欄 flex） |
-| — | 預設關閉公網 IPv6＋管理員 opt-in | `84c1420` | 安全 | 待辦 |
+| — | 預設關閉公網 IPv6＋管理員 opt-in | `84c1420` | 安全 | **完成**（CLI_HOST/EXPLICIT_HOST、網路設定卡、/api/settings/network；剔除隨附的 config.cloud 與匿名統計卡；無 IPv6 環境的端到端測試自動略過） |
 | — | 大量 Codex 稽核修正（fix 類） | 多 | 修正 | 擇與 fork 不衝突者吸收 |
 
 ## 建議移植順序（低風險先）
