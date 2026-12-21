@@ -28,7 +28,7 @@ async function waitEvent(id, status = 'succeeded', timeout = 12000) {
   assert.fail('事件未达目标状态: ' + JSON.stringify(latest));
 }
 before(async () => { h = await start(); sql = new DatabaseSync(path.join(h.dir, 'erp.db')); sql.exec('PRAGMA busy_timeout=5000'); });
-beforeEach(async () => { await h.ok('POST', '/api/clear', { password: 'open-test-123' }); f = await fixture(h, {}, 'crmeb'); });
+beforeEach(async () => { await h.ok('POST', '/api/clear', { password: 'open-test-123', reason: '测试初始化' }); f = await fixture(h, {}, 'crmeb'); });
 after(async () => { sql?.close(); await h?.close(); });
 
 test('已付款订单创建销售单并预占，现存量与 ERP 财务收款保持正确', async () => {

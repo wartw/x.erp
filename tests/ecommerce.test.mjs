@@ -48,7 +48,7 @@ before(async () => {
   await ok('PUT', '/api/settings', { modules: ['inventory', 'products', 'sales', 'purchase', 'parties', 'finance', 'reports', 'shipping'] });
 });
 beforeEach(async () => {
-  await ok('POST', '/api/clear', { password: 'admin123' });
+  await ok('POST', '/api/clear', { password: 'admin123', reason: '测试初始化' });
   await ok('PUT', '/api/settings', { docApprove: { in: false, out: false } });
   customer = await ok('POST', '/api/customers', { name: '淘宝店客户', phone: '13900000000' });
   product = await ok('POST', '/api/products', { sku: 'EC-A', name: '商品A', spec: '蓝色', unit: '个', price: 99, units: [{ name: '箱', rate: 3 }] });
@@ -223,7 +223,7 @@ test('五表完整备份/恢复/清空；重复约束与身份恢复，不重放
   await commit(await preview([row()]));
   const backup = await ok('GET', '/api/backup');
   for (const table of ['ec_shops', 'ec_sku_mappings', 'ec_import_batches', 'ec_orders', 'ec_sales_links']) assert.equal(backup.data.ecommerce[table].length, 1);
-  await ok('POST', '/api/clear', { password: 'admin123' });
+  await ok('POST', '/api/clear', { password: 'admin123', reason: '测试初始化' });
   for (const table of Object.keys(backup.data.ecommerce)) assert.equal(count(table), 0);
   await ok('POST', '/api/restore', backup);
   assert.equal((await preview([row()])).counts.existing, 1); assert.equal((await data()).products[0].stock, 0);
@@ -243,7 +243,7 @@ test('已删除销售单的外部身份可备份恢复，恢复后仍不重新�
   await ok('POST', `/api/orders/sales/${r.orders[0].saleId}/cancel`, {});
   await ok('DELETE', '/api/orders/sales/' + r.orders[0].saleId);
   const b = await ok('GET', '/api/backup');
-  await ok('POST', '/api/clear', { password: 'admin123' }); await ok('POST', '/api/restore', b);
+  await ok('POST', '/api/clear', { password: 'admin123', reason: '测试初始化' }); await ok('POST', '/api/restore', b);
   assert.equal(count('ec_orders'), 1); assert.equal(count('ec_sales_links'), 1);
   assert.equal((await commit(await preview([row()]))).skipped, 1); assert.equal((await data()).sales.length, 0);
 });

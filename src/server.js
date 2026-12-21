@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.1.4';
+const VERSION = '2.22.1.5';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
@@ -33,6 +33,7 @@ const ZIP=require('./zip-lite');
 const LG=require('./login-guard');
 const BRANDING=require('./branding');  // fork: own name, icon, login text and footer  // fork: sign-in records, attempt limits, Turnstile  // fork: browser extension download  // fork: Telegram / LINE reminder channels
 const ARCHIVE_MOD=require('./archive');
+const CLIENTIP=require('./client-ip');  // fork: real client IP behind reverse proxy / Docker bridge
 const AUTHF=require('./auth-factors');
 const AUTHPOL=require('./auth-policy');  // Fork: when a second factor is required at sign-in.
 const fxSettings=()=>getMeta('settings',{});
@@ -344,11 +345,17 @@ function attendancePayrollGuard(old,next) {
 function audit(ctx, action, detail = '') { S.audit.run(new Date().toISOString(), ctx.user ? ctx.user.name : '-', action, String(detail).slice(0, 300), ctx.ip || ''); }
 
 /* ================= 业务常量 ================= */
-const COLS = ['documentFiles','priceRules','kits','contractConfirmations','orderDrafts', 'quotations', 'bankStatements', 'exchanges', 'productFields', 'returnReasons', 'gapRequests', 'purchaseRequests', 'purchaseRequestLinks', 'purchaseBatches', 'glBooks', 'glSubjects', 'glPeriods', 'glVouchers', 'glEvents', 'glMappings', 'products', 'customers', 'suppliers', 'employees', 'sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'warehouses', 'warehouseBins', 'transferDocs', 'batches', 'serials', 'carriers', 'shipments', 'shipBills', 'shipLabels', 'accounts', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'projects', 'deliveries', 'invoices', 'grainDocs', 'grainVehicles', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'contractTpls', 'attendance', 'leaves', 'payrolls', 'fixedAssets', 'engJobs', 'fieldPlots', 'farmLogs', 'repairOrders', 'productionOrders', 'productionRequests', 'outsourceOrders', 'schedules', 'todos'];
-const DATED = ['sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'transferDocs', 'shipments', 'shipBills', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'deliveries', 'invoices', 'grainDocs', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'attendance', 'payrolls', 'fixedAssets', 'engJobs', 'farmLogs', 'repairOrders', 'productionOrders', 'outsourceOrders'];
+const COLS = ['documentFiles','priceRules','kits','contractConfirmations','orderDrafts', 'quotations', 'bankStatements', 'exchanges', 'productFields', 'returnReasons', 'gapRequests', 'purchaseRequests', 'purchaseRequestLinks', 'purchaseBatches', 'glBooks', 'glSubjects', 'glPeriods', 'glVouchers', 'glEvents', 'glMappings', 'products', 'customers', 'suppliers', 'employees', 'sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'warehouses', 'warehouseBins', 'transferDocs', 'batches', 'serials', 'carriers', 'shipments', 'shipBills', 'shipLabels', 'accounts', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'projects', 'deliveries', 'invoices', 'grainDocs', 'grainVehicles', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'contractTpls', 'attendance', 'leaves', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'fieldPlots', 'farmLogs', 'repairOrders', 'productionOrders', 'productionRequests', 'outsourceOrders', 'schedules', 'todos'];
+const DATED = ['sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'transferDocs', 'shipments', 'shipBills', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'deliveries', 'invoices', 'grainDocs', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'attendance', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'farmLogs', 'repairOrders', 'productionOrders', 'outsourceOrders'];
 const CATS = ['电子产品', '办公用品', '家居用品', '食品饮料'];
 const LEVELS = ['VIP', 'A级', 'B级', 'C级'];
-const METHODS = ['银行转账', '现金', '支付宝', '微信', '承兑汇票'];
+// Fork: payment methods are canonical (Simplified) enum values translated by i18n for display.
+// METHODS_ALL is a superset kept for validation and backward compat (legacy/migrated records may
+// hold any of these). The selectable set drops the China-only wallets (Alipay/WeChat/acceptance
+// bill) and offers Taiwan ones (credit card/ATM transfer/mobile payment) when started with
+// --data-locale zh-TW; otherwise the original author's set is unchanged.
+const METHODS_ALL = ['银行转账', '现金', '支付宝', '微信', '承兑汇票', '信用卡', '金融卡', '行动支付'];
+const METHODS = DATA_TW ? ['银行转账', '现金', '信用卡', '金融卡', '行动支付'] : ['银行转账', '现金', '支付宝', '微信', '承兑汇票'];
 const FIN_CATS = { income: ['其他收入', '投资收益', '退款'], expense: ['工资', '房租', '水电', '办公费', '差旅', '营销推广', '快递费', '其他支出'] };
 const ORD = {
   sales: { col: 'sales', prefix: 'SO', title: '销售单', party: 'customers', partyKey: 'customerId', partyLabel: '客户', paidKey: 'received', payWord: '收款', statuses: ['待发货', '已发货', '已完成', '已作废'], perm: 'sales', fin: ['income', '销售收款'] },
@@ -738,7 +745,16 @@ function seed() {
   // 演示快递报价：一家按重量段（电商件常见），一家按首重 + 续重
   const zone = (name, provinces, extra) => ({ name: twD(name), provinces: provinces.map(twD), first: 1, firstFee: 0, addStep: 1, addFee: 0, bands: [], extra: 0, min: 0, ...extra });
   const bands = (...f) => [0.5, 1, 2, 3].map((upTo, i) => ({ upTo, fee: f[i] }));
-  const carriers = [
+  // Fork: Taiwan demo carriers (local couriers, island-based zones, NT$ sample fees) when started with
+  // --data-locale zh-TW; the original author's China couriers/provinces otherwise.
+  const carriers = DATA_TW ? [
+    { id: 'k1', name: twD('黑猫宅急便'), code: 'TCAT', enabled: true, step: 0.1, volDiv: 6000, pack: 0.1, insureRate: 0, insureMin: 0, tol: 0.5, remark: twD('演示报价，请按合同改成自己的价格'), createdAt: dayAgo(200), zones: [
+      zone('本岛', [], { firstFee: 80, addFee: 20 }),
+      zone('离岛', ['澎湖', '金门', '连江'], { firstFee: 150, addFee: 40 })] },
+    { id: 'k2', name: twD('新竹物流'), code: 'HCT', enabled: true, step: 0.1, volDiv: 6000, pack: 0.1, insureRate: 0, insureMin: 0, tol: 0.5, remark: twD('演示报价'), createdAt: dayAgo(200), zones: [
+      zone('本岛', [], { bands: bands(70, 90, 110, 130), addFee: 20 }),
+      zone('离岛', ['澎湖', '金门', '连江'], { firstFee: 140, addFee: 40 })] }
+  ] : [
     { id: 'k1', name: twD('中通快递'), code: 'ZTO', enabled: true, step: 0.1, volDiv: 8000, pack: 0.1, insureRate: 0, insureMin: 0, tol: 0.5, remark: twD('演示报价，请按合同改成自己的价格'), createdAt: dayAgo(200), zones: [
       zone('江浙沪', ['上海', '江苏', '浙江'], { bands: bands(2.8, 3.2, 4, 5), addFee: 1 }),
       zone('一区', ['安徽', '福建', '江西', '山东', '河南', '湖北', '湖南', '广东', '北京', '天津', '河北'], { bands: bands(3.2, 3.8, 5.5, 7.5), addFee: 2 }),
@@ -815,10 +831,10 @@ const ACCT_NAME = { 银行转账: '银行账户' };
 function ensureAccounts() {
   const accts = list('accounts');
   const add = kind => { const a = { id: 'a' + uid(), name: sysName(ACCT_NAME[kind] || kind), kind, no: '', opening: 0, remark: '', createdAt: today() }; put('accounts', a); accts.push(a); return a; };
-  if (!accts.length) ['银行转账', '现金', '微信', '支付宝'].forEach(add);
+  if (!accts.length) (DATA_TW ? ['银行转账', '现金', '信用卡'] : ['银行转账', '现金', '微信', '支付宝']).forEach(add);
   for (const f of list('finance')) {
     if (f.account && accts.some(a => a.id === f.account)) continue;
-    const kind = METHODS.includes(f.method) ? f.method : '银行转账';
+    const kind = METHODS_ALL.includes(f.method) ? f.method : '银行转账';
     f.account = (accts.find(a => a.kind === kind) || add(kind)).id; f.method = kind;
     put('finance', f);
   }
@@ -839,7 +855,7 @@ const acctBalance = id => {
 };
 function saveAccount(ctx, id) {
   const b = ctx.body, name = str(b.name, 30) || fail('请填写账户名称');
-  const kind = METHODS.includes(b.kind) ? b.kind : fail('账户类型不正确');
+  const kind = METHODS_ALL.includes(b.kind) ? b.kind : fail('账户类型不正确');
   const opening = round2(Number(b.opening) || 0);
   return tx(() => {
     const all = list('accounts');
@@ -5118,6 +5134,7 @@ function visibleData(ctx) {
     contractTpls: any('sales', 'purchase', 'grain.contract', 'finance'),
     attendance: any('hr', 'finance'),
     leaves: true,
+    punches: true, overtimeRequests: true,
     payrolls: any('hr', 'finance'),
     fixedAssets: P.has('finance'),
     engJobs: any('sales', 'inv.out', 'finance'),
@@ -5169,7 +5186,15 @@ function visibleData(ctx) {
   }
   for(const col of ['sales','purchases','salesReturns','purchaseReturns','stockDocs','stockLogs','contracts'])data[col]=data[col].filter(o=>pmBusinessVisible(ctx,o));
   data.repairTechnicians=any('sales','inv.out','finance')?listV('employees').map(({id,name,no,status})=>({id,name,no,status})):[];
-  data.leaves = data.leaves.filter(l=>P.has('hr') || l.creatorId===ctx.user.id);
+  // Fork (req 10): HR sees all; others see their own, ones they are deputy/subject for, and ones awaiting their approval.
+  data.leaves = data.leaves.filter(l => P.has('hr') || l.creatorId === ctx.user.id
+    || (l.empId && get('employees', l.empId)?.userId === ctx.user.id)
+    || (l.deputyId && get('employees', l.deputyId)?.userId === ctx.user.id)
+    || (l.approval && Array.isArray(l.approval.steps) && l.approval.steps.some(s => (s.approvers || []).includes(ctx.user.username))));
+  // Fork (req 15): punches/overtime — HR sees all; everyone else sees their own, and approvers see what awaits them.
+  if (data.punches) data.punches = data.punches.filter(p => P.has('hr') || p.userId === ctx.user.id);
+  if (data.overtimeRequests) data.overtimeRequests = data.overtimeRequests.filter(o => P.has('hr') || o.userId === ctx.user.id
+    || (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.some(s => (s.approvers || []).includes(ctx.user.username))));
   data.projects = data.projects.filter(p => !p.pmVersion || pmCanSee(ctx, p)).map(p => pmMaskProject(ctx, p));
   data.outsourceOrders=data.outsourceOrders.filter(o=>productionOwn(ctx,o)).map(o=>maskOutsource(ctx,o));
   data.productionOrders = data.productionOrders.filter(o => productionOwn(ctx, o)).map(o => maskProduction(ctx, o));
@@ -5398,7 +5423,7 @@ function saveInvoice(ctx, id) {
     if(['已开具','已收票'].includes(status)&&!invNo)fail('登记为已开具／已收票时必须填写发票号码');
     if(invNo&&list('invoices').some(i=>i.id!==id&&i.dir===dir&&i.invNo===invNo&&(i.invCode||'')===invCode))fail('发票号码已登记',409);
     if(existing&&b.version!=null&&b.version!==(existing.version||0))fail('发票台账已变化，请刷新',409);
-    const invType = str(b.invType, 30) || (existing && existing.invType) || '增值税普通发票';
+    const invType = str(b.invType, 30) || (existing && existing.invType) || (DATA_TW ? '二联式统一发票' : '增值税普通发票');
     const rec = {
       id: existing ? existing.id : uid(),
       no: existing ? existing.no : nextNo(INV),
@@ -9505,7 +9530,7 @@ const routes = [];
 const route = (method, pattern, handler, opts = {}) =>
   routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler, auth: opts.auth !== false, admin: !!opts.admin, perm: opts.perm, raw:!!opts.raw });
 
-gap = require('./gap-features').createGapFeatures({ orderStep: (kind, old) => orderAmountStep(kind, old), db, route, tx, get, list, put, getMeta, setMeta, uid, fail, audit, str, permKeys: PERM_KEYS, canApproveRequest:canApprovePurchaseRequest, restoring:()=>pmRestoring, unitQty, nextNo, today, isDate, salesShortageDemand, saveOrder, orderAction, maskOrder, saveContract, orderTotal, needOrderApprove, contractAccess:canSeeContract, cleanSteps:cleanPurchaseSteps, shortages:pmShortages, projectAccess:(ctx,id)=>pmProject(ctx,id,true), linkPurchaseProject:(ctx,o,line,projectId,qty)=>{pmPut('business_allocations',{id:uid(),projectId,sourceType:'purchases',sourceId:o.id,sourceLine:line,qtyUnits:pmQty(qty)});pmPurchaseSync(o);}, orderAccess:(ctx,kind,o)=>{pmBusinessAccess(ctx,o);if(kind==='salesReturn' && !allParties(ctx) && !isOwnOrder(o,ctx) && !canSeeCustomer(get('customers',o.customerId),ctx))fail('无权处理该退货单',403);}, businessVisible:pmBusinessVisible, customerVisible:(ctx,o)=>allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx) });
+gap = require('./gap-features').createGapFeatures({ orderStep: (kind, old) => orderAmountStep(kind, old), db, route, tx, get, list, put, getMeta, setMeta, uid, fail, audit, str, twD, permKeys: PERM_KEYS, canApproveRequest:canApprovePurchaseRequest, restoring:()=>pmRestoring, unitQty, nextNo, today, isDate, salesShortageDemand, saveOrder, orderAction, maskOrder, saveContract, orderTotal, needOrderApprove, contractAccess:canSeeContract, cleanSteps:cleanPurchaseSteps, shortages:pmShortages, projectAccess:(ctx,id)=>pmProject(ctx,id,true), linkPurchaseProject:(ctx,o,line,projectId,qty)=>{pmPut('business_allocations',{id:uid(),projectId,sourceType:'purchases',sourceId:o.id,sourceLine:line,qtyUnits:pmQty(qty)});pmPurchaseSync(o);}, orderAccess:(ctx,kind,o)=>{pmBusinessAccess(ctx,o);if(kind==='salesReturn' && !allParties(ctx) && !isOwnOrder(o,ctx) && !canSeeCustomer(get('customers',o.customerId),ctx))fail('无权处理该退货单',403);}, businessVisible:pmBusinessVisible, customerVisible:(ctx,o)=>allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx) });
 
 route('GET', '/api/ping', () => {
   const adm = S.userByName.get('admin');
@@ -9588,6 +9613,7 @@ const publicSettings = ctx => {
     line: notify.line ? { ...notify.line, token: '', hasToken: !!notify.line.token } : undefined } : notify;
   s.cnFeatures = cnEnabled();
   s.defaultUnit = s.defaultUnit || DEF_UNIT;  // Fork: always send the locale-correct default unit so the UI never falls back to its hard-coded default.
+  s.dataTw = DATA_TW;  // Fork: tell the UI this is a Taiwan (zh-TW data) deployment so it offers Taiwan payment methods, invoice types, etc.
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, expenseFlow: expenseFlow || {}, kdn: pub };
 };
 // /api/data carries every visible document, so it grows with history (fork addition, see AGENTS.md).
@@ -9817,6 +9843,16 @@ route('PUT', '/api/settings', ctx => {
     s.defaultUnit = du;
     changes.push('商品默认单位：' + du);
   }
+  // Fork (req 9): configurable default sales tax rate (Taiwan business tax defaults to 5%). 0–100, empty clears.
+  if ('salesTaxRate' in b) {
+    if (b.salesTaxRate === '' || b.salesTaxRate == null) { delete s.salesTaxRate; changes.push('预设销售税率：清除'); }
+    else { const r = Number(b.salesTaxRate); if (!Number.isFinite(r) || r < 0 || r > 100) fail('预设销售税率需在 0 ~ 100 之间'); s.salesTaxRate = r; changes.push('预设销售税率：' + r + '%'); }
+  }
+  // Fork (req 9): configurable profit rate for the "cost + profit" reference price shown alongside (never written into) the stored price. 0–100, empty clears.
+  if ('profitMarkup' in b) {
+    if (b.profitMarkup === '' || b.profitMarkup == null) { delete s.profitMarkup; changes.push('利润率参考：清除'); }
+    else { const r = Number(b.profitMarkup); if (!Number.isFinite(r) || r < 0 || r > 100) fail('利润率需在 0 ~ 100 之间'); s.profitMarkup = r; changes.push('利润率参考：' + r + '%'); }
+  }
   if (b.basicDicts && typeof b.basicDicts === 'object' && !Array.isArray(b.basicDicts)) {
     const allowedDicts = ['maintTypes', 'units', 'warranties', 'docCats', 'brands', 'carriers', 'servicePrices'];
     const next = { ...(s.basicDicts && typeof s.basicDicts === 'object' ? s.basicDicts : {}) };
@@ -9944,6 +9980,37 @@ route('PUT', '/api/settings/expense-flow', ctx => {
   audit(ctx, '修改报销审批流程', `财务 ${flow.finance.length} 人，总经理 ${flow.gm.length} 人，默认抄送 ${flow.cc.length} 人`);
   return { ok: true, expenseFlow: flow };
 }, { perm: 'exp.flow' });
+// Fork (req 10/15): leave & overtime multi-level approval flow (dept head → HR → GM). Admin-only.
+route('PUT', '/api/settings/leave-flow', ctx => {
+  const b = ctx.body || {}, s = getMeta('settings', {});
+  const names = x => [...new Set((Array.isArray(x) ? x : String(x || '').split(/[,，\s]+/)).map(v => String(v).trim()).filter(Boolean))].slice(0, 20);
+  const heads = {};
+  if (b.deptHeads && typeof b.deptHeads === 'object') { for (const [dept, who] of Object.entries(b.deptHeads)) { const d = str(dept, 32), n = names(who); if (d && n.length) heads[d] = n; } }
+  const modes = {};
+  for (const k of ['dept', 'hr', 'gm']) modes[k] = (b.modes && b.modes[k]) === 'any' ? 'any' : 'all';
+  const flow = { deptHeads: heads, hr: names(b.hr), gm: names(b.gm), modes };
+  s.leaveFlow = flow; setMeta('settings', s);
+  audit(ctx, '修改请假/加班审批流程', `人资 ${flow.hr.length} 人，总经理 ${flow.gm.length} 人`);
+  return { ok: true, leaveFlow: flow };
+}, { admin: true });
+// Fork (req 10/15): work-hours config (daily window, lunch, workdays, flex) for leave hours and attendance.
+route('PUT', '/api/settings/work-hours', ctx => {
+  const b = ctx.body || {}, s = getMeta('settings', {});
+  const hhmmOk = t => /^\d{1,2}:\d{2}$/.test(String(t || ''));
+  const cur = s.workHours || {};
+  const pick = (v, def) => hhmmOk(v) ? v : (hhmmOk(cur[def]) ? cur[def] : def === 'start' ? '09:00' : def === 'end' ? '18:00' : def === 'lunchStart' ? '12:00' : '13:00');
+  const w = {
+    perDay: Number(b.perDay) > 0 && Number(b.perDay) <= 24 ? round2(Number(b.perDay)) : (Number(cur.perDay) || 8),
+    start: pick(b.start, 'start'), end: pick(b.end, 'end'),
+    lunchStart: pick(b.lunchStart, 'lunchStart'), lunchEnd: pick(b.lunchEnd, 'lunchEnd'),
+    workdays: Array.isArray(b.workdays) ? [...new Set(b.workdays.map(Number).filter(d => d >= 0 && d <= 6))] : (cur.workdays || [1, 2, 3, 4, 5]),
+    flexIn: Math.max(0, Math.min(240, Number(b.flexIn) || 0)),
+    flexOut: Math.max(0, Math.min(240, Number(b.flexOut) || 0)),
+  };
+  s.workHours = w; setMeta('settings', s);
+  audit(ctx, '修改工时设置', `每日 ${w.perDay} 小时，上班 ${w.start}-${w.end}`);
+  return { ok: true, workHours: w };
+}, { admin: true });
 route('POST', '/api/settings/notify/test', async ctx => {
   const b = ctx.body || {}, conf = notifyConf();
   const hookUrl = str((b.webhook && b.webhook.url) || b.url, 500);
@@ -10708,6 +10775,16 @@ const orderActionPerm = { perm: ctx => {
   return (ORD[ctx.params.kind] || ORD.purchase).perm;
 } };
 route('POST','/api/orders/sales/:id/dispatch',ctx=>tx(()=>registerSalesDispatch(ctx,ctx.params.id,str(ctx.body.stockDocId,80),ctx.body.trackNo)),{perm:ctx=>ctx.perms.has('inv.out')?'inv.out':'sales'});
+// Fork (req 6): open a purchase order straight from a sales order. Carries products, base-unit
+// quantities, a cost-reference unit price and the line notes (including the cost note); the supplier
+// is left for the user to pick. Returns prefill data only, it does not create an order.
+route('GET','/api/orders/sales/:id/purchase-prefill',ctx=>{
+  const o=get('sales',ctx.params.id)||fail('销售单不存在',404);
+  if(!allParties(ctx)&&!isOwnOrder(o,ctx)&&!canSeeCustomer(get('customers',o.customerId),ctx))fail('只能操作自己负责的单据',403);
+  const items=(o.items||[]).filter(i=>i.productId).map(i=>{const p=get('products',i.productId)||{};return {productId:i.productId,name:p.name||'',unit:p.unit||i.unit||DEF_UNIT,qty:i.rate?(i.uqty??i.qty):i.qty,price:i.cost!=null?i.cost:(p.cost||0),note:str(i.note||'',500)};});
+  const remark='来源销售单 '+o.no+(o.remark?('；'+o.remark):'');
+  return {orderNo:o.no,items,remark};
+},{perm:'purchase'});
 route('POST', '/api/orders/:kind/:id/:action', ctx => orderAction(ctx, ctx.params.kind, ctx.params.id, ctx.params.action), orderActionPerm);
 route('PUT', '/api/orders/:kind/:id/pays/:fid', ctx => editPay(ctx, ctx.params.kind, ctx.params.id, ctx.params.fid, false), orderPerm);
 route('DELETE', '/api/orders/:kind/:id/pays/:fid', ctx => editPay(ctx, ctx.params.kind, ctx.params.id, ctx.params.fid, true), orderPerm);
@@ -11914,6 +11991,61 @@ function saveContract(ctx, id, noTx = false) {
 }
 route('POST', '/api/contracts', ctx => saveContract(ctx, null), { perm: contractPerm });
 route('PUT', '/api/contracts/:id', ctx => saveContract(ctx, ctx.params.id), { perm: contractPerm });
+// ===== Fork (req 7): send a contract for the customer to sign online =====
+// Generate (or refresh) a public signing link. Only staff who can see the contract may do this.
+route('POST', '/api/contracts/:id/sign-link', ctx => tx(() => {
+  const o = get('contracts', ctx.params.id) || fail('合同不存在', 404);
+  if (!canSeeContract(o, ctx)) fail('无权操作该合同', 403);
+  const days = Math.min(365, Math.max(1, Number((ctx.body || {}).days) || 30));
+  o.signToken = require('crypto').randomBytes(24).toString('hex');
+  o.signLinkAt = new Date().toISOString(); o.signLinkBy = ctx.user.name;
+  o.signExpiresAt = new Date(Date.now() + days * 86400000).toISOString();
+  put('contracts', o); audit(ctx, '生成合同签署链接', `${o.no} ${o.title}`);
+  return { token: o.signToken, path: '/contract-sign?token=' + o.signToken, expiresAt: o.signExpiresAt };
+}), { perm: contractPerm });
+route('POST', '/api/contracts/:id/revoke-sign-link', ctx => tx(() => {
+  const o = get('contracts', ctx.params.id) || fail('合同不存在', 404);
+  if (!canSeeContract(o, ctx)) fail('无权操作该合同', 403);
+  delete o.signToken; delete o.signExpiresAt; put('contracts', o); audit(ctx, '停用合同签署链接', o.no);
+  return { ok: true };
+}), { perm: contractPerm });
+// Public (no auth): the customer-facing view shows ONLY the contract text — never cost, profit, internal notes or snapshot.
+function contractByToken(token) {
+  const t = String(token || '');
+  if (t.length < 20) return null;
+  const o = list('contracts').find(c => c.signToken && c.signToken === t);
+  if (!o) return null;
+  if (o.signExpiresAt && Date.parse(o.signExpiresAt) < Date.now()) return { expired: true };
+  return o;
+}
+route('GET', '/api/public/contract/:token', ctx => {
+  const o = contractByToken(ctx.params.token);
+  if (!o) fail('签署链接无效', 404);
+  if (o.expired) fail('签署链接已过期，请向对方索取新链接', 410);
+  const sr = o.signRecord || null;
+  return {
+    no: o.no, title: o.title, party: o.partyName, company: str(getMeta('settings', {}).company, 100),
+    content: o.content || '', date: o.date || '',
+    signed: !!sr, signedAt: sr ? sr.at : '', signerName: sr ? sr.signerName : ''
+  }; // deliberately omits amount, note, snapshot, cost, profit — customer sees the agreement text only
+}, { auth: false });
+route('POST', '/api/public/contract/:token/sign', ctx => tx(() => {
+  const o = contractByToken(ctx.params.token);
+  if (!o) fail('签署链接无效', 404);
+  if (o.expired) fail('签署链接已过期', 410);
+  if (o.signRecord) fail('这份合同已经签署过了', 409);
+  const b = ctx.body || {};
+  const signerName = str(b.name, 60) || fail('请填写签署人姓名');
+  const signature = typeof b.signature === 'string' && /^data:image\//.test(b.signature) ? b.signature.slice(0, 300000) : '';
+  // Non-repudiation: capture real IP (resolved behind proxy), time, user-agent and a browser fingerprint.
+  o.signRecord = {
+    signerName, signature, at: new Date().toISOString(), ip: ctx.ip || '',
+    ua: str(ctx.headers['user-agent'], 300), fingerprint: str(b.fingerprint, 200)
+  };
+  if (o.status === '草稿' || o.status === '执行中') o.status = '已签署';
+  put('contracts', o); audit({ user: { name: signerName }, ip: ctx.ip }, '客户在线签署合同', `${o.no} ${signerName}`);
+  return { ok: true, signedAt: o.signRecord.at };
+}), { auth: false });
 route('POST', '/api/contracts/:id/files', ctx => {
   const { buf, mime, name } = parseDocFileUpload(ctx.body,AGRI.documentLimits('contracts').maxFileBytes);
   return tx(() => {
@@ -12017,6 +12149,83 @@ route('DELETE', '/api/attendance/:id', ctx => tx(() => {
 }), { perm: 'hr' });
 /* ---------- #196 请假申请与审批 ---------- */
 const LEAVE_TYPES = ['事假', '病假', '年假', '调休', '婚产假', '其他'];
+// Fork (req 10/15): shared work-hours config — used by leave hour conversion and attendance.
+function workHoursConf() {
+  const w = getMeta('settings', {}).workHours || {};
+  const hhmmOk = t => /^\d{1,2}:\d{2}$/.test(t);
+  return {
+    perDay: Number(w.perDay) > 0 ? Number(w.perDay) : 8,
+    start: hhmmOk(w.start) ? w.start : '09:00',
+    end: hhmmOk(w.end) ? w.end : '18:00',
+    lunchStart: hhmmOk(w.lunchStart) ? w.lunchStart : '12:00',
+    lunchEnd: hhmmOk(w.lunchEnd) ? w.lunchEnd : '13:00',
+    workdays: Array.isArray(w.workdays) && w.workdays.length ? w.workdays.map(Number).filter(d => d >= 0 && d <= 6) : [1, 2, 3, 4, 5],
+    flexIn: Number(w.flexIn) || 0,
+    flexOut: Number(w.flexOut) || 0,
+  };
+}
+// Fork (req 10): convert a [startAt,endAt] datetime range into leave hours/days honoring the work
+// schedule (workdays, daily window, lunch). A full workday = conf.perDay hours.
+function leaveHours(startAt, endAt) {
+  const conf = workHoursConf();
+  const s = new Date(startAt), e = new Date(endAt);
+  if (isNaN(s) || isNaN(e) || !(e > s)) return { hours: 0, days: 0 };
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const dayStart = toMin(conf.start), dayEnd = toMin(conf.end), lunchS = toMin(conf.lunchStart), lunchE = toMin(conf.lunchEnd);
+  const lunch = Math.max(0, Math.min(dayEnd, lunchE) - Math.max(dayStart, lunchS));
+  const workMinPerDay = Math.max(1, (dayEnd - dayStart) - lunch);
+  let totalMin = 0;
+  const atMin = (d, m) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setMinutes(m); return x.getTime(); };
+  const d0 = new Date(s); d0.setHours(0, 0, 0, 0);
+  const dN = new Date(e); dN.setHours(0, 0, 0, 0);
+  for (let d = d0; d <= dN; d = new Date(d.getTime() + 86400000)) {
+    if (!conf.workdays.includes(d.getDay())) continue;
+    const segS = Math.max(s.getTime(), atMin(d, dayStart)), segE = Math.min(e.getTime(), atMin(d, dayEnd));
+    if (!(segE > segS)) continue;
+    let mins = (segE - segS) / 60000;
+    mins -= Math.max(0, Math.min(segE, atMin(d, lunchE)) - Math.max(segS, atMin(d, lunchS))) / 60000;
+    totalMin += Math.max(0, mins);
+  }
+  return { hours: round2(totalMin / 60), days: round2(totalMin / workMinPerDay) };
+}
+// Fork (req 10/15): generic multi-level approval advance over o.approval={steps:[{name,approvers,mode,status,acted}],current}.
+// Returns 'approved' | 'rejected' | 'pending'; mutates o.approval. Caller sets the document status/fields.
+function advanceApproval(ctx, o, pass, perm) {
+  const ap = o.approval;
+  if (!ap || !Array.isArray(ap.steps) || !ap.steps.length) return pass ? 'approved' : 'rejected';
+  const step = ap.steps[ap.current] || fail('审批流程已结束');
+  const me = ctx.user.username;
+  const allowed = ctx.user.role === 'admin' || (step.approvers || []).includes(me) || (!(step.approvers || []).length && (!perm || ctx.perms.has(perm)));
+  if (!allowed) fail('当前审批节点不是你，不能处理', 403);
+  step.acted = Array.isArray(step.acted) ? step.acted : [];
+  if (step.acted.some(x => x.by === me)) fail('这一步你已经处理过了');
+  const comment = str(ctx.body.comment || ctx.body.reason || ctx.body.note, 300);
+  step.acted.push({ by: me, name: ctx.user.name, at: new Date().toISOString(), pass: !!pass, comment });
+  if (!pass) { step.status = '已驳回'; return 'rejected'; }
+  const passed = step.acted.filter(x => x.pass).length, need = (step.approvers || []).length || 1;
+  if (!(step.mode === 'any' ? passed >= 1 : passed >= need)) { step.status = '审批中'; return 'pending'; }
+  step.status = '已通过'; ap.current++;
+  return ap.current >= ap.steps.length ? 'approved' : 'pending';
+}
+const approverNames = ap => (ap && Array.isArray(ap.steps) ? ap.steps : []).map(s => (s.acted || []).filter(x => x.pass).map(x => x.name).join('、')).filter(Boolean).join(' → ');
+// Fork (req 10): multi-level leave approval from settings.leaveFlow; null => legacy single HR-perm approval.
+function buildLeaveApproval(rec, user) {
+  const flow = getMeta('settings', {}).leaveFlow || {};
+  const namesOf = x => (Array.isArray(x) ? x : String(x || '').split(/[,，\s]+/)).map(s => String(s).trim()).filter(Boolean);
+  const modes = flow.modes || {};
+  const mk = (name, who, modeKey) => { const names = [...new Set(namesOf(who))].filter(n => n !== user.username); return names.length ? { name, approvers: names, mode: modes[modeKey] === 'any' ? 'any' : 'all', status: '待审批', acted: [] } : null; };
+  const steps = [];
+  const head = mk('部门主管', flow.deptHeads && flow.deptHeads[rec.dept], 'dept'); if (head) steps.push(head);
+  const hr = mk('人资', flow.hr, 'hr'); if (hr) steps.push(hr);
+  const gm = mk('总经理', flow.gm, 'gm'); if (gm) steps.push(gm);
+  return steps.length ? { steps, current: 0 } : null;
+}
+function leaveStepPerm(ctx) {
+  if (ctx.perms.has('hr')) return null;
+  const o = get('leaves', ctx.params.id), step = o && o.approval && Array.isArray(o.approval.steps) ? o.approval.steps[o.approval.current] : null;
+  if (step && (step.approvers || []).includes(ctx.user.username)) return null;
+  return 'hr';
+}
 route('POST', '/api/leaves', ctx => tx(() => {
   if(!enabledModules().includes('hr')) fail('人事模块未启用',403);
   const b = ctx.body || {};
@@ -12026,38 +12235,149 @@ route('POST', '/api/leaves', ctx => tx(() => {
   const empId = emp ? emp.id : '';
   const empName = emp ? emp.name : (str(b.empName, 40) || ctx.user.name);
   const type = LEAVE_TYPES.includes(b.type) ? b.type : '事假';
-  const startDate=b.startDate??today(),endDate=b.endDate??startDate;
-  if(!isDate(startDate)||!isDate(endDate)||endDate<startDate)fail('请核对请假起止日期');
+  // Fork (req 10): prefer a datetime range [startAt,endAt] → auto-compute days/hours by work schedule.
+  const tsOk = v => typeof v === 'string' && !isNaN(Date.parse(v));
+  let startDate, endDate, days, hours, startAt = '', endAt = '';
+  if (tsOk(b.startAt) && tsOk(b.endAt)) {
+    if (Date.parse(b.endAt) <= Date.parse(b.startAt)) fail('请假结束时间要晚于开始时间');
+    startAt = new Date(b.startAt).toISOString(); endAt = new Date(b.endAt).toISOString();
+    startDate = startAt.slice(0, 10); endDate = endAt.slice(0, 10);
+    const r = leaveHours(startAt, endAt);
+    if (!(r.hours > 0)) fail('这段时间不在上班时段内，请假时数为 0');
+    hours = r.hours; days = r.days;
+  } else {
+    startDate = b.startDate ?? today(); endDate = b.endDate ?? startDate;
+    if(!isDate(startDate)||!isDate(endDate)||endDate<startDate)fail('请核对请假起止日期');
+    const spanDays=(Date.parse(endDate)-Date.parse(startDate))/86400000+1;
+    days=Number(b.days??spanDays);
+    if(!Number.isFinite(days)||days<0.5||days>spanDays||round2(days)!==days)fail('请假天数须在半天和起止日期总天数之间');
+    hours = round2(days * workHoursConf().perDay);
+  }
   if(emp?.joinDate&&startDate<emp.joinDate)fail('请假不能早于入职日');
-  const spanDays=(Date.parse(endDate)-Date.parse(startDate))/86400000+1;
-  const days=Number(b.days??spanDays);
-  if(!Number.isFinite(days)||days<0.5||days>spanDays||round2(days)!==days)fail('请假天数须在半天和起止日期总天数之间');
+  // Fork (req 10): optional deputy (代理人) during the leave.
+  let deputyId = '', deputyName = '';
+  if (b.deputyId) { const dep = get('employees', str(b.deputyId, 64)) || fail('代理人不存在', 404); deputyId = dep.id; deputyName = dep.name; }
   const rec = {
     id: uid(), no:nextNo({prefix:'QJ',col:'leaves'}),
     empId, empName, dept: emp ? (emp.dept || '') : '', type, startDate, endDate, days,
+    ...(startAt ? { startAt, endAt } : {}), hours, deputyId, deputyName,
     reason: str(b.reason, 300) || fail('请填写请假事由'),
     status: '待审批', creator: ctx.user.name, creatorId: ctx.user.id, createdAt: new Date().toISOString()
   };
+  const approval = buildLeaveApproval(rec, ctx.user);
+  if (approval) rec.approval = approval;
   put('leaves', rec); audit(ctx, '提交请假申请', `${empName} ${type} ${days}天`); return rec;
 }));
 route('POST', '/api/leaves/:id/approve', ctx => tx(() => {
   const o = get('leaves', ctx.params.id) || fail('请假单不存在', 404);
   if (o.status !== '待审批') fail('该请假单已处理');
-  if(o.creatorId===ctx.user.id||o.empId&&get('employees',o.empId)?.userId===ctx.user.id)fail('请由其他人事人员审批本人申请',403);
+  const isSelf = o.creatorId===ctx.user.id || (o.empId && get('employees',o.empId)?.userId===ctx.user.id);
+  if (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) {
+    if (isSelf && ctx.user.role !== 'admin') fail('不能审批本人申请', 403);
+    const r = advanceApproval(ctx, o, true, 'hr');
+    if (r === 'approved') { o.status = '已批准'; o.approver = approverNames(o.approval); o.approvedAt = new Date().toISOString(); }
+    put('leaves', o); audit(ctx, '批准请假', `${o.empName} ${o.type}（${r === 'approved' ? '已批准' : '审批中'}）`); return o;
+  }
+  if(isSelf)fail('请由其他人事人员审批本人申请',403);
   o.status = '已批准'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.approveNote = str((ctx.body || {}).note, 200);
   put('leaves', o); audit(ctx, '批准请假', `${o.empName} ${o.type} ${o.days}天`); return o;
-}), { perm: 'hr' });
+}), { perm: leaveStepPerm });
 route('POST', '/api/leaves/:id/reject', ctx => tx(() => {
   const o = get('leaves', ctx.params.id) || fail('请假单不存在', 404);
   if (o.status !== '待审批') fail('该请假单已处理');
-  if(o.creatorId===ctx.user.id||o.empId&&get('employees',o.empId)?.userId===ctx.user.id)fail('请由其他人事人员审批本人申请',403);
-  o.status = '已驳回'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.approveNote = str((ctx.body || {}).note, 200);
+  const isSelf = o.creatorId===ctx.user.id || (o.empId && get('employees',o.empId)?.userId===ctx.user.id);
+  if(isSelf && ctx.user.role!=='admin')fail('请由其他人审批本人申请',403);
+  if (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) advanceApproval(ctx, o, false, 'hr');
+  o.status = '已驳回'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.approveNote = str((ctx.body || {}).note || (ctx.body || {}).reason, 200);
   put('leaves', o); audit(ctx, '驳回请假', `${o.empName} ${o.type} ${o.days}天`); return o;
-}), { perm: 'hr' });
+}), { perm: leaveStepPerm });
 route('DELETE', '/api/leaves/:id', ctx => tx(() => {
   const o = get('leaves', ctx.params.id) || fail('请假单不存在', 404);
   if (!ctx.perms.has('hr') && !(o.creatorId === ctx.user.id && o.status === '待审批')) fail('无权删除该请假单', 403);
   del('leaves', o.id); audit(ctx, '删除请假单', `${o.empName} ${o.startDate}`); return { ok: true };
+}));
+// ===== Fork (req 15): clock-in/out for everyone + overtime application (retroactive, multi-level approval) =====
+// Minutes worked for one local date from the punch pairs, clamped to the flex-extended work window;
+// time outside that window is not counted (overtime must be applied for separately).
+function punchDayMinutes(punches, date) {
+  const conf = workHoursConf();
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const winOpen = toMin(conf.start) - conf.flexIn, winClose = toMin(conf.end) + conf.flexOut;
+  const lunchS = toMin(conf.lunchStart), lunchE = toMin(conf.lunchEnd);
+  const day = punches.filter(p => p.date === date).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  let total = 0;
+  for (let i = 0; i < day.length - 1; i++) {
+    if (day[i].type !== 'in' || day[i + 1].type !== 'out') continue;
+    const a = new Date(day[i].at), b = new Date(day[i + 1].at);
+    if (isNaN(a) || isNaN(b) || !(b > a)) continue;
+    let s = a.getHours() * 60 + a.getMinutes(), e = b.getHours() * 60 + b.getMinutes();
+    s = Math.max(s, winOpen); e = Math.min(e, winClose);
+    if (!(e > s)) continue;
+    total += (e - s) - Math.max(0, Math.min(e, lunchE) - Math.max(s, lunchS));
+  }
+  return Math.max(0, total);
+}
+route('POST', '/api/punch', ctx => tx(() => {
+  if (!enabledModules().includes('hr')) fail('人事模块未启用', 403);
+  const b = ctx.body || {};
+  // Any logged-in account may clock in/out (not only linked employees). Link to an employee when one maps.
+  const emp = list('employees').find(e => e.userId === ctx.user.id);
+  const date = isDate(b.date) ? b.date : today();
+  const mine = list('punches').filter(p => p.userId === ctx.user.id && p.date === date).sort((a, c) => String(a.at).localeCompare(String(c.at)));
+  const type = b.type === 'in' || b.type === 'out' ? b.type : (mine.length && mine[mine.length - 1].type === 'in' ? 'out' : 'in');
+  const rec = { id: uid(), userId: ctx.user.id, userName: ctx.user.name, empId: emp ? emp.id : '', empName: emp ? emp.name : ctx.user.name, date, type, at: new Date().toISOString(), ip: ctx.ip || '' };
+  put('punches', rec); audit(ctx, type === 'in' ? '上班打卡' : '下班打卡', `${rec.userName} ${date}`); return rec;
+}));
+route('POST', '/api/overtime', ctx => tx(() => {
+  if (!enabledModules().includes('hr')) fail('人事模块未启用', 403);
+  const b = ctx.body || {};
+  const tsOk = v => typeof v === 'string' && !isNaN(Date.parse(v));
+  if (!tsOk(b.startAt) || !tsOk(b.endAt) || Date.parse(b.endAt) <= Date.parse(b.startAt)) fail('请核对加班起止时间');
+  const startAt = new Date(b.startAt).toISOString(), endAt = new Date(b.endAt).toISOString();
+  const hours = round2((Date.parse(endAt) - Date.parse(startAt)) / 3600000);
+  if (!(hours > 0) || hours > 24) fail('加班时数不合理');
+  const emp = list('employees').find(e => e.userId === ctx.user.id);
+  const rec = {
+    id: uid(), no: nextNo({ prefix: 'OT', col: 'overtimeRequests' }),
+    userId: ctx.user.id, userName: ctx.user.name, empId: emp ? emp.id : '', empName: emp ? emp.name : ctx.user.name,
+    dept: emp ? (emp.dept || '') : '', date: startAt.slice(0, 10), startAt, endAt, hours,
+    reason: str(b.reason, 300) || fail('请填写加班事由'), status: '待审批',
+    creator: ctx.user.name, creatorId: ctx.user.id, createdAt: new Date().toISOString(), ip: ctx.ip || ''
+  };
+  const approval = buildLeaveApproval(rec, ctx.user); // reuse the leave/overtime flow (settings.leaveFlow)
+  if (approval) rec.approval = approval;
+  put('overtimeRequests', rec); audit(ctx, '提交加班申请', `${rec.userName} ${rec.date} ${hours}小时`); return rec;
+}));
+function overtimeStepPerm(ctx) {
+  if (ctx.perms.has('hr')) return null;
+  const o = get('overtimeRequests', ctx.params.id), step = o && o.approval && Array.isArray(o.approval.steps) ? o.approval.steps[o.approval.current] : null;
+  if (step && (step.approvers || []).includes(ctx.user.username)) return null;
+  return 'hr';
+}
+route('POST', '/api/overtime/:id/approve', ctx => tx(() => {
+  const o = get('overtimeRequests', ctx.params.id) || fail('加班单不存在', 404);
+  if (o.status !== '待审批') fail('该加班单已处理');
+  if (o.creatorId === ctx.user.id && ctx.user.role !== 'admin') fail('不能审批本人申请', 403);
+  if (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) {
+    const r = advanceApproval(ctx, o, true, 'hr');
+    if (r === 'approved') { o.status = '已批准'; o.approver = approverNames(o.approval); o.approvedAt = new Date().toISOString(); }
+    put('overtimeRequests', o); audit(ctx, '批准加班', `${o.userName} ${o.hours}小时`); return o;
+  }
+  o.status = '已批准'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString();
+  put('overtimeRequests', o); audit(ctx, '批准加班', `${o.userName} ${o.hours}小时`); return o;
+}), { perm: overtimeStepPerm });
+route('POST', '/api/overtime/:id/reject', ctx => tx(() => {
+  const o = get('overtimeRequests', ctx.params.id) || fail('加班单不存在', 404);
+  if (o.status !== '待审批') fail('该加班单已处理');
+  if (o.creatorId === ctx.user.id && ctx.user.role !== 'admin') fail('不能审批本人申请', 403);
+  if (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) advanceApproval(ctx, o, false, 'hr');
+  o.status = '已驳回'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.rejectReason = str((ctx.body || {}).note || (ctx.body || {}).reason, 200);
+  put('overtimeRequests', o); audit(ctx, '驳回加班', `${o.userName} ${o.hours}小时`); return o;
+}), { perm: overtimeStepPerm });
+route('DELETE', '/api/overtime/:id', ctx => tx(() => {
+  const o = get('overtimeRequests', ctx.params.id) || fail('加班单不存在', 404);
+  if (!ctx.perms.has('hr') && !(o.creatorId === ctx.user.id && o.status === '待审批')) fail('无权删除该加班单', 403);
+  del('overtimeRequests', o.id); audit(ctx, '删除加班单', `${o.userName} ${o.date}`); return { ok: true };
 }));
 route('POST', '/api/payrolls/generate', ctx => tx(() => {
   const month = str((ctx.body || {}).month, 7);
@@ -13370,12 +13690,29 @@ route('DELETE', '/api/warehouse-bins/:id', ctx => tx(() => {
    Fork: upstream's version uploaded the whole database as plain JSON. Here WebDAV is a target of the
    encrypted off-site backup (src/backup-offsite.js, /api/offsite-backups*); upstream's /api/settings/webdav
    and /api/backup/webdav* routes and the settings card are not kept (see AGENTS.md). */
-route('POST', '/api/reset-demo', ctx => tx(() => { writeAll(seed()); setMeta('counters', {}); audit(ctx, '重置演示数据'); }), { admin: true });
+// Fork (req 16): any operation that deletes business data must first take a full backup and record a
+// reason. If the backup fails the destructive operation does not run (the exception propagates).
+function destructiveBackup(ctx, action) {
+  // Fork (req 16): the reason is required — the destructive operation does not run without it (UI and API alike).
+  const reason = String((ctx.body && ctx.body.reason) || '').trim().slice(0, 500);
+  if (!reason) fail('请填写执行原因（重置／清空业务数据前必须说明原因）');
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const name = 'pre-' + action + '-' + Date.now() + '.db', file = path.join(BACKUP_DIR, name);
+  db.prepare('VACUUM INTO ?').run(file); pmSnapshotFiles(file);
+  const log = getMeta('destructiveLog', []);
+  log.push({ id: uid(), at: new Date().toISOString(), user: ctx.user?.name || '', action, reason, backup: name });
+  setMeta('destructiveLog', log.slice(-200));
+  return { reason, backup: name };
+}
+route('POST', '/api/reset-demo', ctx => { const bk = destructiveBackup(ctx, 'reset-demo'); tx(() => { writeAll(seed()); setMeta('counters', {}); audit(ctx, '重置演示数据', bk.reason); }); return { ok: true, backup: bk.backup }; }, { admin: true });
 // 清空前要再输一次当前账号的登录密码，防止误点或别人用你没锁的电脑清掉数据
 route('POST', '/api/clear', ctx => {
   if (!checkPwd(ctx.user, ctx.body.password)) fail('密码不正确，数据没有清空');
-  tx(() => { writeAll({}); ecommerceAnalytics?.clearAll(); setMeta('counters', {}); audit(ctx, '清空业务数据'); });
+  const bk = destructiveBackup(ctx, 'clear');
+  tx(() => { writeAll({}); ecommerceAnalytics?.clearAll(); setMeta('counters', {}); audit(ctx, '清空业务数据', bk.reason); });
+  return { ok: true, backup: bk.backup };
 }, { admin: true });
+route('GET', '/api/destructive-log', () => getMeta('destructiveLog', []).slice().reverse(), { admin: true });
 
 /* ================= 消息通知：库存预警 / 应收逾期 / 生日提醒 / 待审批 / 经营日报，通道支持群机器人与邮件 ================= */
 const NOTIFY_EVENTS = {
@@ -13729,10 +14066,14 @@ const DEMO_BLOCK = [/^PUT \/api\/login-guard$/,/^PUT \/api\/brand$/,/^POST \/api
 businessExtras=AGRI.create({route,get,list,put,del,tx,fail,uid,str,today,audit,gap,db,RAW,getMeta,setMeta,settings:()=>getMeta('settings',{}),visibleData,canSeeContract,canEditContract:(ctx,o)=>canSeeContract(o,ctx)&&(['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p))),canEditTemplates:ctx=>['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p)),canSeeCustomer,financeAccess:(ctx,o,write)=>financeAttachment({...ctx,params:{...ctx.params,id:o.id}},write),parseUpload:parseDocFileUpload,approveStockDoc,payGrainDoc,maskGrainDoc,unitQty,nextNo,orderTotal,saveContract,saveStockDoc,maskStockDoc,createFarmLog});
 ecommerceAnalytics = EA.create({ db, route, tx, fail, uid, str, audit, getMeta, setMeta, settings: () => getMeta('settings', {}) });
 function clientIp(req) {
-  const peer = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  if (process.env.XERP_PORTAL_CHILD === '1' && (peer === '127.0.0.1' || peer === '::1') && req.headers['x-xerp-client-ip']) return String(req.headers['x-xerp-client-ip']).slice(0,80);
-  const fwd = DEMO && (peer === '127.0.0.1' || peer === '::1') && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return fwd || peer;
+  // Fork: as a portal child the real IP arrives via x-xerp-client-ip (already resolved by the portal).
+  const peer = CLIENTIP.stripMapped(req.socket.remoteAddress);
+  if (process.env.XERP_PORTAL_CHILD === '1' && (peer === '127.0.0.1' || peer === '::1') && req.headers['x-xerp-client-ip']) return CLIENTIP.stripMapped(req.headers['x-xerp-client-ip']).slice(0,80);
+  // Direct access: resolve from proxy headers, trusting CF-Connecting-IP / X-Forwarded-For only from a
+  // trusted proxy peer (XERP_TRUST_PROXY / XERP_TRUST_PROXY_IPS). The online demo sits behind a local
+  // Caddy, so there we always trust the loopback proxy to keep per-visitor login limits working.
+  const env = DEMO ? { ...process.env, XERP_TRUST_PROXY: '1' } : process.env;
+  return CLIENTIP.resolveClientIp(req.headers, req.socket.remoteAddress, env) || peer;
 }
 const demoBlocked = (method, p) => DEMO && DEMO_BLOCK.some(re => re.test(method + ' ' + p));
 let INDEX_HTML = null;
@@ -14045,7 +14386,7 @@ route('POST','/api/exchanges/:id/settle',ctx=>{uxExchange(ctx,ctx.params.id);ret
  sale.received=round2((sale.received||0)+amount);sale.offset=round2((sale.offset||0)+amount);ret.refunded=round2((ret.refunded||0)+amount);ret.offset=round2((ret.offset||0)+amount);e.offset=round2(e.offset+amount);e.version++;
  put('sales',sale);put('salesReturns',ret);put('exchanges',e);audit(ctx,'换货非现金抵扣',e.returnNo+' → '+e.saleNo+' '+amount);return uxExchangeView({e,sale,ret});
  });},{perm:'finance'});
-function uxBackupFiles(){fs.mkdirSync(BACKUP_DIR,{recursive:true});return fs.readdirSync(BACKUP_DIR).filter(n=>/^(erp-\d{8}|pre-restore-\d+)\.db$/.test(n)).map(name=>{const f=path.join(BACKUP_DIR,name),s=fs.lstatSync(f);return s.isFile()&&!s.isSymbolicLink()?{name,size:s.size,modifiedAt:s.mtime.toISOString()}:null;}).filter(Boolean).sort((a,b)=>b.modifiedAt.localeCompare(a.modifiedAt));}
+function uxBackupFiles(){fs.mkdirSync(BACKUP_DIR,{recursive:true});return fs.readdirSync(BACKUP_DIR).filter(n=>/^(erp-\d{8}|pre-(restore|reset-demo|clear)-\d+)\.db$/.test(n)).map(name=>{const f=path.join(BACKUP_DIR,name),s=fs.lstatSync(f);return s.isFile()&&!s.isSymbolicLink()?{name,size:s.size,modifiedAt:s.mtime.toISOString()}:null;}).filter(Boolean).sort((a,b)=>b.modifiedAt.localeCompare(a.modifiedAt));}
 function uxBackupFile(name){if(!uxBackupFiles().some(f=>f.name===name))fail('备份不存在',404);return path.join(BACKUP_DIR,name);}
 route('GET','/api/local-backups',()=>uxBackupFiles(),{admin:true});
 route('POST','/api/local-backups',async()=>{await autoBackup(true);return uxBackupFiles();},{admin:true});
@@ -14157,6 +14498,59 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
+// Fork (req 7): standalone customer-facing contract signing page (no app, no login, no cost/profit shown).
+function contractSignPage() {
+  return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>合約線上簽署</title>
+<style>body{font-family:system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:#f4f5f7;color:#1f2430}
+.wrap{max-width:760px;margin:0 auto;padding:16px}.card{background:#fff;border:1px solid #e3e6eb;border-radius:12px;padding:18px;margin:12px 0}
+h1{font-size:19px;margin:6px 0}.meta{color:#5b6472;font-size:14px;margin:2px 0}
+pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:15px;line-height:1.7;margin:0}
+label{display:block;margin:10px 0 4px;font-weight:600}input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfd4db;border-radius:8px;font-size:16px}
+canvas{width:100%;height:180px;border:1px dashed #b7bec9;border-radius:8px;touch-action:none;background:#fff}
+button{font-size:16px;padding:10px 18px;border-radius:8px;border:0;cursor:pointer}.pri{background:#2b6cff;color:#fff}.ghost{background:#eef1f5;color:#333}
+.muted{color:#8a929e;font-size:13px}.ok{color:#128a4f}.err{color:#c0392b}</style></head>
+<body><div class="wrap">
+<div id="app"><div class="card"><p class="muted" id="loading">載入中…</p></div></div>
+</div><script>
+(function(){
+ var token=new URLSearchParams(location.search).get('token')||'';
+ var app=document.getElementById('app');
+ function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}
+ function fp(){try{return btoa(unescape(encodeURIComponent([navigator.userAgent,screen.width+'x'+screen.height,Intl.DateTimeFormat().resolvedOptions().timeZone,navigator.language].join('|')))).slice(0,180);}catch(e){return'';}}
+ function show(html){app.innerHTML=html;}
+ function card(c){return '<div class="card">'+c+'</div>';}
+ fetch('/api/public/contract/'+encodeURIComponent(token)).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(res){
+  if(!res.ok){show(card('<p class="err">'+esc(res.j&&res.j.error||'連結無效或已過期')+'</p>'));return;}
+  var c=res.j;
+  var head=card('<h1>'+esc(c.title||'合約')+'</h1>'+(c.company?'<p class="meta">'+esc(c.company)+'</p>':'')+'<p class="meta">合約編號：'+esc(c.no||'')+'</p><p class="meta">立約對象：'+esc(c.party||'')+'</p>'+(c.date?'<p class="meta">簽署日期：'+esc(c.date)+'</p>':''));
+  var body=card('<label>合約內容</label><pre>'+esc(c.content||'')+'</pre>');
+  if(c.signed){show(head+body+card('<p class="ok">本合約已於 '+esc((c.signedAt||'').slice(0,16).replace('T',' '))+' 由 '+esc(c.signerName||'')+' 簽署</p>'));return;}
+  var sign=card('<label>簽署人姓名</label><input type="text" id="nm" autocomplete="name"><label>請在下方簽名區簽名</label><canvas id="cv"></canvas><p class="muted">系統將記錄您的簽署時間與來源以供存證。</p><div style="display:flex;gap:10px;margin-top:8px"><button class="ghost" id="clr">清除</button><button class="pri" id="go">確認簽署</button></div><p id="msg"></p>');
+  show(head+body+sign);
+  var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),drawing=false,drew=false;
+  function resize(){var r=cv.getBoundingClientRect();cv.width=r.width*2;cv.height=r.height*2;ctx.scale(2,2);ctx.lineWidth=2;ctx.lineCap='round';ctx.strokeStyle='#1f2430';}
+  resize();
+  function pos(e){var r=cv.getBoundingClientRect();var t=e.touches?e.touches[0]:e;return{x:t.clientX-r.left,y:t.clientY-r.top};}
+  function down(e){drawing=true;drew=true;var p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);e.preventDefault();}
+  function move(e){if(!drawing)return;var p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault();}
+  function up(){drawing=false;}
+  cv.addEventListener('mousedown',down);cv.addEventListener('mousemove',move);window.addEventListener('mouseup',up);
+  cv.addEventListener('touchstart',down,{passive:false});cv.addEventListener('touchmove',move,{passive:false});cv.addEventListener('touchend',up);
+  document.getElementById('clr').onclick=function(){ctx.clearRect(0,0,cv.width,cv.height);drew=false;};
+  document.getElementById('go').onclick=function(){
+   var nm=document.getElementById('nm').value.trim(),msg=document.getElementById('msg');
+   if(!nm){msg.className='err';msg.textContent='請填寫簽署人姓名';return;}
+   var sig=drew?cv.toDataURL('image/png'):'';
+   this.disabled=true;
+   fetch('/api/public/contract/'+encodeURIComponent(token)+'/sign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nm,signature:sig,fingerprint:fp()})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(res){
+    if(!res.ok){msg.className='err';msg.textContent=(res.j&&res.j.error)||'簽署失敗';document.getElementById('go').disabled=false;return;}
+    show(card('<p class="ok">簽署完成，感謝您</p>'));
+   }).catch(function(){msg.className='err';msg.textContent='網路錯誤，請重試';document.getElementById('go').disabled=false;});
+  };
+ }).catch(function(){show(card('<p class="err">連結無效或已過期</p>'));});
+})();
+</script></body></html>`;
+}
 const server = http.createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); }
@@ -14175,6 +14569,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       const page = brand.apply(indexHtmlFor(req));
       return sendBody(res, 200, DEMO ? page.replace('</head>', '<script>window.XERP_DEMO = 1;</script></head>') : page, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Cookie' });
+    }
+    // Fork (req 7): public contract e-signing page (no login). Shows only the agreement text.
+    if (req.method === 'GET' && url.pathname === '/contract-sign') {
+      return sendBody(res, 200, brand.apply(contractSignPage()), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     }
     const v = req.method === 'GET' && vendorFile(url.pathname);
     if (v) return sendBody(res, 200, v, { 'Content-Type': url.pathname.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8', 'Cache-Control': url.pathname.includes('i18n')?'no-cache':'public, max-age=604800' });

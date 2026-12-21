@@ -5,16 +5,17 @@
 FROM node:22-alpine
 
 WORKDIR /app
-COPY src/server.js src/portal.js src/open-api.js src/gap-features.js src/tax-money.js src/currency.js src/accounting.js src/agri-grain.js src/ecommerce-analytics.js src/backup-offsite.js src/notify-chat.js src/zip-lite.js src/login-guard.js src/branding.js src/maintenance-admin.js src/archive.js src/auth-factors.js src/auth-policy.js src/social-login.js src/index.html ./
+COPY src/server.js src/portal.js src/open-api.js src/gap-features.js src/tax-money.js src/currency.js src/accounting.js src/agri-grain.js src/ecommerce-analytics.js src/backup-offsite.js src/notify-chat.js src/zip-lite.js src/login-guard.js src/branding.js src/maintenance-admin.js src/client-ip.js src/archive.js src/auth-factors.js src/auth-policy.js src/social-login.js src/index.html ./
 COPY src/vendor ./vendor
 COPY extensions ./extensions
 
-# XERP_PLAT：标记为 Docker 安装；XERP_BASE_CURRENCY：本位币（新台币，原人民币标示一次改标，不换算）；XERP_BACKUP_DIR：外部备份文件夹（需另外挂载，见 docker-compose.yml）；TZ：单据日期、每日备份按北京时间
+# XERP_PLAT：标记为 Docker 安装；XERP_BASE_CURRENCY：本位币（新台币，原人民币标示一次改标，不换算）；XERP_BACKUP_DIR：外部备份文件夹（需另外挂载，见 docker-compose.yml）；XERP_TRUST_PROXY=1：Docker 一律在反向代理（Cloudflare/nginx）后，信任私网/桥接 peer 的 CF-Connecting-IP / X-Forwarded-For 以取得真实客户端 IP（非私网 peer 仍忽略标头，不受伪造影响）；TZ：单据日期、每日备份按北京时间
 ENV NODE_ENV=production \
     XERP_PLAT=docker \
     XERP_BACKUP_DIR=/backup \
     XERP_BASE_CURRENCY=TWD \
     XERP_DATA_LOCALE=zh-TW \
+    XERP_TRUST_PROXY=1 \
     TZ=Asia/Shanghai
 
 # 用 root 运行：NAS 上挂载的共享文件夹属主各不相同，用普通用户经常写不进去

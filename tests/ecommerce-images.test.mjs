@@ -24,7 +24,7 @@ before(async()=>{
 after(async()=>{await h?.close();fs.rmSync(dir,{recursive:true,force:true});});
 beforeEach(async()=>{
   fs.writeFileSync(log,'');
-  await h.ok('POST','/api/clear',{password:'open-test-123'});
+  await h.ok('POST','/api/clear',{password:'open-test-123',reason:'测试初始化'});
   await h.ok('PUT','/api/settings',{modules:['products','sales','inventory','parties']});
   product=await h.ok('POST','/api/products',{name:'Test',sku:'TEST',unit:'件',price:10});
   const c=await h.ok('POST','/api/customers',{name:'Test'});

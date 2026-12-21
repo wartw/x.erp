@@ -15,7 +15,9 @@ test('a new zh-TW install writes Traditional system names', async t => {
   const d = await h.ok('GET', '/api/data');
   assert.equal(d.user.name, T.admin);
   assert.ok(d.data.warehouses.some(w => w.name === T.wh));
-  assert.ok(d.data.accounts.some(a => a.name === T.bank) && d.data.accounts.some(a => a.name === T.alipay));
+  // Fork: Taiwan default fund accounts are 銀行帳戶 / 現金 / 信用卡 — no Alipay/WeChat
+  assert.ok(d.data.accounts.some(a => a.name === T.bank) && d.data.accounts.some(a => a.name === '信用卡'));
+  assert.ok(!d.data.accounts.some(a => a.name === T.alipay || a.name === '微信'), 'no China wallets in zh-TW defaults');
   const roles = await h.ok('GET', '/api/roles');
   assert.ok((roles.roles || roles).some(r => r.name === T.whMgr));
   const SIMPLIFIED = /[\u4ed3\u5e93\u5458\u5f00\u53e3\u52a1\u8d27\u76d8\u4e13\u4f1a\u8ba1\u8bfb\u8be2\u9500\u4e1a]/;  // common Simplified-only characters

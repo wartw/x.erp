@@ -43,7 +43,7 @@ after(async () => {
   fs.rmSync(dir, {recursive:true, force:true});
 });
 for (const costMethod of ['avg','fifo']) test(`两个模块共同闭环和备份恢复（${costMethod}）`, async () => {
-  await ok('POST', '/api/clear', {password:'admin123'});
+  await ok('POST', '/api/clear', {password:'admin123', reason:'测试初始化'});
   await ok('PUT', '/api/settings', {costMethod, docApprove:{in:false,out:false}});
   const material = await ok('POST', '/api/products', {sku:'MATERIAL', name:'原料', unit:'个', stock:10, cost:1.23});
   const product = await ok('POST', '/api/products', {sku:'FINISHED', name:'淘宝成品', unit:'个', price:50});

@@ -43,8 +43,10 @@ test('zh-TW demo data: free-text Traditional, enums canonical', async t => {
   assert.ok((d.finance || []).some(f => f.category === '工資'), 'expense category converted');
   assert.ok((d.finance || []).some(f => f.category === '销售收款'), 'DOC_KINDS finance category stays canonical');
 
-  // Carrier name converted: 中通快递 → 中通快遞
-  assert.ok((d.carriers || []).some(c => c.name === '中通快遞'), 'carrier name converted');
+  // Fork: Taiwan demo carriers under zh-TW; free-text name converted (黑猫宅急便 → 黑貓宅急便)
+  assert.ok((d.carriers || []).some(c => c.name === '黑貓宅急便'), 'carrier name converted');
+  // No China-only couriers/provinces in the Taiwan demo
+  assert.ok(!(d.carriers || []).some(c => c.name === '中通快遞' || c.name === '順豐速運'), 'no China couriers in zh-TW demo');
 });
 
 test('default (no data-locale) demo data stays as upstream Simplified', async t => {

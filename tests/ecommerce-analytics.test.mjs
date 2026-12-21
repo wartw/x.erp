@@ -477,7 +477,7 @@ test('A6: 备份恢复防静默清空与清空数据', async t => {
   assert.equal(legacyRes.status, 409);
 
   // Clear business + analytics data
-  const clrRes = await req('POST', '/api/clear', { password: 'admin123' }, adminToken);
+  const clrRes = await req('POST', '/api/clear', { password: 'admin123', reason: '测试初始化' }, adminToken);
   assert.equal(clrRes.status, 200);
   const ovZero = (await req('GET', '/api/ecommerce-analytics/reports/overview?currency=PHP&status=completed', undefined, adminToken)).json;
   assert.equal(ovZero.summary.orders, 0);
