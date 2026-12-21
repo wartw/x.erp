@@ -14328,6 +14328,57 @@ function workHoursFlowModal() {
   };
 }
 function pageMyLeaves(){ $('#view').innerHTML=pageHead('我的请假','提交申请、查看审批结果')+'<div id="myLeaveBody"></div>';renderLeaves($('#myLeaveBody'),true); }
+// Fork (req 15): clock-in/out for everyone + overtime application (client mirror of punchDayMinutes).
+function punchDayMinutesUi(punches, date){
+  const conf=workHoursUi(), toMin=t=>{const[h,m]=t.split(':').map(Number);return h*60+m;};
+  const open=toMin(conf.start)-conf.flexIn, close=toMin(conf.end)+conf.flexOut, ls=toMin(conf.lunchStart), le=toMin(conf.lunchEnd);
+  const day=(punches||[]).filter(p=>p.date===date).slice().sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  let total=0;
+  for(let i=0;i<day.length-1;i++){
+    if(day[i].type!=='in'||day[i+1].type!=='out')continue;
+    const a=new Date(day[i].at),b=new Date(day[i+1].at); if(isNaN(a)||isNaN(b)||!(b>a))continue;
+    let s=a.getHours()*60+a.getMinutes(), e=b.getHours()*60+b.getMinutes();
+    s=Math.max(s,open); e=Math.min(e,close); if(!(e>s))continue;
+    total+=(e-s)-Math.max(0,Math.min(e,le)-Math.max(s,ls));
+  }
+  return Math.max(0,total);
+}
+function otRow(o,forApprove){
+  const dt=v=>esc(String(v).slice(0,16).replace('T',' '));
+  return `<div class="card" style="padding:10px;margin:6px 0"><b>${esc(o.no||'')}</b> ${badge(o.status,o.status==='已批准'?'green':o.status==='已驳回'?'red':'orange')} · ${esc(o.userName)} · ${dt(o.startAt)} ~ ${dt(o.endAt)} · ${o.hours} 小时<div class="sub-t">${esc(o.reason||'')}</div>${approvalProgressHtml(o.approval)}<div class="ops">${forApprove?`<button class="tbtn primary" data-ot-ok="${o.id}">批准</button><button class="tbtn danger-text" data-ot-no="${o.id}">驳回</button>`:''}${o.creatorId===ME.id&&o.status==='待审批'?`<button class="tbtn danger-text" data-ot-del="${o.id}">删除</button>`:''}</div></div>`;
+}
+function pagePunch(){ $('#view').innerHTML=pageHead('上下班打卡','全员打卡；工时依工时设置换算，超出弹性范围需申请加班')+'<div id="punchBody"></div>';renderPunch(); }
+function renderPunch(){
+  const body=$('#punchBody'); if(!body)return; const td=today();
+  const mine=(db.punches||[]).filter(p=>p.userId===ME.id);
+  const todayP=mine.filter(p=>p.date===td).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  const last=todayP[todayP.length-1], nextType=last&&last.type==='in'?'out':'in';
+  const worked=punchDayMinutesUi(mine,td), t=v=>esc(String(v).slice(11,16));
+  const ots=(db.overtimeRequests||[]), myOts=ots.filter(o=>o.creatorId===ME.id);
+  const cur=o=>o.approval&&Array.isArray(o.approval.steps)?o.approval.steps[o.approval.current]:null;
+  const toApprove=ots.filter(o=>o.status==='待审批'&&cur(o)&&(cur(o).approvers||[]).includes(ME.username)&&o.creatorId!==ME.id);
+  body.innerHTML=`
+  <div class="card"><div class="card-body" style="text-align:center">
+    <p style="font-size:26px;font-weight:700;margin:4px 0">${t(new Date().toISOString())}</p>
+    <p class="sub-t">今日已打卡 ${todayP.length} 次 · 计入工时 ${(worked/60).toFixed(2)} 小时</p>
+    <button class="btn primary" id="punchBtn" style="min-width:160px">${nextType==='in'?'上班打卡':'下班打卡'}</button>
+    <div style="margin-top:10px">${todayP.map(p=>`${p.type==='in'?'上班':'下班'} ${t(p.at)}`).join('　') || '<span class="sub-t">今天还没有打卡记录</span>'}</div>
+  </div></div>
+  <div class="card"><div class="card-head"><h3>加班申请</h3><button class="btn primary" id="otAddBtn">${ic('plus')}申请加班</button></div><div class="card-body">
+    ${toApprove.length?`<h4>待我审批（${toApprove.length}）</h4>`+toApprove.map(o=>otRow(o,true)).join(''):''}
+    <h4>我的加班申请</h4>${myOts.length?myOts.map(o=>otRow(o,false)).join(''):'<p class="sub-t">暂无加班申请，可事后补填</p>'}
+  </div></div>`;
+  $('#punchBtn').onclick=async()=>{try{await api('POST','/api/punch',{});await reload();toast(nextType==='in'?'已上班打卡':'已下班打卡');renderPunch();}catch(e){toast(e.message,'error');}};
+  $('#otAddBtn').onclick=()=>{
+    formModal({title:'申请加班（可事后补填）',data:{startAt:td+'T18:00',endAt:td+'T20:00'},fields:[
+      {n:'startAt',l:'开始时间',type:'datetime-local',req:1},{n:'endAt',l:'结束时间',type:'datetime-local',req:1},
+      {n:'reason',l:'加班事由',type:'textarea',req:1,span:1}
+    ],onSubmit:async v=>{await api('POST','/api/overtime',v);await reload();toast('加班申请已提交');renderPunch();}});
+  };
+  body.querySelectorAll('[data-ot-ok]').forEach(b=>b.onclick=()=>formModal({title:'批准加班',fields:[{n:'note',l:'审批意见（选填）',span:1}],okText:'确认批准',onSubmit:async v=>{await api('POST',`/api/overtime/${b.dataset.otOk}/approve`,v);await reload();toast('已提交审批意见');renderPunch();}}));
+  body.querySelectorAll('[data-ot-no]').forEach(b=>b.onclick=()=>formModal({title:'驳回加班',fields:[{n:'note',l:'驳回原因',req:1,span:1}],okText:'确认驳回',onSubmit:async v=>{await api('POST',`/api/overtime/${b.dataset.otNo}/reject`,v);await reload();toast('已驳回加班');renderPunch();}}));
+  body.querySelectorAll('[data-ot-del]').forEach(b=>b.onclick=()=>confirmBox('删除此加班申请？',async()=>{await api('DELETE','/api/overtime/'+b.dataset.otDel);await reload();renderPunch();}));
+}
 function pageEmployees() {
   if (!ui.hrTab) ui.hrTab = 'list';
   const on = db.employees.filter(e => e.status !== '离职');
@@ -16920,6 +16971,7 @@ const NAV = [
   {id:'accounting',label:'多分录核算',icon:'wallet',fn:pageAccounting,perm:['finance','gl.view']},
   {id:'finance', label:'财务管理', icon:'wallet', fn:pageFinance, perm:'finance'},
   {id:'expenses', label:'报销管理', icon:'coin', fn:pageExpenses, badge:expCount, perm:['expense', 'exp.approve', 'exp.flow', 'finance']},
+  {id:'punch',label:'上下班打卡',icon:'clock',fn:pagePunch,mod:'hr'},
   {id:'myLeaves',label:'我的请假',icon:'calendar',fn:pageMyLeaves,mod:'hr'},
   {id:'employees', label:'人事管理', icon:'id', fn:pageEmployees, perm:'hr'},
   {id:'reports', label:'统计报表', icon:'chart', fn:pageReports, perm:'reports'},

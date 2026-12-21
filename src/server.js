@@ -345,8 +345,8 @@ function attendancePayrollGuard(old,next) {
 function audit(ctx, action, detail = '') { S.audit.run(new Date().toISOString(), ctx.user ? ctx.user.name : '-', action, String(detail).slice(0, 300), ctx.ip || ''); }
 
 /* ================= 业务常量 ================= */
-const COLS = ['documentFiles','priceRules','kits','contractConfirmations','orderDrafts', 'quotations', 'bankStatements', 'exchanges', 'productFields', 'returnReasons', 'gapRequests', 'purchaseRequests', 'purchaseRequestLinks', 'purchaseBatches', 'glBooks', 'glSubjects', 'glPeriods', 'glVouchers', 'glEvents', 'glMappings', 'products', 'customers', 'suppliers', 'employees', 'sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'warehouses', 'warehouseBins', 'transferDocs', 'batches', 'serials', 'carriers', 'shipments', 'shipBills', 'shipLabels', 'accounts', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'projects', 'deliveries', 'invoices', 'grainDocs', 'grainVehicles', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'contractTpls', 'attendance', 'leaves', 'payrolls', 'fixedAssets', 'engJobs', 'fieldPlots', 'farmLogs', 'repairOrders', 'productionOrders', 'productionRequests', 'outsourceOrders', 'schedules', 'todos'];
-const DATED = ['sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'transferDocs', 'shipments', 'shipBills', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'deliveries', 'invoices', 'grainDocs', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'attendance', 'payrolls', 'fixedAssets', 'engJobs', 'farmLogs', 'repairOrders', 'productionOrders', 'outsourceOrders'];
+const COLS = ['documentFiles','priceRules','kits','contractConfirmations','orderDrafts', 'quotations', 'bankStatements', 'exchanges', 'productFields', 'returnReasons', 'gapRequests', 'purchaseRequests', 'purchaseRequestLinks', 'purchaseBatches', 'glBooks', 'glSubjects', 'glPeriods', 'glVouchers', 'glEvents', 'glMappings', 'products', 'customers', 'suppliers', 'employees', 'sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'warehouses', 'warehouseBins', 'transferDocs', 'batches', 'serials', 'carriers', 'shipments', 'shipBills', 'shipLabels', 'accounts', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'projects', 'deliveries', 'invoices', 'grainDocs', 'grainVehicles', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'contractTpls', 'attendance', 'leaves', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'fieldPlots', 'farmLogs', 'repairOrders', 'productionOrders', 'productionRequests', 'outsourceOrders', 'schedules', 'todos'];
+const DATED = ['sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'transferDocs', 'shipments', 'shipBills', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'deliveries', 'invoices', 'grainDocs', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'attendance', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'farmLogs', 'repairOrders', 'productionOrders', 'outsourceOrders'];
 const CATS = ['电子产品', '办公用品', '家居用品', '食品饮料'];
 const LEVELS = ['VIP', 'A级', 'B级', 'C级'];
 // Fork: payment methods are canonical (Simplified) enum values translated by i18n for display.
@@ -5134,6 +5134,7 @@ function visibleData(ctx) {
     contractTpls: any('sales', 'purchase', 'grain.contract', 'finance'),
     attendance: any('hr', 'finance'),
     leaves: true,
+    punches: true, overtimeRequests: true,
     payrolls: any('hr', 'finance'),
     fixedAssets: P.has('finance'),
     engJobs: any('sales', 'inv.out', 'finance'),
@@ -5190,6 +5191,10 @@ function visibleData(ctx) {
     || (l.empId && get('employees', l.empId)?.userId === ctx.user.id)
     || (l.deputyId && get('employees', l.deputyId)?.userId === ctx.user.id)
     || (l.approval && Array.isArray(l.approval.steps) && l.approval.steps.some(s => (s.approvers || []).includes(ctx.user.username))));
+  // Fork (req 15): punches/overtime — HR sees all; everyone else sees their own, and approvers see what awaits them.
+  if (data.punches) data.punches = data.punches.filter(p => P.has('hr') || p.userId === ctx.user.id);
+  if (data.overtimeRequests) data.overtimeRequests = data.overtimeRequests.filter(o => P.has('hr') || o.userId === ctx.user.id
+    || (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.some(s => (s.approvers || []).includes(ctx.user.username))));
   data.projects = data.projects.filter(p => !p.pmVersion || pmCanSee(ctx, p)).map(p => pmMaskProject(ctx, p));
   data.outsourceOrders=data.outsourceOrders.filter(o=>productionOwn(ctx,o)).map(o=>maskOutsource(ctx,o));
   data.productionOrders = data.productionOrders.filter(o => productionOwn(ctx, o)).map(o => maskProduction(ctx, o));
@@ -12220,6 +12225,89 @@ route('DELETE', '/api/leaves/:id', ctx => tx(() => {
   const o = get('leaves', ctx.params.id) || fail('请假单不存在', 404);
   if (!ctx.perms.has('hr') && !(o.creatorId === ctx.user.id && o.status === '待审批')) fail('无权删除该请假单', 403);
   del('leaves', o.id); audit(ctx, '删除请假单', `${o.empName} ${o.startDate}`); return { ok: true };
+}));
+// ===== Fork (req 15): clock-in/out for everyone + overtime application (retroactive, multi-level approval) =====
+// Minutes worked for one local date from the punch pairs, clamped to the flex-extended work window;
+// time outside that window is not counted (overtime must be applied for separately).
+function punchDayMinutes(punches, date) {
+  const conf = workHoursConf();
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const winOpen = toMin(conf.start) - conf.flexIn, winClose = toMin(conf.end) + conf.flexOut;
+  const lunchS = toMin(conf.lunchStart), lunchE = toMin(conf.lunchEnd);
+  const day = punches.filter(p => p.date === date).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  let total = 0;
+  for (let i = 0; i < day.length - 1; i++) {
+    if (day[i].type !== 'in' || day[i + 1].type !== 'out') continue;
+    const a = new Date(day[i].at), b = new Date(day[i + 1].at);
+    if (isNaN(a) || isNaN(b) || !(b > a)) continue;
+    let s = a.getHours() * 60 + a.getMinutes(), e = b.getHours() * 60 + b.getMinutes();
+    s = Math.max(s, winOpen); e = Math.min(e, winClose);
+    if (!(e > s)) continue;
+    total += (e - s) - Math.max(0, Math.min(e, lunchE) - Math.max(s, lunchS));
+  }
+  return Math.max(0, total);
+}
+route('POST', '/api/punch', ctx => tx(() => {
+  if (!enabledModules().includes('hr')) fail('人事模块未启用', 403);
+  const b = ctx.body || {};
+  // Any logged-in account may clock in/out (not only linked employees). Link to an employee when one maps.
+  const emp = list('employees').find(e => e.userId === ctx.user.id);
+  const date = isDate(b.date) ? b.date : today();
+  const mine = list('punches').filter(p => p.userId === ctx.user.id && p.date === date).sort((a, c) => String(a.at).localeCompare(String(c.at)));
+  const type = b.type === 'in' || b.type === 'out' ? b.type : (mine.length && mine[mine.length - 1].type === 'in' ? 'out' : 'in');
+  const rec = { id: uid(), userId: ctx.user.id, userName: ctx.user.name, empId: emp ? emp.id : '', empName: emp ? emp.name : ctx.user.name, date, type, at: new Date().toISOString(), ip: ctx.ip || '' };
+  put('punches', rec); audit(ctx, type === 'in' ? '上班打卡' : '下班打卡', `${rec.userName} ${date}`); return rec;
+}));
+route('POST', '/api/overtime', ctx => tx(() => {
+  if (!enabledModules().includes('hr')) fail('人事模块未启用', 403);
+  const b = ctx.body || {};
+  const tsOk = v => typeof v === 'string' && !isNaN(Date.parse(v));
+  if (!tsOk(b.startAt) || !tsOk(b.endAt) || Date.parse(b.endAt) <= Date.parse(b.startAt)) fail('请核对加班起止时间');
+  const startAt = new Date(b.startAt).toISOString(), endAt = new Date(b.endAt).toISOString();
+  const hours = round2((Date.parse(endAt) - Date.parse(startAt)) / 3600000);
+  if (!(hours > 0) || hours > 24) fail('加班时数不合理');
+  const emp = list('employees').find(e => e.userId === ctx.user.id);
+  const rec = {
+    id: uid(), no: nextNo({ prefix: 'OT', col: 'overtimeRequests' }),
+    userId: ctx.user.id, userName: ctx.user.name, empId: emp ? emp.id : '', empName: emp ? emp.name : ctx.user.name,
+    dept: emp ? (emp.dept || '') : '', date: startAt.slice(0, 10), startAt, endAt, hours,
+    reason: str(b.reason, 300) || fail('请填写加班事由'), status: '待审批',
+    creator: ctx.user.name, creatorId: ctx.user.id, createdAt: new Date().toISOString(), ip: ctx.ip || ''
+  };
+  const approval = buildLeaveApproval(rec, ctx.user); // reuse the leave/overtime flow (settings.leaveFlow)
+  if (approval) rec.approval = approval;
+  put('overtimeRequests', rec); audit(ctx, '提交加班申请', `${rec.userName} ${rec.date} ${hours}小时`); return rec;
+}));
+function overtimeStepPerm(ctx) {
+  if (ctx.perms.has('hr')) return null;
+  const o = get('overtimeRequests', ctx.params.id), step = o && o.approval && Array.isArray(o.approval.steps) ? o.approval.steps[o.approval.current] : null;
+  if (step && (step.approvers || []).includes(ctx.user.username)) return null;
+  return 'hr';
+}
+route('POST', '/api/overtime/:id/approve', ctx => tx(() => {
+  const o = get('overtimeRequests', ctx.params.id) || fail('加班单不存在', 404);
+  if (o.status !== '待审批') fail('该加班单已处理');
+  if (o.creatorId === ctx.user.id && ctx.user.role !== 'admin') fail('不能审批本人申请', 403);
+  if (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) {
+    const r = advanceApproval(ctx, o, true, 'hr');
+    if (r === 'approved') { o.status = '已批准'; o.approver = approverNames(o.approval); o.approvedAt = new Date().toISOString(); }
+    put('overtimeRequests', o); audit(ctx, '批准加班', `${o.userName} ${o.hours}小时`); return o;
+  }
+  o.status = '已批准'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString();
+  put('overtimeRequests', o); audit(ctx, '批准加班', `${o.userName} ${o.hours}小时`); return o;
+}), { perm: overtimeStepPerm });
+route('POST', '/api/overtime/:id/reject', ctx => tx(() => {
+  const o = get('overtimeRequests', ctx.params.id) || fail('加班单不存在', 404);
+  if (o.status !== '待审批') fail('该加班单已处理');
+  if (o.creatorId === ctx.user.id && ctx.user.role !== 'admin') fail('不能审批本人申请', 403);
+  if (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) advanceApproval(ctx, o, false, 'hr');
+  o.status = '已驳回'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.rejectReason = str((ctx.body || {}).note || (ctx.body || {}).reason, 200);
+  put('overtimeRequests', o); audit(ctx, '驳回加班', `${o.userName} ${o.hours}小时`); return o;
+}), { perm: overtimeStepPerm });
+route('DELETE', '/api/overtime/:id', ctx => tx(() => {
+  const o = get('overtimeRequests', ctx.params.id) || fail('加班单不存在', 404);
+  if (!ctx.perms.has('hr') && !(o.creatorId === ctx.user.id && o.status === '待审批')) fail('无权删除该加班单', 403);
+  del('overtimeRequests', o.id); audit(ctx, '删除加班单', `${o.userName} ${o.date}`); return { ok: true };
 }));
 route('POST', '/api/payrolls/generate', ctx => tx(() => {
   const month = str((ctx.body || {}).month, 7);
