@@ -13528,5 +13528,7 @@
   "不会写进售价": "never written into the price",
   "台湾版预设": "Taiwan edition default",
   "利润率参考已保存": "Profit-rate reference saved",
-  "利润率需在": "The profit rate must be between"
+  "利润率需在": "The profit rate must be between",
+  "本单专属附件": "Attachments for this document",
+  "和其他单据各自独立": "separate from every other document"
 }
