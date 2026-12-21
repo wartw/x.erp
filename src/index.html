@@ -1582,6 +1582,8 @@ function syncScanFab() {
 function openModal(html, size = '') {
   closeSearchCombo();
   const m = $('#modal'); const revision=Symbol(); m._dirtyRevision=revision; m._dirtyBase = null; m.style.width = ''; m.style.height = ''; m.className = 'modal ' + size; m.innerHTML = html; $('#mask').classList.add('show');
+  // Fork (req 12): any view can drop a <div data-doc-attach="col|id"> placeholder; mount its own per-document attachment area here.
+  m.querySelectorAll('[data-doc-attach]').forEach(el => { const [col, rid] = (el.dataset.docAttach || '').split('|'); if (col && rid && typeof docAttachInline === 'function') docAttachInline(el, col, rid); });
   queueMicrotask(() => { if(m._dirtyRevision===revision)m._dirtyBase=modalFormState(m); });
   syncScanFab();
 }
@@ -2674,7 +2676,7 @@ function productionView(id) {
     <p>创建：${esc(o.creator)} · ${esc(o.date)}${o.issueDate ? '；领料：' + esc(o.issuedBy) + ' · ' + esc(o.issueDate) : ''}${o.completedDate ? '；完工：' + esc(o.completedBy) + ' · ' + esc(o.completedDate) : ''}${o.cancelledAt ? '；撤销：' + esc(o.cancelledBy || '') + (o.cancelReason ? '（' + esc(o.cancelReason) + '）' : '') : ''}</p>
     <h4>BOM 快照</h4><table class="tbl compact"><thead><tr><th>物料</th><th class="num">单位用量</th><th class="num">计划用量</th></tr></thead><tbody>${o.bomSnapshot.map(l => `<tr><td>${esc(l.name || (byId(db.products, l.productId) || {}).name || l.productId)}${l.productId ? '' : '（档案外）'}</td><td class="num">${num(l.qty)}</td><td class="num">${num(l.qty * o.qty)}</td></tr>`).join('')}</tbody></table>
     ${cost ? `<p>原料：${money(cost.materialCents / 100)}；档案外物料：${money(cost.externalCents / 100)}；人工：${money(cost.laborCents / 100)}；制造费用：${money(cost.overheadCents / 100)}</p><p><b>总成本 ${money(cost.totalCents / 100)}</b> · 在制 ${money(cost.wipCents / 100)} · 已转成品 ${money(cost.finishedCents / 100)}</p>` : ''}
-    ${docs.filter(([, , no]) => no).map(([label, did, no]) => `<p>${label}：${did && db.stockDocs.some(d => d.id === did) ? `<a class="link" data-act="docView" data-id="${esc(did)}">${esc(no)}</a>` : esc(no) + (did ? '' : '（已作废冲回）')}</p>`).join('')}<p class="sub-t">${esc(o.remark)}</p>${hint}</div><div class="m-foot">${canUndo ? `<button class="btn danger" data-act="productionCancel" data-id="${esc(o.id)}">撤销订单</button>` : ''}${canDel ? `<button class="btn danger" data-act="productionDel" data-id="${esc(o.id)}">删除</button>` : ''}<button class="btn" data-act="closeModal">关闭</button></div>`);
+    ${docs.filter(([, , no]) => no).map(([label, did, no]) => `<p>${label}：${did && db.stockDocs.some(d => d.id === did) ? `<a class="link" data-act="docView" data-id="${esc(did)}">${esc(no)}</a>` : esc(no) + (did ? '' : '（已作废冲回）')}</p>`).join('')}<p class="sub-t">${esc(o.remark)}</p>${hint}${typeof attachBox==='function'?attachBox('productionOrders', o.id):''}</div><div class="m-foot">${canUndo ? `<button class="btn danger" data-act="productionCancel" data-id="${esc(o.id)}">撤销订单</button>` : ''}${canDel ? `<button class="btn danger" data-act="productionDel" data-id="${esc(o.id)}">删除</button>` : ''}<button class="btn" data-act="closeModal">关闭</button></div>`);
 }
 function productionCancel(id) {
   const o = byId(db.productionOrders || [], id); if (!o) return;
@@ -4644,7 +4646,7 @@ function docView(id) {
   <div class="m-body"><div class="slip-preview" id="slipPrev">${slipHtml(o, {showMoney:mo && prefs.slipMoney !== false, detail:true})}</div>
   ${o.srcOrderNo ? `<p class="sub-t" style="margin-top:10px">来源订单：<a class="link" data-act="${o.srcOrderKind === 'repair' ? 'repairView' : o.srcOrderKind === 'eng' ? 'engView' : o.srcOrderKind === 'grain' ? 'grainView' : 'orderView'}" data-id="${(o.srcOrderKind === 'grain' || o.srcOrderKind === 'eng' || o.srcOrderKind === 'repair') ? esc(o.srcOrderId) : `${esc(o.srcOrderKind || (o.dir === 'out' ? 'sales' : 'purchase'))}|${esc(o.srcOrderId)}`}">${esc(o.srcOrderNo)}</a></p>` : (o.dir === 'out' && o.type === '销售出库' && o.status !== '已作废' && can('sales') ? `<p class="sub-t" style="margin-top:10px">未关联销售订单 <button class="btn sm" data-act="docLinkSale" data-id="${o.id}" style="margin-left:6px">转为销售订单（计入对账）</button></p>` : '')}
   <p class="sub-t" style="margin-top:10px">开单时间 ${fmtTime(o.createdAt)} · 已打印 ${o.printCount || 0} 次${o.approver && o.status === '正常' ? appr : ''}</p>${o.status === '正常' ? '' : appr}
-  ${o.dir === 'out' ? shipBlock('out', o, o.status !== '已作废') : ''}</div>
+  ${o.dir === 'out' ? shipBlock('out', o, o.status !== '已作废') : ''}${typeof attachBox==='function'?attachBox('stockDocs', o.id):''}</div>
   <div class="m-foot" style="flex-wrap:wrap">
     <span style="margin-right:auto;display:flex;gap:8px">${canDocEdit(o) ? `<button class="btn" data-act="docEdit" data-id="${o.id}">修改</button>` : ''}${canDocVoid(o) ? `<button class="btn" style="color:var(--red)" data-act="docVoid" data-id="${o.id}">作废</button>` : ''}${canDocDel(o) ? `<button class="btn" style="color:var(--red)" data-act="docDel" data-id="${o.id}">删除</button>` : ''}${canDocRedo(o) ? `<button class="btn" data-act="docRedo" data-id="${o.id}">重新开单</button>` : ''}${canDocApprove(o) ? `<button class="btn" style="color:var(--red)" data-act="docReject" data-id="${o.id}">驳回</button><button class="btn primary" data-act="docApprove" data-id="${o.id}">${ic('check')}审核通过</button>` : ''}</span>
     ${can('inv.print') ? `<select class="select" id="pPaper">${Object.entries(PAPERS).map(([k, v]) => `<option value="${k}" ${(prefs.paper || 'a4') === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>${tplPickHtml(o.dir, 'pTpl')}
@@ -6945,7 +6947,7 @@ function transferView(id) {
   const o = byId(db.transferDocs, id); if (!o) return toast('调拨单不存在或无权查看', 'error');
   const mo = canMoney();
   openModal(`${modalHead('调拨单 · ' + o.no + ' ' + badge(o.status, o.status === '正常' ? 'blue' : 'gray'))}
-  <div class="m-body"><div class="slip-preview" id="trPrev">${transferSlip(o, mo && prefs.slipMoney !== false)}</div><p class="sub-t" style="margin-top:10px">开单时间 ${fmtTime(o.createdAt)} · 已打印 ${o.printCount || 0} 次</p></div>
+  <div class="m-body"><div class="slip-preview" id="trPrev">${transferSlip(o, mo && prefs.slipMoney !== false)}</div><p class="sub-t" style="margin-top:10px">开单时间 ${fmtTime(o.createdAt)} · 已打印 ${o.printCount || 0} 次</p>${typeof attachBox==='function'?attachBox('transferDocs', o.id):''}</div>
   <div class="m-foot" style="flex-wrap:wrap">${can('inv.void') && o.status === '正常' ? `<button class="btn" style="margin-right:auto;color:var(--red)" data-act="transferVoid" data-id="${o.id}">作废</button>` : '<span style="margin-right:auto"></span>'}
     ${can('inv.print') ? `<select class="select" id="tPaper">${Object.entries(PAPERS).map(([k, v]) => `<option value="${k}" ${(prefs.paper || 'a4') === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>${tplPickHtml('transfer', 'tTpl')}
     ${mo ? `<label class="chk"><input type="checkbox" id="tMoney" ${prefs.slipMoney !== false ? 'checked' : ''}>打印金额</label>` : ''}
@@ -8415,7 +8417,7 @@ function glSourceLinks(snapshot){
  return links.join(' ')||'<p>当前账号无可访问的关联单据，或来源已删除。</p>';
 }
 function glVoucherView(v){
-  openModal(modalHead('凭证 '+esc(v.no))+`<div class="m-body"><p>${esc(v.date)} · ${esc(v.summary)}</p><table class="tbl"><tr><th>科目</th><th>借方</th><th>贷方</th><th>摘要／辅助核算</th></tr>${v.lines.map(l=>`<tr><td>${esc(l.subjectCode)} ${esc(l.subjectName)}</td><td>${money(l.debitCents/100)}</td><td>${money(l.creditCents/100)}</td><td>${esc(l.summary||'')}<div>${esc(glAuxText(l.aux))}</div></td></tr>`).join('')}</table><p>来源：${esc(v.sourceKey||'手工录入')}</p><button class="btn" id="glSource">查看来源单据</button><div id="glVoucherActions" class="ops"></div></div>`,'lg');
+  openModal(modalHead('凭证 '+esc(v.no))+`<div class="m-body"><p>${esc(v.date)} · ${esc(v.summary)}</p><table class="tbl"><tr><th>科目</th><th>借方</th><th>贷方</th><th>摘要／辅助核算</th></tr>${v.lines.map(l=>`<tr><td>${esc(l.subjectCode)} ${esc(l.subjectName)}</td><td>${money(l.debitCents/100)}</td><td>${money(l.creditCents/100)}</td><td>${esc(l.summary||'')}<div>${esc(glAuxText(l.aux))}</div></td></tr>`).join('')}</table><p>来源：${esc(v.sourceKey||'手工录入')}</p><button class="btn" id="glSource">查看来源单据</button>${typeof attachBox==='function'?attachBox('glVouchers', v.id):''}<div id="glVoucherActions" class="ops"></div></div>`,'lg');
   $('#glSource').onclick=async()=>{const r=await api('GET',`/api/accounting/vouchers/${v.id}/source`);openModal(modalHead('凭证来源')+'<div class="m-body">'+glSourceLinks(r.event?.snapshot)+'<details><summary>查看来源快照</summary><pre style="white-space:pre-wrap">'+esc(JSON.stringify(r,null,2))+'</pre></details></div>','lg');};
   const button=(label,action)=>{const b=document.createElement('button');b.className='btn';b.textContent=label;$('#glVoucherActions').append(b);b.onclick=()=>{if(action==='edit')return glVoucherEdit(v);if(action==='reverse')return formModal({title:'冲回凭证',fields:[{n:'reason',l:'冲回原因',req:1},{n:'date',l:'调整日期',type:'date',def:today()}],onSubmit:x=>glWrite(`/api/accounting/vouchers/${v.id}/actions/reverse`,{...x,version:v.version},'已生成反向凭证，请审核并记账')});return glWrite(`/api/accounting/vouchers/${v.id}/actions/${action}`,{version:v.version});};};
   if(v.status==='draft'&&!v.sourceKey&&['manual','opening'].includes(v.kind)&&glCan('edit'))button('编辑草稿','edit');
@@ -8497,7 +8499,7 @@ function purchaseRequestEdit(o,initial=[],source=null){
   $('#prLines').oninput=capture;$('#prLines').onchange=capture;$('#prAdd').onclick=()=>{capture();lines.push({qty:1});draw();};if(source)$('#prAdd').hidden=true;draw();
 }
 function purchaseRequestView(o){
-  openModal(modalHead('采购申请 '+esc(o.no))+`<div class="m-body"><p>${esc(o.purpose)} · ${esc(o.status)} · ${esc(o.execution)}</p>${o.salesSource?`<p>来源销售单：${esc(o.salesSource.orderNo)} · 需求仓库：${esc(whName(o.salesSource.wh))}</p>`:''}<table class="tbl"><tr><th>编码</th><th>商品</th><th>型号</th><th>申请量</th><th>已转</th><th>剩余</th></tr>${o.items.map(i=>{const p=prodOf(i.productId);return `<tr><td>${esc(p.sku||'-')}</td><td>${esc(p.name)}</td><td>${esc(p.spec||'-')}</td><td>${num(i.qty)} ${esc(p.unit||'')}</td><td>${num(i.allocatedQty)}</td><td>${num(i.remainingQty)}</td></tr>`;}).join('')}</table><div class="ops" id="prActions"></div></div>`,'lg');
+  openModal(modalHead('采购申请 '+esc(o.no))+`<div class="m-body"><p>${esc(o.purpose)} · ${esc(o.status)} · ${esc(o.execution)}</p>${o.salesSource?`<p>来源销售单：${esc(o.salesSource.orderNo)} · 需求仓库：${esc(whName(o.salesSource.wh))}</p>`:''}<table class="tbl"><tr><th>编码</th><th>商品</th><th>型号</th><th>申请量</th><th>已转</th><th>剩余</th></tr>${o.items.map(i=>{const p=prodOf(i.productId);return `<tr><td>${esc(p.sku||'-')}</td><td>${esc(p.name)}</td><td>${esc(p.spec||'-')}</td><td>${num(i.qty)} ${esc(p.unit||'')}</td><td>${num(i.allocatedQty)}</td><td>${num(i.remainingQty)}</td></tr>`;}).join('')}</table>${typeof attachBox==='function'?attachBox('purchaseRequests', o.id):''}<div class="ops" id="prActions"></div></div>`,'lg');
   const action=(label,a,extra)=>{const b=document.createElement('button');b.className='btn';b.textContent=label;$('#prActions').append(b);b.onclick=async()=>{if(extra)return extra();if(!['reject','close'].includes(a))return mutate('POST',`/api/purchase-requests/${o.id}/actions/${a}`,{version:o.version,idempotencyKey:safeUUID()},'申请已处理');formModal({title:label,fields:[{n:'reason',l:'说明',req:['reject','close'].includes(a)}],onSubmit:v=>mutate('POST',`/api/purchase-requests/${o.id}/actions/${a}`,{...v,version:o.version,idempotencyKey:safeUUID()},'申请已处理')});};};
   const owner=o.creatorId===ME.id,step=o.steps?.[o.current],approver=can("purchase.request.approve")&&!owner&&step?.approvers.includes(ME.username)&&!step.acted?.includes(ME.username);
   if(owner&&['草稿','驳回','撤回'].includes(o.status)){action('修改','edit',()=>purchaseRequestEdit(o));action('提交审批','submit',()=>purchaseRequestSubmit(o));}
@@ -10312,7 +10314,7 @@ function shipView(id) {
     ${s.track.traces.length ? `<div style="border-left:2px solid var(--border);margin-left:6px;padding-left:14px">${[...s.track.traces].reverse().map((t, i) => `<div style="position:relative;padding:4px 0 10px">
       <span style="position:absolute;left:-20px;top:9px;width:10px;height:10px;border-radius:50%;background:${i ? 'var(--border)' : 'var(--primary)'}"></span>
       <div style="${i ? 'color:var(--muted)' : 'font-weight:600'}">${esc(t.station)}</div><div class="sub-t">${esc(t.time)}</div></div>`).join('')}</div>` : `<p class="sub-t">${esc(s.track.reason || '暂时没有物流信息')}</p>`}` : ''}
-  </div><div class="m-foot"><div class="ops" style="margin-right:auto">${shipOps(s, true)}</div><button class="btn primary" data-act="closeModal">关闭</button></div>`, 'lg');
+  ${typeof attachBox==='function'?attachBox('shipments', s.id):''}</div><div class="m-foot"><div class="ops" style="margin-right:auto">${shipOps(s, true)}</div><button class="btn primary" data-act="closeModal">关闭</button></div>`, 'lg');
 }
 function shipResolve(id) {
   const s = byId(db.shipments, id);
@@ -11350,7 +11352,7 @@ function grainView(id) {
     <div class="doc-sum"><div>已结金额：<b class="pos">${money(o.paid || 0)}</b></div><div>待结尾款：<b class="${up > 0.001 ? 'neg' : 'pos'}">${money(up)}</b></div></div>
     ${o.note ? `<p style="margin-top:10px;color:var(--muted)">备注：${esc(o.note)}</p>` : ''}
     ${pays.length ? `<h4 style="margin:16px 0 8px">结算记录</h4><table class="tbl compact"><tbody>${pays.map(f => `<tr><td>${f.date}</td><td>${esc(acctName(f))}</td><td class="num">${money(f.amount)}</td><td class="sub-t">${esc(f.note || '')}</td><td style="width:1%"><div class="ops">${o.status === '正常' ? tbtn('删除', 'grainDelPay', o.id + '|' + f.id, 'danger-text') : ''}</div></td></tr>`).join('')}</tbody></table>` : ''}
-  </div></div>
+  </div>${typeof attachBox==='function'?attachBox('grainDocs', o.id):''}</div>
   <div class="m-foot" style="flex-wrap:wrap"><span style="margin-right:auto;display:flex;gap:8px">${o.status === '正常' && !(o.paid > 0.001) ? `<button class="btn danger-text" data-act="grainVoid" data-id="${o.id}">作废</button>` : ''}${o.status === '已作废' && can('grain.delete') ? `<button class="btn danger-text" data-act="grainDel" data-id="${o.id}">删除单据</button>` : ''}${o.status === '正常' && up > 0.001 ? `<button class="btn primary" data-act="grainPay" data-id="${o.id}">${ic('coin')}${isOut ? '登记收款' : '登记预付款'}</button>` : ''}${o.status !== '已作废' && can('grain.create') ? `<button class="btn" data-act="grainLinkParty" data-id="${o.id}">关联往来档案</button>` : ''}${o.status === '正常' ? `<button class="btn" id="grSignBtn">${o.signature ? '重新签字' : '手写签字'}</button>` : ''}</span>
     <select class="select" id="gPaper">${Object.entries(PAPERS).map(([k, v]) => `<option value="${k}" ${(prefs.paper || 'a4') === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
     <button class="btn" data-act="grainPrint" data-id="${o.id}">${ic('printer')}打印单据</button><button class="btn" data-act="closeModal">关闭</button></div>`, 'lg');
@@ -13276,7 +13278,7 @@ function repairView(id) {
         ${nextSt ? `<button class="btn sm" id="rpNextSt">推进至「${nextSt}」</button>` : ''}
       </div>
     </div>` : ''}
-    <div class="line-head" style="margin-top:12px"><b>流转记录</b></div>${logsHtml}
+    <div class="line-head" style="margin-top:12px"><b>流转记录</b></div>${logsHtml}${typeof attachBox==='function'?attachBox('repairOrders', o.id):''}
   </div>
   <div class="m-foot">
     ${o.status !== '已作废' && unpaid > 0.001 ? `<button class="btn primary" id="rpPayBtn" style="margin-right:auto">登记收款（待收 ${money(unpaid)}）</button>` : '<span style="margin-right:auto"></span>'}
@@ -13693,7 +13695,7 @@ async function engPrint(id) {
 function engView(id) {
   closeModal();const o=byId(db.engJobs || [],id);if(!o)return toast('工程单不存在或无权查看','error');
   const tpl=slipTpl('eng'),selected=tpl.paper || prefs.paper || 'a4',paper=PAPERS[selected]?selected:'a4';
-  openModal(`${modalHead('工程结算单 · '+esc(o.no)+' '+badge(o.status))}<div class="m-body"><div class="slip-preview" id="engPrev">${slipRender('eng',o,{showMoney:prefs.slipMoney!==false,tpl,paper})}</div><p class="sub-t" id="engPrintCount">已打印 ${o.printCount || 0} 次</p></div><div class="m-foot" style="flex-wrap:wrap">${can('inv.print')?`<select class="select" id="engPaper">${Object.entries(PAPERS).map(([k,v])=>`<option value="${k}" ${paper===k?'selected':''}>${v[0]}</option>`).join('')}</select>${tplPickHtml('eng','engTpl')}<label class="chk"><input type="checkbox" id="engMoney" ${prefs.slipMoney!==false?'checked':''}>打印金额</label><button class="btn primary" data-act="engPrint" data-id="${o.id}">${ic('printer')}打印</button>`:''}<button class="btn" data-act="closeModal">关闭</button></div>`,'lg');
+  openModal(`${modalHead('工程结算单 · '+esc(o.no)+' '+badge(o.status))}<div class="m-body"><div class="slip-preview" id="engPrev">${slipRender('eng',o,{showMoney:prefs.slipMoney!==false,tpl,paper})}</div><p class="sub-t" id="engPrintCount">已打印 ${o.printCount || 0} 次</p>${typeof attachBox==='function'?attachBox('engJobs', o.id):''}</div><div class="m-foot" style="flex-wrap:wrap">${can('inv.print')?`<select class="select" id="engPaper">${Object.entries(PAPERS).map(([k,v])=>`<option value="${k}" ${paper===k?'selected':''}>${v[0]}</option>`).join('')}</select>${tplPickHtml('eng','engTpl')}<label class="chk"><input type="checkbox" id="engMoney" ${prefs.slipMoney!==false?'checked':''}>打印金额</label><button class="btn primary" data-act="engPrint" data-id="${o.id}">${ic('printer')}打印</button>`:''}<button class="btn" data-act="closeModal">关闭</button></div>`,'lg');
   const update=()=>{$('#engPrev').innerHTML=slipRender('eng',o,{showMoney:prefs.slipMoney!==false,tpl:slipTpl('eng',$('#engTpl')?$('#engTpl').value:undefined),paper:$('#engPaper')?$('#engPaper').value:paper});};
   if($('#engPaper'))$('#engPaper').onchange=e=>{prefs.paper=e.target.value;LS.set('prefs',prefs);update();};
   if($('#engTpl'))$('#engTpl').onchange=update;
@@ -14243,6 +14245,8 @@ function approvalProgressHtml(ap) {
   }).join('') + '</ol>';
 }
 // Fork (req 10): inline attachment list + direct upload (no extra screen) for a document (used by leave view).
+// Fork (req 12): HTML for a per-document attachment box; openModal auto-mounts it via [data-doc-attach].
+const attachBox = (col, id) => id ? `<div style="margin-top:16px"><div class="line-head"><b>单据附件</b><span class="sub-t" style="margin-left:8px">本单专属附件</span></div><div data-doc-attach="${esc(col)}|${esc(id)}" style="margin-top:6px"></div></div>` : '';
 async function docAttachInline(container, col, id) {
   const base = `/api/document-files/${col}/${id}`;
   let r; try { r = await api('GET', base); } catch (e) { container.innerHTML = '<p class="sub-t">无法读取附件</p>'; return; }
@@ -16691,7 +16695,7 @@ function advView(id) {
     <p class="sub-t" style="margin-top:12px">${a.note ? esc(a.note) + '<br>' : ''}${a.approver ? esc(a.approver) + ' 审批 · ' + fmtTime(a.approvedAt) + '<br>' : ''}${a.payer ? esc(a.payer) + ' 发放 · ' + fmtTime(a.paidAt) + ' · ' + esc(acctName(a)) : ''}<br>备用金发放 / 退回目前只记本台账，不自动生成收支流水。</p>
     <div class="line-head" style="margin-top:14px"><b>关联报销单</b><span class="sub-t" style="margin-left:10px">多张报销单可以分次冲抵</span></div>
     ${exps.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>单号</th><th>事由</th><th class="num">报销金额</th><th class="num">冲抵金额</th><th>状态</th></tr></thead><tbody>${exps.map(o => `<tr><td><a class="link" data-act="expView" data-id="${o.id}">${o.no}</a></td><td>${esc(o.reason)}</td><td class="num">${money(o.amount)}</td><td class="num">${money(o.advanceOffset || 0)}</td><td>${badge(o.status, EXP_STATUS[o.status])}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sub-t">还没有关联报销单。</p>'}
-  </div><div class="m-foot" style="flex-wrap:wrap"><span style="margin-right:auto;display:flex;gap:8px;flex-wrap:wrap">${advOps(a).map(h => h.replace('class="tbtn', 'class="btn')).join('')}</span><button class="btn" data-act="closeModal">关闭</button></div>`, 'lg');
+  ${typeof attachBox==='function'?attachBox('advances', a.id):''}</div><div class="m-foot" style="flex-wrap:wrap"><span style="margin-right:auto;display:flex;gap:8px;flex-wrap:wrap">${advOps(a).map(h => h.replace('class="tbtn', 'class="btn')).join('')}</span><button class="btn" data-act="closeModal">关闭</button></div>`, 'lg');
 }
 function advPay(id) {
   const a = byId(db.advances, id); if (!a) return; closeModal();
