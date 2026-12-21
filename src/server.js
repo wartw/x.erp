@@ -11976,6 +11976,61 @@ function saveContract(ctx, id, noTx = false) {
 }
 route('POST', '/api/contracts', ctx => saveContract(ctx, null), { perm: contractPerm });
 route('PUT', '/api/contracts/:id', ctx => saveContract(ctx, ctx.params.id), { perm: contractPerm });
+// ===== Fork (req 7): send a contract for the customer to sign online =====
+// Generate (or refresh) a public signing link. Only staff who can see the contract may do this.
+route('POST', '/api/contracts/:id/sign-link', ctx => tx(() => {
+  const o = get('contracts', ctx.params.id) || fail('合同不存在', 404);
+  if (!canSeeContract(o, ctx)) fail('无权操作该合同', 403);
+  const days = Math.min(365, Math.max(1, Number((ctx.body || {}).days) || 30));
+  o.signToken = require('crypto').randomBytes(24).toString('hex');
+  o.signLinkAt = new Date().toISOString(); o.signLinkBy = ctx.user.name;
+  o.signExpiresAt = new Date(Date.now() + days * 86400000).toISOString();
+  put('contracts', o); audit(ctx, '生成合同签署链接', `${o.no} ${o.title}`);
+  return { token: o.signToken, path: '/contract-sign?token=' + o.signToken, expiresAt: o.signExpiresAt };
+}), { perm: contractPerm });
+route('POST', '/api/contracts/:id/revoke-sign-link', ctx => tx(() => {
+  const o = get('contracts', ctx.params.id) || fail('合同不存在', 404);
+  if (!canSeeContract(o, ctx)) fail('无权操作该合同', 403);
+  delete o.signToken; delete o.signExpiresAt; put('contracts', o); audit(ctx, '停用合同签署链接', o.no);
+  return { ok: true };
+}), { perm: contractPerm });
+// Public (no auth): the customer-facing view shows ONLY the contract text — never cost, profit, internal notes or snapshot.
+function contractByToken(token) {
+  const t = String(token || '');
+  if (t.length < 20) return null;
+  const o = list('contracts').find(c => c.signToken && c.signToken === t);
+  if (!o) return null;
+  if (o.signExpiresAt && Date.parse(o.signExpiresAt) < Date.now()) return { expired: true };
+  return o;
+}
+route('GET', '/api/public/contract/:token', ctx => {
+  const o = contractByToken(ctx.params.token);
+  if (!o) fail('签署链接无效', 404);
+  if (o.expired) fail('签署链接已过期，请向对方索取新链接', 410);
+  const sr = o.signRecord || null;
+  return {
+    no: o.no, title: o.title, party: o.partyName, company: str(getMeta('settings', {}).company, 100),
+    content: o.content || '', date: o.date || '',
+    signed: !!sr, signedAt: sr ? sr.at : '', signerName: sr ? sr.signerName : ''
+  }; // deliberately omits amount, note, snapshot, cost, profit — customer sees the agreement text only
+}, { auth: false });
+route('POST', '/api/public/contract/:token/sign', ctx => tx(() => {
+  const o = contractByToken(ctx.params.token);
+  if (!o) fail('签署链接无效', 404);
+  if (o.expired) fail('签署链接已过期', 410);
+  if (o.signRecord) fail('这份合同已经签署过了', 409);
+  const b = ctx.body || {};
+  const signerName = str(b.name, 60) || fail('请填写签署人姓名');
+  const signature = typeof b.signature === 'string' && /^data:image\//.test(b.signature) ? b.signature.slice(0, 300000) : '';
+  // Non-repudiation: capture real IP (resolved behind proxy), time, user-agent and a browser fingerprint.
+  o.signRecord = {
+    signerName, signature, at: new Date().toISOString(), ip: ctx.ip || '',
+    ua: str(ctx.headers['user-agent'], 300), fingerprint: str(b.fingerprint, 200)
+  };
+  if (o.status === '草稿' || o.status === '执行中') o.status = '已签署';
+  put('contracts', o); audit({ user: { name: signerName }, ip: ctx.ip }, '客户在线签署合同', `${o.no} ${signerName}`);
+  return { ok: true, signedAt: o.signRecord.at };
+}), { auth: false });
 route('POST', '/api/contracts/:id/files', ctx => {
   const { buf, mime, name } = parseDocFileUpload(ctx.body,AGRI.documentLimits('contracts').maxFileBytes);
   return tx(() => {
@@ -14428,6 +14483,59 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
+// Fork (req 7): standalone customer-facing contract signing page (no app, no login, no cost/profit shown).
+function contractSignPage() {
+  return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>合約線上簽署</title>
+<style>body{font-family:system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:#f4f5f7;color:#1f2430}
+.wrap{max-width:760px;margin:0 auto;padding:16px}.card{background:#fff;border:1px solid #e3e6eb;border-radius:12px;padding:18px;margin:12px 0}
+h1{font-size:19px;margin:6px 0}.meta{color:#5b6472;font-size:14px;margin:2px 0}
+pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:15px;line-height:1.7;margin:0}
+label{display:block;margin:10px 0 4px;font-weight:600}input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfd4db;border-radius:8px;font-size:16px}
+canvas{width:100%;height:180px;border:1px dashed #b7bec9;border-radius:8px;touch-action:none;background:#fff}
+button{font-size:16px;padding:10px 18px;border-radius:8px;border:0;cursor:pointer}.pri{background:#2b6cff;color:#fff}.ghost{background:#eef1f5;color:#333}
+.muted{color:#8a929e;font-size:13px}.ok{color:#128a4f}.err{color:#c0392b}</style></head>
+<body><div class="wrap">
+<div id="app"><div class="card"><p class="muted" id="loading">載入中…</p></div></div>
+</div><script>
+(function(){
+ var token=new URLSearchParams(location.search).get('token')||'';
+ var app=document.getElementById('app');
+ function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}
+ function fp(){try{return btoa(unescape(encodeURIComponent([navigator.userAgent,screen.width+'x'+screen.height,Intl.DateTimeFormat().resolvedOptions().timeZone,navigator.language].join('|')))).slice(0,180);}catch(e){return'';}}
+ function show(html){app.innerHTML=html;}
+ function card(c){return '<div class="card">'+c+'</div>';}
+ fetch('/api/public/contract/'+encodeURIComponent(token)).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(res){
+  if(!res.ok){show(card('<p class="err">'+esc(res.j&&res.j.error||'連結無效或已過期')+'</p>'));return;}
+  var c=res.j;
+  var head=card('<h1>'+esc(c.title||'合約')+'</h1>'+(c.company?'<p class="meta">'+esc(c.company)+'</p>':'')+'<p class="meta">合約編號：'+esc(c.no||'')+'</p><p class="meta">立約對象：'+esc(c.party||'')+'</p>'+(c.date?'<p class="meta">簽署日期：'+esc(c.date)+'</p>':''));
+  var body=card('<label>合約內容</label><pre>'+esc(c.content||'')+'</pre>');
+  if(c.signed){show(head+body+card('<p class="ok">本合約已於 '+esc((c.signedAt||'').slice(0,16).replace('T',' '))+' 由 '+esc(c.signerName||'')+' 簽署</p>'));return;}
+  var sign=card('<label>簽署人姓名</label><input type="text" id="nm" autocomplete="name"><label>請在下方簽名區簽名</label><canvas id="cv"></canvas><p class="muted">系統將記錄您的簽署時間與來源以供存證。</p><div style="display:flex;gap:10px;margin-top:8px"><button class="ghost" id="clr">清除</button><button class="pri" id="go">確認簽署</button></div><p id="msg"></p>');
+  show(head+body+sign);
+  var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),drawing=false,drew=false;
+  function resize(){var r=cv.getBoundingClientRect();cv.width=r.width*2;cv.height=r.height*2;ctx.scale(2,2);ctx.lineWidth=2;ctx.lineCap='round';ctx.strokeStyle='#1f2430';}
+  resize();
+  function pos(e){var r=cv.getBoundingClientRect();var t=e.touches?e.touches[0]:e;return{x:t.clientX-r.left,y:t.clientY-r.top};}
+  function down(e){drawing=true;drew=true;var p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);e.preventDefault();}
+  function move(e){if(!drawing)return;var p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault();}
+  function up(){drawing=false;}
+  cv.addEventListener('mousedown',down);cv.addEventListener('mousemove',move);window.addEventListener('mouseup',up);
+  cv.addEventListener('touchstart',down,{passive:false});cv.addEventListener('touchmove',move,{passive:false});cv.addEventListener('touchend',up);
+  document.getElementById('clr').onclick=function(){ctx.clearRect(0,0,cv.width,cv.height);drew=false;};
+  document.getElementById('go').onclick=function(){
+   var nm=document.getElementById('nm').value.trim(),msg=document.getElementById('msg');
+   if(!nm){msg.className='err';msg.textContent='請填寫簽署人姓名';return;}
+   var sig=drew?cv.toDataURL('image/png'):'';
+   this.disabled=true;
+   fetch('/api/public/contract/'+encodeURIComponent(token)+'/sign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nm,signature:sig,fingerprint:fp()})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(res){
+    if(!res.ok){msg.className='err';msg.textContent=(res.j&&res.j.error)||'簽署失敗';document.getElementById('go').disabled=false;return;}
+    show(card('<p class="ok">簽署完成，感謝您</p>'));
+   }).catch(function(){msg.className='err';msg.textContent='網路錯誤，請重試';document.getElementById('go').disabled=false;});
+  };
+ }).catch(function(){show(card('<p class="err">連結無效或已過期</p>'));});
+})();
+</script></body></html>`;
+}
 const server = http.createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); }
@@ -14446,6 +14554,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       const page = brand.apply(indexHtmlFor(req));
       return sendBody(res, 200, DEMO ? page.replace('</head>', '<script>window.XERP_DEMO = 1;</script></head>') : page, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Cookie' });
+    }
+    // Fork (req 7): public contract e-signing page (no login). Shows only the agreement text.
+    if (req.method === 'GET' && url.pathname === '/contract-sign') {
+      return sendBody(res, 200, brand.apply(contractSignPage()), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     }
     const v = req.method === 'GET' && vendorFile(url.pathname);
     if (v) return sendBody(res, 200, v, { 'Content-Type': url.pathname.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8', 'Cache-Control': url.pathname.includes('i18n')?'no-cache':'public, max-age=604800' });
