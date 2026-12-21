@@ -13538,5 +13538,10 @@
   "发票已部分开具": "Factura parcialmente emitida",
   "发票已开具": "Factura emitida",
   "收票": "Recepción",
-  "修改发票": "Modificar factura"
+  "修改发票": "Modificar factura",
+  "金额已隐藏": "Importe oculto",
+  "点击隐藏工作台经营金额": "Pulsa para ocultar los importes del panel",
+  "点击显示工作台经营金额": "Pulsa para mostrar los importes del panel",
+  "隐藏金额": "Ocultar importes",
+  "经营金额与利润趋势已隐藏保护": "Importes y tendencias de beneficio ocultos"
 }

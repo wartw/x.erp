@@ -13541,5 +13541,10 @@
   "发票已部分开具": "Invoice partially issued",
   "发票已开具": "Invoice issued",
   "收票": "Receipt",
-  "修改发票": "Edit invoice"
+  "修改发票": "Edit invoice",
+  "金额已隐藏": "Amount hidden",
+  "点击隐藏工作台经营金额": "Click to hide dashboard figures",
+  "点击显示工作台经营金额": "Click to show dashboard figures",
+  "隐藏金额": "Hide amounts",
+  "经营金额与利润趋势已隐藏保护": "Figures and profit trends are hidden"
 }
