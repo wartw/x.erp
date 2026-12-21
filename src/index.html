@@ -14187,43 +14187,145 @@ function empTpl() {
     else X.writeFile(wb, name);
   }).catch(e => toast(e.message, 'error'));
 }
+// Fork (req 10/15): client mirror of the server work-hours config + leave-hours conversion (live preview).
+function workHoursUi() {
+  const w = (db.settings && db.settings.workHours) || {};
+  const ok = t => /^\d{1,2}:\d{2}$/.test(t);
+  return { perDay: Number(w.perDay) > 0 ? Number(w.perDay) : 8, start: ok(w.start) ? w.start : '09:00', end: ok(w.end) ? w.end : '18:00',
+    lunchStart: ok(w.lunchStart) ? w.lunchStart : '12:00', lunchEnd: ok(w.lunchEnd) ? w.lunchEnd : '13:00',
+    workdays: Array.isArray(w.workdays) && w.workdays.length ? w.workdays.map(Number) : [1,2,3,4,5], flexIn: +w.flexIn || 0, flexOut: +w.flexOut || 0 };
+}
+function leaveHoursPreview(startAt, endAt) {
+  const conf = workHoursUi(), s = new Date(startAt), e = new Date(endAt);
+  if (isNaN(s) || isNaN(e) || !(e > s)) return { hours: 0, days: 0 };
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const ds = toMin(conf.start), de = toMin(conf.end), ls = toMin(conf.lunchStart), le = toMin(conf.lunchEnd);
+  const perDayMin = Math.max(1, (de - ds) - Math.max(0, Math.min(de, le) - Math.max(ds, ls)));
+  const at = (d, m) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setMinutes(m); return x.getTime(); };
+  let tot = 0; const d0 = new Date(s); d0.setHours(0, 0, 0, 0); const dN = new Date(e); dN.setHours(0, 0, 0, 0);
+  for (let d = d0; d <= dN; d = new Date(d.getTime() + 86400000)) {
+    if (!conf.workdays.includes(d.getDay())) continue;
+    const a = Math.max(s.getTime(), at(d, ds)), b = Math.min(e.getTime(), at(d, de));
+    if (!(b > a)) continue;
+    tot += Math.max(0, (b - a) / 60000 - Math.max(0, Math.min(b, at(d, le)) - Math.max(a, at(d, ls))) / 60000);
+  }
+  return { hours: Math.round(tot / 60 * 100) / 100, days: Math.round(tot / perDayMin * 100) / 100 };
+}
+// Fork (req 10): render the multi-level approval progress inline.
+function approvalProgressHtml(ap) {
+  if (!ap || !Array.isArray(ap.steps) || !ap.steps.length) return '<p class="sub-t">单级审批</p>';
+  return '<ol class="lv-flow" style="padding-left:18px;margin:4px 0">' + ap.steps.map((s, i) => {
+    const st = s.status === '已驳回' ? '已驳回' : i < ap.current ? '已通过' : i === ap.current ? '审批中' : '待审批';
+    const acted = (s.acted || []).map(a => `${esc(a.name)} ${a.pass ? '✓' : '✗'}${a.comment ? '（' + esc(a.comment) + '）' : ''} · ${esc((a.at || '').slice(0, 16).replace('T', ' '))}`).join('<br>');
+    return `<li style="margin:4px 0"><b>${esc(s.name)}</b> · ${badge(st, st === '已通过' ? 'green' : st === '已驳回' ? 'red' : st === '审批中' ? 'orange' : 'gray plain')} <span class="sub-t">${esc((s.approvers || []).join('、'))}${s.mode === 'any' ? '（任一）' : ''}</span>${acted ? `<div class="sub-t">${acted}</div>` : ''}</li>`;
+  }).join('') + '</ol>';
+}
+// Fork (req 10): inline attachment list + direct upload (no extra screen) for a document (used by leave view).
+async function docAttachInline(container, col, id) {
+  const base = `/api/document-files/${col}/${id}`;
+  let r; try { r = await api('GET', base); } catch (e) { container.innerHTML = '<p class="sub-t">无法读取附件</p>'; return; }
+  container.innerHTML = `<div class="form-grid">${(r.files || []).map(f => `<div class="card" style="padding:8px"><b>${esc(f.name)}</b><div class="sub-t">${(f.size / 1024).toFixed(1)} KB</div><button type="button" class="btn sm" data-lv-file="${esc(f.id)}">查看</button>${r.canWrite ? `<button type="button" class="btn sm danger-text" data-lv-fdel="${esc(f.id)}">删除</button>` : ''}</div>`).join('') || '<p class="sub-t">尚无附件</p>'}</div>${r.canWrite ? `<label class="btn sm" style="margin-top:6px">上传附件<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden></label>` : ''}`;
+  container.querySelectorAll('[data-lv-file]').forEach(b => b.onclick = () => agAttachmentView((r.files || []).find(f => f.id === b.dataset.lvFile), base + '/' + b.dataset.lvFile, () => {}));
+  container.querySelectorAll('[data-lv-fdel]').forEach(b => b.onclick = () => confirmBox('删除此附件？', async () => { await api('DELETE', base + '/' + b.dataset.lvFdel); docAttachInline(container, col, id); }));
+  const inp = container.querySelector('input[type=file]');
+  if (inp) inp.onchange = async e => {
+    const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+    if (files.length + (r.files || []).length > 6) return toast('附件总数不能超过 6 个', 'error');
+    try {
+      const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+      const batch = []; for (const f of files) batch.push({ name: f.name, data: isPdf(f) ? await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.onerror = rej; rd.readAsDataURL(f); }) : await shrinkImage(f, 1600, 500000) });
+      await api('POST', base, { files: batch, idempotencyKey: (typeof safeUUID === 'function' ? safeUUID() : crypto.randomUUID()) });
+      toast('已上传附件'); docAttachInline(container, col, id);
+    } catch (err) { toast(err.message, 'error'); }
+  };
+}
+// Fork (req 10): leave detail — datetime range, deputy, approval progress and attachments all on one screen.
+function leaveView(l) {
+  const dt = v => v ? esc(String(v).slice(0, 16).replace('T', ' ')) : '';
+  openModal(modalHead('请假详情 · ' + esc(l.no || '')) + `<div class="m-body">
+    <p><b>${esc(l.empName)}</b> ${esc(l.dept || '')} · ${badge(l.type, 'blue plain')} · ${badge(l.status, l.status === '已批准' ? 'green' : l.status === '已驳回' ? 'red' : 'orange')}</p>
+    <p>${l.startAt ? dt(l.startAt) + ' ~ ' + dt(l.endAt) : esc(l.startDate) + ' ~ ' + esc(l.endDate)} · ${l.days} 天${l.hours ? '（' + l.hours + ' 小时）' : ''}</p>
+    ${l.deputyName ? `<p>代理人：${esc(l.deputyName)}</p>` : ''}
+    <p>事由：${esc(l.reason || '-')}</p>
+    <h4 style="margin:10px 0 4px">签核进度</h4>${approvalProgressHtml(l.approval)}
+    <h4 style="margin:10px 0 4px">附件</h4><div id="lvAttach"></div>
+  </div><div class="m-foot"><button class="btn" data-act="closeModal">关闭</button></div>`, 'lg');
+  docAttachInline($('#lvAttach'), 'leaves', l.id);
+}
 function renderLeaves(hrBody,self=false){
   const on=(db.employees||[]).filter(e=>e.status!=='离职');
     const lvs = (db.leaves || []).filter(l=>!self || l.creatorId===ME.id);
     const lf = [{key:'status', label:'全部状态', options:['待审批', '已批准', '已驳回'], test:(l, v) => l.status === v}];
-    hrBody.innerHTML = `<div class="card">${toolbar('leaveList', {placeholder:'搜索员工姓名 / 类型 / 事由', filters:lf, buttons:`<button class="btn primary" id="lvAddBtn">${ic('plus')}发起请假申请</button>`})}<div id="list-leaveList"></div></div>`;
+    const curStep = l => l.approval && Array.isArray(l.approval.steps) ? l.approval.steps[l.approval.current] : null;
+    const canActLeave = l => l.status === '待审批' && !self && (curStep(l) && Array.isArray(curStep(l).approvers) && curStep(l).approvers.length ? (curStep(l).approvers.includes(ME.username) || isAdmin()) : can('hr'));
+    const flowBtns = (typeof guardAdmin === 'function' && guardAdmin() && !self) ? `<button class="btn" id="lvFlowBtn">工时与审批设置</button>` : '';
+    hrBody.innerHTML = `<div class="card">${toolbar('leaveList', {placeholder:'搜索员工姓名 / 类型 / 事由', filters:lf, buttons:`${flowBtns}<button class="btn primary" id="lvAddBtn">${ic('plus')}发起请假申请</button>`})}<div id="list-leaveList"></div></div>`;
     mountList('leaveList', {rows:() => lvs, search:l => (l.no || '') + l.empName + l.type + (l.reason || ''), filters:lf, empty:'暂无请假记录，点击右上角「发起请假申请」提交', columns:[
       {t:'单号', r:l => `<b>${esc(l.no || '-')}</b>`},
       {t:'员工', r:l => `<b>${esc(l.empName)}</b><div class="sub-t">${esc(l.dept || '')}</div>`},
       {t:'类型', r:l => badge(l.type, 'blue plain')},
-      {t:'起止日期', r:l => `${esc(l.startDate)} ~ ${esc(l.endDate)}`, s:l => l.startDate},
-      {t:'天数', cls:'num', r:l => l.days + ' 天'},
-      {t:'请假事由', r:l => esc(l.reason || '-')},
-      {t:'状态 / 审批', r:l => badge(l.status, l.status === '已批准' ? 'green' : l.status === '已驳回' ? 'red' : 'orange') + (l.approver ? `<div class="sub-t">${esc(l.approver)}${l.approveNote ? ' · ' + esc(l.approveNote) : ''}</div>` : '')},
-      {t:'操作', r:l => `<div class="ops">${l.status === '待审批' && !self && can('hr') ? `<button class="tbtn primary" data-lv-ok="${l.id}">批准</button><button class="tbtn danger-text" data-lv-no="${l.id}">驳回</button>` : ''}${(!self && can('hr')) || l.creatorId===ME.id && l.status === '待审批' ? `<button class="tbtn danger-text" data-lv-del="${l.id}">删除</button>` : ''}</div>`}
+      {t:'起止', r:l => l.startAt ? `${esc(String(l.startAt).slice(0,16).replace('T',' '))}<div class="sub-t">~ ${esc(String(l.endAt).slice(0,16).replace('T',' '))}</div>` : `${esc(l.startDate)} ~ ${esc(l.endDate)}`, s:l => l.startAt || l.startDate},
+      {t:'时长', cls:'num', r:l => `${l.days} 天${l.hours ? `<div class="sub-t">${l.hours} 小时</div>` : ''}`},
+      {t:'代理人', r:l => esc(l.deputyName || '-')},
+      {t:'状态 / 签核', r:l => badge(l.status, l.status === '已批准' ? 'green' : l.status === '已驳回' ? 'red' : 'orange') + (l.approval && l.approval.steps && l.approval.steps.length ? `<div class="sub-t">第 ${Math.min(l.approval.current + 1, l.approval.steps.length)}/${l.approval.steps.length} 关${curStep(l) ? '：' + esc(curStep(l).name) : ''}</div>` : l.approver ? `<div class="sub-t">${esc(l.approver)}${l.approveNote ? ' · ' + esc(l.approveNote) : ''}</div>` : '')},
+      {t:'操作', r:l => `<div class="ops"><button class="tbtn" data-lv-view="${l.id}">详情</button>${canActLeave(l) ? `<button class="tbtn primary" data-lv-ok="${l.id}">批准</button><button class="tbtn danger-text" data-lv-no="${l.id}">驳回</button>` : ''}${(!self && can('hr')) || l.creatorId===ME.id && l.status === '待审批' ? `<button class="tbtn danger-text" data-lv-del="${l.id}">删除</button>` : ''}</div>`}
     ]});
     $('#lvAddBtn').onclick = () => {
       const opts = (self ? [] : on).map(e => [e.id, `${e.name}${e.dept ? ' · ' + e.dept : ''}`]);
+      const depOpts = on.map(e => [e.id, `${e.name}${e.dept ? ' · ' + e.dept : ''}`]);
       formModal({
-        title:'发起请假申请', data:{ empId: opts[0] ? opts[0][0] : '', type:'事假', startDate:today(), endDate:today(), days:1 },
+        title:'发起请假申请', data:{ empId: opts[0] ? opts[0][0] : '', type:'事假', startAt:today()+'T09:00', endAt:today()+'T18:00', deputyId:'' },
         fields:[
           ...(opts.length ? [{n:'empId', l:'请假员工', type:'search', opts, req:1, ph:'输入姓名 / 部门筛选'}] : [{n:'empName', l:'请假人姓名', req:1, def:ME.name}]),
           {n:'type', l:'请假类型', type:'select', opts:['事假', '病假', '年假', '调休', '婚产假', '其他'], req:1},
-          {n:'startDate', l:'开始日期', type:'date', req:1}, {n:'endDate', l:'结束日期', type:'date', req:1},
-          {n:'days', l:'请假天数（支持 0.5）', type:'number', req:1},
+          {n:'startAt', l:'开始时间', type:'datetime-local', req:1}, {n:'endAt', l:'结束时间', type:'datetime-local', req:1},
+          {n:'deputyId', l:'代理人（选填）', type:'search', opts:[['','不指定'], ...depOpts], ph:'输入姓名筛选'},
           {n:'reason', l:'请假事由', type:'textarea', req:1, span:1}
         ],
         onSubmit: v => mutate('POST', '/api/leaves', v, '请假申请已提交，等待审批')
       });
+      // Live preview of the computed days/hours by the work schedule.
+      const mf = $('#mform'); if (mf) { const prev = document.createElement('p'); prev.className = 'sub-t'; prev.style.gridColumn = '1 / -1';
+        const upd = () => { const s = mf.querySelector('[name=startAt]')?.value, e = mf.querySelector('[name=endAt]')?.value, r = leaveHoursPreview(s, e); prev.textContent = r.hours > 0 ? `预估 ${r.days} 天（${r.hours} 小时），依工时设置换算，实际以提交后为准` : '请选择在上班时段内的起止时间'; };
+        mf.appendChild(prev); mf.querySelector('[name=startAt]')?.addEventListener('input', upd); mf.querySelector('[name=endAt]')?.addEventListener('input', upd); upd(); }
     };
+    if ($('#lvFlowBtn')) $('#lvFlowBtn').onclick = () => workHoursFlowModal();
     hrBody.addEventListener('click', e => {
+      const vw = e.target.closest('[data-lv-view]');
+      if (vw) { const l = (db.leaves || []).find(x => x.id === vw.dataset.lvView); if (l) leaveView(l); return; }
       const ok = e.target.closest('[data-lv-ok]');
-      if (ok) { formModal({ title:'批准请假申请', fields:[{n:'note', l:'审批意见（选填）', span:1}], okText:'确认批准', onSubmit: v => mutate('POST', `/api/leaves/${ok.dataset.lvOk}/approve`, v, '已批准请假') }); return; }
+      if (ok) { formModal({ title:'批准请假申请', fields:[{n:'note', l:'审批意见（选填）', span:1}], okText:'确认批准', onSubmit: v => mutate('POST', `/api/leaves/${ok.dataset.lvOk}/approve`, v, '已提交审批意见') }); return; }
       const no = e.target.closest('[data-lv-no]');
       if (no) { formModal({ title:'驳回请假申请', fields:[{n:'note', l:'驳回原因', req:1, span:1}], okText:'确认驳回', onSubmit: v => mutate('POST', `/api/leaves/${no.dataset.lvNo}/reject`, v, '已驳回请假') }); return; }
       const dl = e.target.closest('[data-lv-del]');
       if (dl) confirmBox('删除这条请假记录吗？', () => mutate('DELETE', '/api/leaves/' + dl.dataset.lvDel, undefined, '请假记录已删除'));
     });
+}
+// Fork (req 10/15): admin modal to configure work hours + leave/overtime approval flow.
+function workHoursFlowModal() {
+  const w = workHoursUi(), flow = (db.settings && db.settings.leaveFlow) || {};
+  const dows = [['1','一'],['2','二'],['3','三'],['4','四'],['5','五'],['6','六'],['0','日']];
+  openModal(modalHead('工时与请假／加班审批设置') + `<form id="whForm" class="m-body form-grid">
+    <label class="field"><span>每日工时（小时）</span><input name="perDay" type="number" step="0.5" value="${w.perDay}"></label>
+    <label class="field"><span>上班时间</span><input name="start" type="time" value="${w.start}"></label>
+    <label class="field"><span>下班时间</span><input name="end" type="time" value="${w.end}"></label>
+    <label class="field"><span>午休开始</span><input name="lunchStart" type="time" value="${w.lunchStart}"></label>
+    <label class="field"><span>午休结束</span><input name="lunchEnd" type="time" value="${w.lunchEnd}"></label>
+    <label class="field"><span>上班弹性（分钟）</span><input name="flexIn" type="number" value="${w.flexIn}"></label>
+    <label class="field"><span>下班弹性（分钟）</span><input name="flexOut" type="number" value="${w.flexOut}"></label>
+    <div class="field span2"><span>工作日</span><div class="multi-choices">${dows.map(([v,t])=>`<label><input type="checkbox" name="workdays" value="${v}" ${w.workdays.includes(+v)?'checked':''}> ${t}</label>`).join(' ')}</div></div>
+    <label class="field span2"><span>请假／加班 人资审批人（账号，逗号分隔）</span><input name="hr" value="${esc((flow.hr||[]).join(','))}" placeholder="可留空"></label>
+    <label class="field span2"><span>请假／加班 总经理审批人（账号，逗号分隔）</span><input name="gm" value="${esc((flow.gm||[]).join(','))}" placeholder="可留空；留空则不设该关"></label>
+  </form><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="whSave">保存</button></div>`, 'lg');
+  $('#whSave').onclick = async () => {
+    const f = $('#whForm');
+    const workdays = [...f.querySelectorAll('[name=workdays]:checked')].map(x => +x.value);
+    try {
+      await api('PUT', '/api/settings/work-hours', { perDay:+f.perDay.value, start:f.start.value, end:f.end.value, lunchStart:f.lunchStart.value, lunchEnd:f.lunchEnd.value, flexIn:+f.flexIn.value, flexOut:+f.flexOut.value, workdays });
+      await api('PUT', '/api/settings/leave-flow', { hr:f.hr.value, gm:f.gm.value });
+      await reload(); toast('工时与审批设置已保存'); closeModal(); render();
+    } catch (err) { toast(err.message, 'error'); }
+  };
 }
 function pageMyLeaves(){ $('#view').innerHTML=pageHead('我的请假','提交申请、查看审批结果')+'<div id="myLeaveBody"></div>';renderLeaves($('#myLeaveBody'),true); }
 function pageEmployees() {

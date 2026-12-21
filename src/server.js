@@ -5185,7 +5185,11 @@ function visibleData(ctx) {
   }
   for(const col of ['sales','purchases','salesReturns','purchaseReturns','stockDocs','stockLogs','contracts'])data[col]=data[col].filter(o=>pmBusinessVisible(ctx,o));
   data.repairTechnicians=any('sales','inv.out','finance')?listV('employees').map(({id,name,no,status})=>({id,name,no,status})):[];
-  data.leaves = data.leaves.filter(l=>P.has('hr') || l.creatorId===ctx.user.id);
+  // Fork (req 10): HR sees all; others see their own, ones they are deputy/subject for, and ones awaiting their approval.
+  data.leaves = data.leaves.filter(l => P.has('hr') || l.creatorId === ctx.user.id
+    || (l.empId && get('employees', l.empId)?.userId === ctx.user.id)
+    || (l.deputyId && get('employees', l.deputyId)?.userId === ctx.user.id)
+    || (l.approval && Array.isArray(l.approval.steps) && l.approval.steps.some(s => (s.approvers || []).includes(ctx.user.username))));
   data.projects = data.projects.filter(p => !p.pmVersion || pmCanSee(ctx, p)).map(p => pmMaskProject(ctx, p));
   data.outsourceOrders=data.outsourceOrders.filter(o=>productionOwn(ctx,o)).map(o=>maskOutsource(ctx,o));
   data.productionOrders = data.productionOrders.filter(o => productionOwn(ctx, o)).map(o => maskProduction(ctx, o));
@@ -9966,6 +9970,37 @@ route('PUT', '/api/settings/expense-flow', ctx => {
   audit(ctx, '修改报销审批流程', `财务 ${flow.finance.length} 人，总经理 ${flow.gm.length} 人，默认抄送 ${flow.cc.length} 人`);
   return { ok: true, expenseFlow: flow };
 }, { perm: 'exp.flow' });
+// Fork (req 10/15): leave & overtime multi-level approval flow (dept head → HR → GM). Admin-only.
+route('PUT', '/api/settings/leave-flow', ctx => {
+  const b = ctx.body || {}, s = getMeta('settings', {});
+  const names = x => [...new Set((Array.isArray(x) ? x : String(x || '').split(/[,，\s]+/)).map(v => String(v).trim()).filter(Boolean))].slice(0, 20);
+  const heads = {};
+  if (b.deptHeads && typeof b.deptHeads === 'object') { for (const [dept, who] of Object.entries(b.deptHeads)) { const d = str(dept, 32), n = names(who); if (d && n.length) heads[d] = n; } }
+  const modes = {};
+  for (const k of ['dept', 'hr', 'gm']) modes[k] = (b.modes && b.modes[k]) === 'any' ? 'any' : 'all';
+  const flow = { deptHeads: heads, hr: names(b.hr), gm: names(b.gm), modes };
+  s.leaveFlow = flow; setMeta('settings', s);
+  audit(ctx, '修改请假/加班审批流程', `人资 ${flow.hr.length} 人，总经理 ${flow.gm.length} 人`);
+  return { ok: true, leaveFlow: flow };
+}, { admin: true });
+// Fork (req 10/15): work-hours config (daily window, lunch, workdays, flex) for leave hours and attendance.
+route('PUT', '/api/settings/work-hours', ctx => {
+  const b = ctx.body || {}, s = getMeta('settings', {});
+  const hhmmOk = t => /^\d{1,2}:\d{2}$/.test(String(t || ''));
+  const cur = s.workHours || {};
+  const pick = (v, def) => hhmmOk(v) ? v : (hhmmOk(cur[def]) ? cur[def] : def === 'start' ? '09:00' : def === 'end' ? '18:00' : def === 'lunchStart' ? '12:00' : '13:00');
+  const w = {
+    perDay: Number(b.perDay) > 0 && Number(b.perDay) <= 24 ? round2(Number(b.perDay)) : (Number(cur.perDay) || 8),
+    start: pick(b.start, 'start'), end: pick(b.end, 'end'),
+    lunchStart: pick(b.lunchStart, 'lunchStart'), lunchEnd: pick(b.lunchEnd, 'lunchEnd'),
+    workdays: Array.isArray(b.workdays) ? [...new Set(b.workdays.map(Number).filter(d => d >= 0 && d <= 6))] : (cur.workdays || [1, 2, 3, 4, 5]),
+    flexIn: Math.max(0, Math.min(240, Number(b.flexIn) || 0)),
+    flexOut: Math.max(0, Math.min(240, Number(b.flexOut) || 0)),
+  };
+  s.workHours = w; setMeta('settings', s);
+  audit(ctx, '修改工时设置', `每日 ${w.perDay} 小时，上班 ${w.start}-${w.end}`);
+  return { ok: true, workHours: w };
+}, { admin: true });
 route('POST', '/api/settings/notify/test', async ctx => {
   const b = ctx.body || {}, conf = notifyConf();
   const hookUrl = str((b.webhook && b.webhook.url) || b.url, 500);
@@ -12039,6 +12074,83 @@ route('DELETE', '/api/attendance/:id', ctx => tx(() => {
 }), { perm: 'hr' });
 /* ---------- #196 请假申请与审批 ---------- */
 const LEAVE_TYPES = ['事假', '病假', '年假', '调休', '婚产假', '其他'];
+// Fork (req 10/15): shared work-hours config — used by leave hour conversion and attendance.
+function workHoursConf() {
+  const w = getMeta('settings', {}).workHours || {};
+  const hhmmOk = t => /^\d{1,2}:\d{2}$/.test(t);
+  return {
+    perDay: Number(w.perDay) > 0 ? Number(w.perDay) : 8,
+    start: hhmmOk(w.start) ? w.start : '09:00',
+    end: hhmmOk(w.end) ? w.end : '18:00',
+    lunchStart: hhmmOk(w.lunchStart) ? w.lunchStart : '12:00',
+    lunchEnd: hhmmOk(w.lunchEnd) ? w.lunchEnd : '13:00',
+    workdays: Array.isArray(w.workdays) && w.workdays.length ? w.workdays.map(Number).filter(d => d >= 0 && d <= 6) : [1, 2, 3, 4, 5],
+    flexIn: Number(w.flexIn) || 0,
+    flexOut: Number(w.flexOut) || 0,
+  };
+}
+// Fork (req 10): convert a [startAt,endAt] datetime range into leave hours/days honoring the work
+// schedule (workdays, daily window, lunch). A full workday = conf.perDay hours.
+function leaveHours(startAt, endAt) {
+  const conf = workHoursConf();
+  const s = new Date(startAt), e = new Date(endAt);
+  if (isNaN(s) || isNaN(e) || !(e > s)) return { hours: 0, days: 0 };
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const dayStart = toMin(conf.start), dayEnd = toMin(conf.end), lunchS = toMin(conf.lunchStart), lunchE = toMin(conf.lunchEnd);
+  const lunch = Math.max(0, Math.min(dayEnd, lunchE) - Math.max(dayStart, lunchS));
+  const workMinPerDay = Math.max(1, (dayEnd - dayStart) - lunch);
+  let totalMin = 0;
+  const atMin = (d, m) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setMinutes(m); return x.getTime(); };
+  const d0 = new Date(s); d0.setHours(0, 0, 0, 0);
+  const dN = new Date(e); dN.setHours(0, 0, 0, 0);
+  for (let d = d0; d <= dN; d = new Date(d.getTime() + 86400000)) {
+    if (!conf.workdays.includes(d.getDay())) continue;
+    const segS = Math.max(s.getTime(), atMin(d, dayStart)), segE = Math.min(e.getTime(), atMin(d, dayEnd));
+    if (!(segE > segS)) continue;
+    let mins = (segE - segS) / 60000;
+    mins -= Math.max(0, Math.min(segE, atMin(d, lunchE)) - Math.max(segS, atMin(d, lunchS))) / 60000;
+    totalMin += Math.max(0, mins);
+  }
+  return { hours: round2(totalMin / 60), days: round2(totalMin / workMinPerDay) };
+}
+// Fork (req 10/15): generic multi-level approval advance over o.approval={steps:[{name,approvers,mode,status,acted}],current}.
+// Returns 'approved' | 'rejected' | 'pending'; mutates o.approval. Caller sets the document status/fields.
+function advanceApproval(ctx, o, pass, perm) {
+  const ap = o.approval;
+  if (!ap || !Array.isArray(ap.steps) || !ap.steps.length) return pass ? 'approved' : 'rejected';
+  const step = ap.steps[ap.current] || fail('审批流程已结束');
+  const me = ctx.user.username;
+  const allowed = ctx.user.role === 'admin' || (step.approvers || []).includes(me) || (!(step.approvers || []).length && (!perm || ctx.perms.has(perm)));
+  if (!allowed) fail('当前审批节点不是你，不能处理', 403);
+  step.acted = Array.isArray(step.acted) ? step.acted : [];
+  if (step.acted.some(x => x.by === me)) fail('这一步你已经处理过了');
+  const comment = str(ctx.body.comment || ctx.body.reason || ctx.body.note, 300);
+  step.acted.push({ by: me, name: ctx.user.name, at: new Date().toISOString(), pass: !!pass, comment });
+  if (!pass) { step.status = '已驳回'; return 'rejected'; }
+  const passed = step.acted.filter(x => x.pass).length, need = (step.approvers || []).length || 1;
+  if (!(step.mode === 'any' ? passed >= 1 : passed >= need)) { step.status = '审批中'; return 'pending'; }
+  step.status = '已通过'; ap.current++;
+  return ap.current >= ap.steps.length ? 'approved' : 'pending';
+}
+const approverNames = ap => (ap && Array.isArray(ap.steps) ? ap.steps : []).map(s => (s.acted || []).filter(x => x.pass).map(x => x.name).join('、')).filter(Boolean).join(' → ');
+// Fork (req 10): multi-level leave approval from settings.leaveFlow; null => legacy single HR-perm approval.
+function buildLeaveApproval(rec, user) {
+  const flow = getMeta('settings', {}).leaveFlow || {};
+  const namesOf = x => (Array.isArray(x) ? x : String(x || '').split(/[,，\s]+/)).map(s => String(s).trim()).filter(Boolean);
+  const modes = flow.modes || {};
+  const mk = (name, who, modeKey) => { const names = [...new Set(namesOf(who))].filter(n => n !== user.username); return names.length ? { name, approvers: names, mode: modes[modeKey] === 'any' ? 'any' : 'all', status: '待审批', acted: [] } : null; };
+  const steps = [];
+  const head = mk('部门主管', flow.deptHeads && flow.deptHeads[rec.dept], 'dept'); if (head) steps.push(head);
+  const hr = mk('人资', flow.hr, 'hr'); if (hr) steps.push(hr);
+  const gm = mk('总经理', flow.gm, 'gm'); if (gm) steps.push(gm);
+  return steps.length ? { steps, current: 0 } : null;
+}
+function leaveStepPerm(ctx) {
+  if (ctx.perms.has('hr')) return null;
+  const o = get('leaves', ctx.params.id), step = o && o.approval && Array.isArray(o.approval.steps) ? o.approval.steps[o.approval.current] : null;
+  if (step && (step.approvers || []).includes(ctx.user.username)) return null;
+  return 'hr';
+}
 route('POST', '/api/leaves', ctx => tx(() => {
   if(!enabledModules().includes('hr')) fail('人事模块未启用',403);
   const b = ctx.body || {};
@@ -12048,34 +12160,62 @@ route('POST', '/api/leaves', ctx => tx(() => {
   const empId = emp ? emp.id : '';
   const empName = emp ? emp.name : (str(b.empName, 40) || ctx.user.name);
   const type = LEAVE_TYPES.includes(b.type) ? b.type : '事假';
-  const startDate=b.startDate??today(),endDate=b.endDate??startDate;
-  if(!isDate(startDate)||!isDate(endDate)||endDate<startDate)fail('请核对请假起止日期');
+  // Fork (req 10): prefer a datetime range [startAt,endAt] → auto-compute days/hours by work schedule.
+  const tsOk = v => typeof v === 'string' && !isNaN(Date.parse(v));
+  let startDate, endDate, days, hours, startAt = '', endAt = '';
+  if (tsOk(b.startAt) && tsOk(b.endAt)) {
+    if (Date.parse(b.endAt) <= Date.parse(b.startAt)) fail('请假结束时间要晚于开始时间');
+    startAt = new Date(b.startAt).toISOString(); endAt = new Date(b.endAt).toISOString();
+    startDate = startAt.slice(0, 10); endDate = endAt.slice(0, 10);
+    const r = leaveHours(startAt, endAt);
+    if (!(r.hours > 0)) fail('这段时间不在上班时段内，请假时数为 0');
+    hours = r.hours; days = r.days;
+  } else {
+    startDate = b.startDate ?? today(); endDate = b.endDate ?? startDate;
+    if(!isDate(startDate)||!isDate(endDate)||endDate<startDate)fail('请核对请假起止日期');
+    const spanDays=(Date.parse(endDate)-Date.parse(startDate))/86400000+1;
+    days=Number(b.days??spanDays);
+    if(!Number.isFinite(days)||days<0.5||days>spanDays||round2(days)!==days)fail('请假天数须在半天和起止日期总天数之间');
+    hours = round2(days * workHoursConf().perDay);
+  }
   if(emp?.joinDate&&startDate<emp.joinDate)fail('请假不能早于入职日');
-  const spanDays=(Date.parse(endDate)-Date.parse(startDate))/86400000+1;
-  const days=Number(b.days??spanDays);
-  if(!Number.isFinite(days)||days<0.5||days>spanDays||round2(days)!==days)fail('请假天数须在半天和起止日期总天数之间');
+  // Fork (req 10): optional deputy (代理人) during the leave.
+  let deputyId = '', deputyName = '';
+  if (b.deputyId) { const dep = get('employees', str(b.deputyId, 64)) || fail('代理人不存在', 404); deputyId = dep.id; deputyName = dep.name; }
   const rec = {
     id: uid(), no:nextNo({prefix:'QJ',col:'leaves'}),
     empId, empName, dept: emp ? (emp.dept || '') : '', type, startDate, endDate, days,
+    ...(startAt ? { startAt, endAt } : {}), hours, deputyId, deputyName,
     reason: str(b.reason, 300) || fail('请填写请假事由'),
     status: '待审批', creator: ctx.user.name, creatorId: ctx.user.id, createdAt: new Date().toISOString()
   };
+  const approval = buildLeaveApproval(rec, ctx.user);
+  if (approval) rec.approval = approval;
   put('leaves', rec); audit(ctx, '提交请假申请', `${empName} ${type} ${days}天`); return rec;
 }));
 route('POST', '/api/leaves/:id/approve', ctx => tx(() => {
   const o = get('leaves', ctx.params.id) || fail('请假单不存在', 404);
   if (o.status !== '待审批') fail('该请假单已处理');
-  if(o.creatorId===ctx.user.id||o.empId&&get('employees',o.empId)?.userId===ctx.user.id)fail('请由其他人事人员审批本人申请',403);
+  const isSelf = o.creatorId===ctx.user.id || (o.empId && get('employees',o.empId)?.userId===ctx.user.id);
+  if (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) {
+    if (isSelf && ctx.user.role !== 'admin') fail('不能审批本人申请', 403);
+    const r = advanceApproval(ctx, o, true, 'hr');
+    if (r === 'approved') { o.status = '已批准'; o.approver = approverNames(o.approval); o.approvedAt = new Date().toISOString(); }
+    put('leaves', o); audit(ctx, '批准请假', `${o.empName} ${o.type}（${r === 'approved' ? '已批准' : '审批中'}）`); return o;
+  }
+  if(isSelf)fail('请由其他人事人员审批本人申请',403);
   o.status = '已批准'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.approveNote = str((ctx.body || {}).note, 200);
   put('leaves', o); audit(ctx, '批准请假', `${o.empName} ${o.type} ${o.days}天`); return o;
-}), { perm: 'hr' });
+}), { perm: leaveStepPerm });
 route('POST', '/api/leaves/:id/reject', ctx => tx(() => {
   const o = get('leaves', ctx.params.id) || fail('请假单不存在', 404);
   if (o.status !== '待审批') fail('该请假单已处理');
-  if(o.creatorId===ctx.user.id||o.empId&&get('employees',o.empId)?.userId===ctx.user.id)fail('请由其他人事人员审批本人申请',403);
-  o.status = '已驳回'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.approveNote = str((ctx.body || {}).note, 200);
+  const isSelf = o.creatorId===ctx.user.id || (o.empId && get('employees',o.empId)?.userId===ctx.user.id);
+  if(isSelf && ctx.user.role!=='admin')fail('请由其他人审批本人申请',403);
+  if (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) advanceApproval(ctx, o, false, 'hr');
+  o.status = '已驳回'; o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.approveNote = str((ctx.body || {}).note || (ctx.body || {}).reason, 200);
   put('leaves', o); audit(ctx, '驳回请假', `${o.empName} ${o.type} ${o.days}天`); return o;
-}), { perm: 'hr' });
+}), { perm: leaveStepPerm });
 route('DELETE', '/api/leaves/:id', ctx => tx(() => {
   const o = get('leaves', ctx.params.id) || fail('请假单不存在', 404);
   if (!ctx.perms.has('hr') && !(o.creatorId === ctx.user.id && o.status === '待审批')) fail('无权删除该请假单', 403);
