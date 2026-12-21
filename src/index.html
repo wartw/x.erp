@@ -4765,7 +4765,7 @@ function checkOpen(id) {
       <td class="num">${blind?'盲盘':curBook(l)}${!blind&&stockText(p, curBook(l)) ? `<div class="sub-t">${esc(stockText(p, curBook(l)))}</div>` : ''}${changed ? `<div class="sub-t" title="创建盘点单时的账面数">建单时 ${l.book}</div>` : ''}</td>
       <td>${canCount(l) ? `<input inputmode="${(p.units || []).length ? 'text' : p.dec ? 'decimal' : 'numeric'}" data-pid="${l.productId}" value="${esc(counts[l.productId])}" ${(p.units || []).length ? `placeholder="如 2${esc(p.units[0].name)}3" title="可按 ${esc(unitsOf(p).map(u => u.name).join(' / '))} 录入，例如 2${esc(p.units[0].name)}3 = ${2 * p.units[0].rate + 3}"` : ''}><div class="sub-t ck-u"></div>` : l.counted == null ? '<span class="sub-t">未盘</span>' : l.counted + (stockText(p, l.counted) ? `<div class="sub-t">${esc(stockText(p, l.counted))}</div>` : '')}</td>
       <td class="num ck-d"></td>${mo ? '<td class="num ck-a"></td>' : ''}</tr>`; }).join('')}</tbody></table></div>
-    <div class="o-total" id="ckSum"></div></div>
+    <div class="o-total" id="ckSum"></div>${typeof attachBox==='function'?attachBox('checkDocs', o.id):''}</div>
   <div class="m-foot">${can('inv.print') ? `<button class="btn" style="margin-right:auto" data-act="checkPrint" data-id="${o.id}">${ic('printer')}打印</button>` : '<span style="margin-right:auto"></span>'}
     <button class="btn" data-act="closeModal">关闭</button>${editable ? '<button class="btn" id="ckSave">保存</button>' : ''}${o.status === '盘点中' && can('inv.checkpost') ? `<button class="btn primary" id="ckPost">${ic('check')}审核生效</button>` : ''}</div>`, 'lg');
   const tb = $('#ckRows');
@@ -10576,7 +10576,7 @@ async function billView(id) {
   openModal(`${modalHead('快递账单 · ' + b.no + ' ' + badge(b.status, b.status === '草稿' ? 'orange' : 'green'))}<div class="m-body">
     <p class="sub-t" style="margin-bottom:10px">${esc(carrierLabel(b.carrierId))}${b.period ? ' · 账期 ' + b.period : ''} · ${esc(b.fileName || '')} · 导入 ${esc(b.creator)} ${fmtTime(b.createdAt)}${b.confirmedBy ? ' · 确认 ' + esc(b.confirmedBy) + ' ' + fmtTime(b.confirmedAt) : ''}</p>
     <div class="grid g4" id="bSum" style="margin-bottom:12px"></div>
-    <div class="tabs" id="bTabs" style="margin-bottom:10px"></div><div class="table-wrap" id="bRows" style="max-height:48vh;overflow:auto"></div></div>
+    <div class="tabs" id="bTabs" style="margin-bottom:10px"></div><div class="table-wrap" id="bRows" style="max-height:48vh;overflow:auto"></div>${typeof attachBox==='function'?attachBox('shipBills', b.id):''}</div>
     <div class="m-foot" style="flex-wrap:wrap"><span style="margin-right:auto;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="bExp">${ic('download')}导出明细</button>
       ${draft ? `<button class="btn" style="color:var(--red)" id="bDel">删除账单</button><button class="btn" id="bAllOk">本页差异全部认可</button>` : ''}${b.status === '已确认' && can('ship.bill') ? '<button class="btn" id="bUndo">撤销确认</button>' : ''}</span>
       ${draft && shipOnFinance() ? `<label class="chk"><input type="checkbox" id="bFin" checked>认可的金额记一笔「快递费」支出</label>` : ''}
@@ -11606,7 +11606,7 @@ function exportPlotsKml(list, fileName = 'xerp-地块导出.kml') {
 let farmLogEditor=null;
 function farmLogDetail(id){
   const l=(db.farmLogs||[]).find(x=>x.id===id);if(!l)return;
-  openModal(modalHead('农事记录 · '+esc(l.date))+'<div class="m-body"><h3>'+esc(l.task)+'</h3><p>'+esc([l.plotName,l.crop,l.project,l.owner].filter(Boolean).join(' · '))+'</p><p>'+esc(l.note||'')+'</p><p>面积：'+num(l.areaMu||0)+' 亩；用工成本：'+money(l.laborCost||0)+'</p>'+(l.photos||[]).map(src=>'<img style="max-width:100%" src="'+esc(src)+'">').join('')+'</div>');
+  openModal(modalHead('农事记录 · '+esc(l.date))+'<div class="m-body"><h3>'+esc(l.task)+'</h3><p>'+esc([l.plotName,l.crop,l.project,l.owner].filter(Boolean).join(' · '))+'</p><p>'+esc(l.note||'')+'</p><p>面积：'+num(l.areaMu||0)+' 亩；用工成本：'+money(l.laborCost||0)+'</p>'+(l.photos||[]).map(src=>'<img style="max-width:100%" src="'+esc(src)+'">').join('')+(typeof attachBox==='function'?attachBox('farmLogs',l.id):'')+'</div>');
 }
 function farmLogOnDate(date){ui.agriTab='field';render();if(farmLogEditor)farmLogEditor([],date);}
 function renderAgriCalendar(body) {
@@ -13021,7 +13021,7 @@ function renderFieldPage(body) {
         <button class="btn primary" id="plActLog">${ic('plus')}登记农事</button>
         <button class="btn" id="plActEdit">编辑 / 重命名</button>
         <button class="btn danger-text" id="plActDel">删除地块</button>
-      </div>
+      </div>${typeof attachBox==='function'?attachBox('fieldPlots', pl.id):''}
     </div><div class="m-foot"><button class="btn" data-act="closeModal">关闭</button></div>`);
     $('#plQuickColSave').onclick = () => mutate('POST', '/api/field-plots/batch', { ids: [pl.id], color: $('#plQuickCol').value }, '地块颜色已更新');
     $('#plActLog').onclick = () => { closeModal(); openFarmLogModal(pl.id); };
@@ -17505,7 +17505,7 @@ function uxActions(){return {
   uxQuoteEdit:id=>{const q=byId(db.quotations,id),payload={partyId:q.customerId,...q,shippingFee:q.shippingFee??(q.shippingTax?.grossCents||0)/100,items:q.items.map(i=>({...i,qty:lineQty(i),price:linePrice(i),taxRate:i.tax?.rateBps==null?'':i.tax.rateBps/100})),taxMode:q.pricingVersion?'inclusive':'legacy'};orderModal('sales',null,null,{quote:true,quoteId:q.id,quoteVersion:q.version,validUntil:q.validUntil,seed:uxSeed('sales',payload)});},
   uxQuoteState:value=>{const[action,id]=split(value),q=byId(db.quotations,id);confirmBox('确认更新报价状态？',()=>mutate('POST',`/api/quotations/${id}/actions/${action}`,{version:q.version},'报价状态已更新'),{danger:false});},
   uxQuoteConfirm:id=>{const q=byId(db.quotations,id);formModal({title:'记录客户确认依据',fields:[{n:'confirmation',l:'确认依据（联系人、日期、确认方式等）',req:1}],onSubmit:v=>mutate('POST',`/api/quotations/${id}/actions/accept`,{...v,version:q.version},'报价已确认')});},
-  uxQuoteConvert:async id=>{const q=byId(db.quotations,id),r=await mutate('POST',`/api/quotations/${id}/actions/convert`,{version:q.version},'已转销售订单');if(r){ui.uxOrderMode='orders';render();orderView('sales',r.id);}},uxQuotePreview:id=>uxOverlay('报价单 '+byId(db.quotations,id).no,uxQuoteDetail(byId(db.quotations,id))),uxQuotePrint:id=>uxQuotePrint(byId(db.quotations,id)),
+  uxQuoteConvert:async id=>{const q=byId(db.quotations,id),r=await mutate('POST',`/api/quotations/${id}/actions/convert`,{version:q.version},'已转销售订单');if(r){ui.uxOrderMode='orders';render();orderView('sales',r.id);}},uxQuotePreview:id=>{const q=byId(db.quotations,id);if(!q)return;if(typeof attachBox!=='function')return uxOverlay('报价单 '+q.no,uxQuoteDetail(q));openModal(modalHead('报价单 '+esc(q.no))+'<div class="m-body">'+uxQuoteDetail(q)+attachBox('quotations',q.id)+'</div>','lg');},uxQuotePrint:id=>uxQuotePrint(byId(db.quotations,id)),
   uxMixed:value=>uxMixedPayment(...split(value))
 };}
 

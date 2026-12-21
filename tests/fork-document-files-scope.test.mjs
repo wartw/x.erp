@@ -23,3 +23,17 @@ test('attachments are scoped per document and per module', async t => {
   assert.equal((await h.ok('GET', `/api/document-files/sales/${soB.id}`)).files.length, 0, 'not visible on order B');
   assert.equal((await h.ok('GET', `/api/document-files/purchases/${po.id}`)).files.length, 0, 'not visible in the purchase module');
 });
+
+// Fork (req 12): every document that has its own detail page shows its own attachment area, and the
+// helper is always guarded with typeof (upstream tests run single view functions in isolation).
+test('document detail pages include a guarded per-document attachment area', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  const cols = ['productionOrders', 'stockDocs', 'transferDocs', 'glVouchers', 'purchaseRequests', 'shipments', 'grainDocs',
+    'repairOrders', 'engJobs', 'advances', 'checkDocs', 'shipBills', 'farmLogs', 'fieldPlots', 'quotations'];
+  for (const c of cols) assert.match(html, new RegExp(`attachBox\\('${c}',\\s*\\w+\\.id\\)`), `${c} detail page has an attachment area`);
+  const calls = html.match(/attachBox\('[a-zA-Z]+',/g) || [];
+  const guarded = html.match(/typeof attachBox\s*[!=]==\s*'function'/g) || [];
+  assert.ok(guarded.length >= calls.length, 'every attachBox call is guarded by typeof');
+  assert.match(html, /m\.querySelectorAll\('\[data-doc-attach\]'\)/, 'openModal mounts [data-doc-attach] placeholders');
+});
