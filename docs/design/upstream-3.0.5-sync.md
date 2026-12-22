@@ -38,7 +38,7 @@
 | #116 | 採購單列印/匯出帶商品圖、商品型錄圖匯出 | `4344875` | 可移植 | **完成**（exportProductsWithImages 帶圖導出、PO 帶圖列印；剔除同 commit 夾帶的 #109 1688 行情監控按鈕） |
 | #118 | 通用分類範本下載、預覽驗證批次匯入、安全批次刪除 | `4abcfda` | 可移植 | **完成**（import/batch-delete 路由與 UI；剔除同 commit 夾帶的 seed-33／migrate-legacy，屬 #121 尚未移植） |
 | #120 | 期初庫存計入期初結存（修正） | `73b9dac` | 修正 | **完成**（isOpeningLog：stockSummary/明細帳/總帳把期初庫存算期初結存不算本期入庫；上游測試依賴 fork 尚無的 buildMaterialDetailSummary，改用 fork 原始碼斷言測試） |
-| #121 | P0+P1 單租戶/行業預設通用化（33 類折疊、FX、電商、農務 docType） | `9042ecb` | 可移植 | 待評估 |
+| #121 | P0+P1 單租戶/行業預設通用化（33 類折疊、FX、電商、農務 docType） | `9042ecb` | 大雜燴（阻擋/重疊） | **暫緩**：經實試 cherry-pick（17 衝突）。招牌功能「工礦物資 33 大類行業預設」相依 `seedStandardCategories`/`migrateLegacyCategories`（`5861b88` #76/#77 的 33 層分類樹），fork 從未採用該分類模型（故 #118 當時即剔除 seed-33/migrate）；#121 只是重掛按鈕。其餘變更：GCash 種子（`activeCur==='PHP'`）與本 fork #98 的做法重疊、分類部分與 #118 重疊、電商跨境（Shopee/BigSeller）預設屬跨境匯入。抽取可移植殘餘（農務 docType 以 `hasMod('agri')` 過濾）價值低且硬解 17 衝突有回退 #98/#118 風險，故暫緩，已 abort 回 ee03157。 |
 | — | 241×93.1mm 三聯點陣紙 | `320a6ee` | 可移植（小） | **完成**（PAPERS.third／printStyle／pin-feed；補 fork 第三聯簽名欄 flex） |
 | — | 預設關閉公網 IPv6＋管理員 opt-in | `84c1420` | 安全 | **完成**（CLI_HOST/EXPLICIT_HOST、網路設定卡、/api/settings/network；剔除隨附的 config.cloud 與匿名統計卡；無 IPv6 環境的端到端測試自動略過） |
 | — | 大量 Codex 稽核修正（fix 類） | 多 | 修正 | 擇與 fork 不衝突者吸收 |
