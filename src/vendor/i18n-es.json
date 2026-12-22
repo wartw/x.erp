@@ -13694,5 +13694,15 @@
   "无需重复关联": "no hace falta vincular de nuevo",
   "发票追加关联订单": "Pedidos añadidos a la factura",
   "共关联": "vinculados en total",
-  "多笔订单共用同一张发票请直接追加关联到已有发票": "varios pedidos comparten una factura: añádelos a la factura existente"
+  "多笔订单共用同一张发票请直接追加关联到已有发票": "varios pedidos comparten una factura: añádelos a la factura existente",
+  "带图导出": "Exportar con imágenes",
+  "带图打印": "Imprimir con imágenes",
+  "商品带图导出": "Exportar productos con imágenes",
+  "带图": "con imágenes",
+  "带产品图": "con imágenes de producto",
+  "产品图片": "Imagen de producto",
+  "颜色": "Color",
+  "参考进价": "Coste de referencia",
+  "商品目录": "Catálogo de productos",
+  "导出日期": "Fecha de exportación"
 }

@@ -13697,5 +13697,15 @@
   "无需重复关联": "no need to link again",
   "发票追加关联订单": "Invoice order append",
   "共关联": "linking in total",
-  "多笔订单共用同一张发票请直接追加关联到已有发票": "multiple orders share one invoice — append them to the existing invoice"
+  "多笔订单共用同一张发票请直接追加关联到已有发票": "multiple orders share one invoice — append them to the existing invoice",
+  "带图导出": "Export with images",
+  "带图打印": "Print with images",
+  "商品带图导出": "Product export with images",
+  "带图": "with images",
+  "带产品图": "with product images",
+  "产品图片": "Product image",
+  "颜色": "Color",
+  "参考进价": "Reference cost",
+  "商品目录": "Product catalog",
+  "导出日期": "Export date"
 }
