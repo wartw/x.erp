@@ -10,7 +10,7 @@ const root = path.resolve(import.meta.dirname, '..'), HTML = fs.readFileSync(pat
 const boot = async (t, args = []) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-rcv-')), port = 36200 + Math.floor(Math.random() * 900), base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [path.join(root, 'src/server.js'), '--data', dir, '--port', String(port), '--host', '127.0.0.1', ...args], { stdio: 'ignore', env: { ...process.env, XERP_NO_DEMO: '1' } });
-  t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 100 }); });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/ping')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
   let tok = '';
   const raw = async (m, p, b, tk = tok) => { const r = await fetch(base + p, { method: m, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tk }, body: b && JSON.stringify(b) }); return { status: r.status, body: await r.json() }; };
@@ -64,6 +64,19 @@ test('closing a line short: payable amount, payment limit, editing remarks, undo
   assert.equal((await s.rcv(o, [[0, 10], [1, 1]])).status, 200);
   await s.ok('POST', `/api/orders/purchase/${o.id}/pay`, { amount: 540, date: '2026-12-18' });
 });
+test('taxed orders with line freight: tax and freight follow what arrived', async t => {
+  const s = await boot(t, ['--base-currency', 'TWD']), A = await s.prod('A');
+  const o = await s.order([{ productId: A.id, qty: 10, price: 105, taxRate: 5, deductible: true, shipMode: '空运', etaDate: '2026-12-01', freight: 100 }, { productId: A.id, qty: 5, price: 105, taxRate: 5, shipMode: '船运' }], { taxMode: 'inclusive' });
+  assert.ok(o.landedCost === 100 && o.landedMethod === 'line' && o.taxSummary.grossCents === 167500, JSON.stringify(o));
+  assert.equal((await s.ok('GET', '/api/orders/purchase/arrival-tracker')).rows[0].overdueLines, 1);
+  const r = await s.rcv(o, [[0, 4, '差额结案'], [1, 5]]); assert.equal(r.status, 200, JSON.stringify(r.body));
+  const now = await s.po(o);
+  // line 1: (1050 + 100) × 4/10 = 460; line 2: 525
+  assert.deepEqual(now.settled, { grossCents: 98500, taxCents: 4500 });
+  assert.equal(now.taxSummary.grossCents, 167500, 'the ordered amount stays on record');
+  assert.equal((await s.raw('POST', `/api/orders/purchase/${o.id}/pay`, { amount: 986, date: '2026-12-18' })).status, 400);
+  await s.ok('POST', `/api/orders/purchase/${o.id}/pay`, { amount: 985, date: '2026-12-18' });
+});
 test('a close waits for receipt approval, and money already paid blocks it', async t => {
   const s = await boot(t), A = await s.prod('A'), line = [{ productId: A.id, qty: 10, price: 50 }];
   const o = await s.order(line); await s.ok('PUT', '/api/settings', { docApprove: { in: true } });
@@ -80,7 +93,7 @@ test('a close waits for receipt approval, and money already paid blocks it', asy
   r = (await s.rcv(o, [[0, 5, '差额结案']])).body; await s.ok('POST', `/api/stockdocs/${r.doc.id}/approve`, {});
   now = await s.po(o); assert.ok(now.status === '已入库' && now.items[0].lineClosed);
 });
-test('needs stock-in permission, hides prices, and taxed orders are not closed by line', async t => {
+test('needs stock-in permission, hides prices, and records differences', async t => {
   const s = await boot(t), A = await s.prod('A'), o = await s.order([{ productId: A.id, qty: 10, price: 50 }]);
   for (const [u, perms] of [['buy', ['purchase', 'prod.view']], ['store', ['inv.view', 'inv.in', 'prod.view']]]) {
     const role = await s.ok('POST', '/api/roles', { name: u, perms }); await s.ok('POST', '/api/users', { username: u + 'er', name: u, password: 'pass12345', roleId: role.id });
@@ -92,6 +105,5 @@ test('needs stock-in permission, hides prices, and taxed orders are not closed b
   assert.doesNotMatch(JSON.stringify(r.body), /"(price|uprice|cost)":[1-9]/);
   const x = await s.order([{ productId: A.id, qty: 10, price: 50, taxRate: 5 }], { taxMode: 'inclusive' });
   assert.equal(x.pricingVersion, 1); assert.equal((await s.rcv(x, [[0, 2, '短装待补发']])).status, 200);
-  assert.equal((await s.rcv(x, [[0, 2, '差额结案']])).status, 409);
-  assert.equal((await s.po(x)).items[0].diffLog[0].reason, '短装待补发');
+  assert.equal((await s.po(x)).items[0].diffLog[0].diff, '短装待补发');
 });

@@ -10,7 +10,7 @@ const root = path.resolve(import.meta.dirname, '..'), HTML = fs.readFileSync(pat
 const boot = async (t, args = []) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-cat-')), port = 34200 + Math.floor(Math.random() * 900), base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [path.join(root, 'src/server.js'), '--data', dir, '--port', String(port), '--host', '127.0.0.1', ...args], { stdio: 'ignore', env: { ...process.env, XERP_NO_DEMO: '1' } });
-  t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 100 }); });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/ping')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
   let tok = '';
   const req = async (m, p, b) => { const r = await fetch(base + p, { method: m, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body: b && JSON.stringify(b) }); const j = await r.json(); assert.equal(r.status, 200, p + JSON.stringify(j)); return j; };

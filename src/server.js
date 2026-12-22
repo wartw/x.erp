@@ -328,18 +328,20 @@ const round6 = n => Math.round(n * 1e6) / 1e6;
 // o.amountRound 'up' rounds line amounts up instead of half away from zero.
 const stepRound = (n, step, mode) => step > 1 ? (n < 0 ? -1 : 1) * (mode === 'up' ? Math.ceil(Math.abs(Math.round(n * 100)) / step) : Math.floor((Math.abs(Math.round(n * 100)) + step / 2) / step)) * step / 100 : n;
 const itemsTotal = o => o.items?.length && o.items.every(i=>i.tax) ? sum(o.items,i=>i.tax.grossCents+(i.tax.discountCents||0))/100 : round2(sum(o.items, i => o.amountStep > 1 ? stepRound(round6(i.qty * i.price), o.amountStep, o.amountRound) - stepRound(i.lineDiscount || 0, o.amountStep) : i.qty * i.price - (i.lineDiscount || 0)));
-// A purchase line closed short (lineClosed, #78) is payable for what actually arrived; the order keeps its original
-// quantities. Taxed orders cannot be closed by line, so taxSummary never disagrees with this.
-function settledOrder(o) {
-  const items = o.items.map(i => {
-    if (!i.lineClosed) return i;
-    const qty = Math.min(+i.qty, Math.max(0, +i.fulfilledQty || 0));
-    return { ...i, qty, lineClosed: false, lineDiscount: +i.qty > 0 ? round2((+i.lineDiscount || 0) * qty / i.qty) : 0 };
-  });
-  const full = itemsTotal(o), now = itemsTotal({ ...o, items });
-  return { ...o, items, discount: full > 0 ? stepRound(round2((+o.discount || 0) * now / full), o.amountStep || 1) : 0 };
+// o.settled is what a purchase order is worth once some of its lines were closed short (#78): those lines count for
+// what actually arrived. The lines keep their ordered quantities. syncOrderFulfillment keeps it up to date.
+function settledOf(o) {
+  const M = require('./tax-money'), step = o.amountStep || 1, got = i => Math.min(+i.qty, Math.max(0, +i.fulfilledQty || 0));
+  if (o.items.every(i => i.tax)) {
+    const part = key => o.items.reduce((n, i) => i.tax[key] == null || n == null ? null : n + (i.lineClosed ? M.portionStep(i.tax[key], got(i), +i.qty, step) : i.tax[key]), 0);
+    const grossCents = part('grossCents'), netCents = part('netCents');
+    return { grossCents, taxCents: netCents == null ? null : grossCents - netCents };
+  }
+  const items = o.items.map(i => i.lineClosed ? { ...i, qty: got(i), lineDiscount: round2((+i.lineDiscount || 0) * got(i) / i.qty) } : i);
+  const full = itemsTotal(o), now = itemsTotal({ ...o, items }), discount = full > 0 ? stepRound(round2((+o.discount || 0) * now / full), step) : 0;
+  return { grossCents: Math.round((now - discount) * 100), taxCents: null };
 }
-const orderTotal = o => !o.taxSummary && o.items?.some(i => i.lineClosed) ? orderTotal(settledOrder(o)) : o.taxSummary ? o.taxSummary.grossCents/100 : round2(itemsTotal(o) - (o.discount || 0) + (o.shippingFee || 0));
+const orderTotal = o => o.settled ? o.settled.grossCents/100 : o.taxSummary ? o.taxSummary.grossCents/100 : round2(itemsTotal(o) - (o.discount || 0) + (o.shippingFee || 0));
 // Fork: cents per rounding step of a document's currency (100 for TWD, 1 for two-decimal currencies).
 function orderAmountStep(kind, o) { return FX.stepCents(FX.kind(fxSettings(), kind, o || {})); }
 // Fork: features only useful in mainland China (Kdniao e-waybills, Taobao / Pinduoduo browser import) can be
@@ -1687,6 +1689,8 @@ function syncOrderFulfillment(o, kind) {
     if (i.lineClosed && take <= 1e-6) { delete i.lineClosed; delete i.lineClosedDocId; changed = true; }
     if (i.lineClosed ? ptake > 1e-6 : round4(take) < round4(i.qty)) all = false;
   });
+  const settled = o.items.some(i => i.lineClosed) ? settledOf(o) : undefined;
+  if (JSON.stringify(settled) !== JSON.stringify(o.settled)) { if (settled) o.settled = settled; else delete o.settled; changed = true; }
   if (o.earlyClosed) {
     if (totalDone > 0.0001) all = true;
     else { delete o.earlyClosed; delete o.earlyClosedAt; delete o.earlyClosedBy; delete o.earlyCloseNote; changed = true; }
@@ -1722,7 +1726,7 @@ function settleLineClose(po, doc) {
   put('purchases', po);
 }
 function checkClosePaid(po) {
-  const done = orderFulfilledByLine(po, 'purchase', false), due = orderTotal({ ...po, items: po.items.map((l, k) => ({ ...l, fulfilledQty: done[k].qty })) });
+  const done = orderFulfilledByLine(po, 'purchase', false), due = settledOf({ ...po, items: po.items.map((l, k) => ({ ...l, fulfilledQty: done[k].qty })) }).grossCents / 100;
   if ((po.paid || 0) > due + 0.001) fail(`采购单已付款 ${po.paid} 元超过差额结案后的应付金额 ${due} 元，请先处理退款/冲抵后再结案`, 409);
 }
 function ensureOrderFulfillment() {
@@ -1883,6 +1887,13 @@ function buildPurchaseApproval(b, isNew) {
   }
   return null;
 }
+// #100: how one purchase line travels. Lines of the same product may go by air and by sea with their own freight.
+function poLineShipping(i, k) {
+  const shipMode = str(i.shipMode, 16), transportNo = str(i.transportNo, 64), freight = round2(Number(i.freight || 0));
+  if (shipMode && !['空运', '船运', '陆运', '其他'].includes(shipMode)) fail(`第 ${k + 1} 行不支持的运输方式：${shipMode}`);
+  if (!Number.isFinite(freight) || freight < 0) fail(`第 ${k + 1} 行运费不能为负数`);
+  return { ...(shipMode ? { shipMode } : {}), ...(isDate(i.etaDate) ? { etaDate: i.etaDate } : {}), ...(transportNo ? { transportNo } : {}), ...(freight > 0 ? { freight } : {}) };
+}
 function saveOrder(ctx, kind, id, noTx = false) {
   const C = ORD[kind] || fail('接口不存在', 404), b = ctx.body;
   const run = () => {
@@ -1959,7 +1970,7 @@ function saveOrder(ctx, kind, id, noTx = false) {
           cost = tq > 0 ? round6(tv / tq) : null;
         } else cost = null;
       }
-      return { note: str(i.note, 500), productId: p.id, lineId: str(i.lineId, 80) || (legacyKeepLineIds ? prevOrder.items[k]?.lineId : '') || uid(), ...l, price: baseUnitPrice, ...(l.rate ? { uprice: baseUnitPrice*l.rate } : {}), ...(lineDiscount ? { lineDiscount } : {}), ...(srcLineIdx != null && srcLineIdx >= 0 ? { srcLine: srcLineIdx } : {}), cost };
+      return { note: str(i.note, 500), productId: p.id, lineId: str(i.lineId, 80) || (legacyKeepLineIds ? prevOrder.items[k]?.lineId : '') || uid(), ...l, price: baseUnitPrice, ...(l.rate ? { uprice: baseUnitPrice*l.rate } : {}), ...(lineDiscount ? { lineDiscount } : {}), ...(srcLineIdx != null && srcLineIdx >= 0 ? { srcLine: srcLineIdx } : {}), ...(kind === 'purchase' ? poLineShipping(i, k) : {}), cost };
     });
     if (!items.length) fail('请至少添加一个商品');
     const seenLineIds = new Map();
@@ -2322,7 +2333,7 @@ function orderAction(ctx, kind, id, action, noTx = false) {
           if (p && !p.dec && Math.abs(take - Math.round(take)) > 1e-6) fail(`「${p.name}」实${kind === 'sales' ? '发' : '收'}数量 ${take} 带小数，请先开启允许小数或取消同步金额`);
           const rate = i.rate || 1, uqty = round4(take / rate);
           const origQty = i.origQty != null ? i.origQty : i.qty;
-          const next = { ...i, origQty, qty: take, ...(i.rate ? { uqty } : {}), fulfilledQty: take };
+          const { lineClosed, lineClosedDocId, ...line } = i, next = { ...line, origQty, qty: take, ...(i.rate ? { uqty } : {}), fulfilledQty: take };
           if (i.lineDiscount) {
             const scaled = origQty > 0 ? round2(i.lineDiscount * take / origQty) : 0;
             const maxDisc = round2(take * (i.price || 0));
@@ -2340,7 +2351,7 @@ function orderAction(ctx, kind, id, action, noTx = false) {
         if ((o[C.paidKey] || 0) > orderTotal({ items, discount: newDiscount, shippingFee: o.shippingFee, amountStep: o.amountStep, amountRound: o.amountRound }) + 0.001) {
           fail(`已${C.payWord} ${o[C.paidKey]} 元，按实${kind === 'sales' ? '发' : '收'}数量调整后的订单合计不能少于这个数`);
         }
-        o.items = items;
+        o.items = items; delete o.settled;
         if (o.discount) o.discount = newDiscount;
       }
       o.earlyClosed = true;
@@ -5754,7 +5765,7 @@ function refreshInvoiceOrderTaxChecks(links, targetRec) {
       const share = invoiceAllocatedAmountForOrder(i, link.orderKind, link.orderId);
       return +i.amount > 0 ? round2((+i.taxAmount || 0) * share / (+i.amount)) : 0;
     }));
-    const expected = order?.taxSummary;
+    const expected = order?.taxSummary && order.settled || order?.taxSummary;
     const check = { status: !expected || expected.taxCents == null ? 'unknown' : gross * 100 > expected.grossCents + 0.1 || Math.abs(gross * 100 - expected.grossCents) < 0.1 && Math.abs(tax * 100 - expected.taxCents) > 0.1 ? 'difference' : Math.abs(gross * 100 - expected.grossCents) < 0.1 ? 'matched' : 'partial', orderGrossCents: expected?.grossCents ?? null, orderTaxCents: expected?.taxCents ?? null, invoicedCents: Math.round(gross * 100), invoicedTaxCents: Math.round(tax * 100) };
     for (const row of group) {
       row.orderTaxChecks = { ...(row.orderTaxChecks || {}), [key]: check };
@@ -11699,7 +11710,7 @@ function purchaseArrivalSummary(po) {
         unit: p?.unit || it.unit || '', packageUnit: it.unit || p?.unit || '', rate: +it.rate || 1,
         orderedQty: req, arrivedQty: done, pendingQty: pend, remainingQty: rem,
         shipMode: effMode, etaDate: it.etaDate || '', transportNo: it.transportNo || '', overdue: lineOverdue,
-        diffReason: it.diffLog?.at(-1)?.reason || '',
+        diffReason: it.diffLog?.at(-1)?.diff || '',
       });
     }
   }
@@ -11765,11 +11776,10 @@ function receivePurchaseOrder(ctx, poId) {
       const close = reason === '差额结案';
       if (!qty && !reason) continue;
       if (line.lineClosed || line.pendingCloseDocId) fail(`第 ${k + 1} 行「${p.name}」已差额结案或有待审核结案单，不能再次核销入库`, 409);
-      if (close && po.pricingVersion === 1) fail('税价订单请保留原金额完结，数量金额调整需先处理关联履约', 409);
       if (close && !qty && !(line.fulfilledQty > 0)) fail(`商品「${p.name}」尚未有任何实际到货，不能零实收差额结案；请作废采购单或修改采购数量`, 409);
       if (close && !qty && line.pendingQty > 0) fail(`商品「${p.name}」还有待审核的入库单，请先审核或作废后再结案`, 409);
       if (qty) receive.push({ line: k, productId: p.id, unit: p.unit, qty, serials: Array.isArray(row.serials) ? row.serials.map(x => str(x, 80)).filter(Boolean) : [], batchNo: row.batchNo, prodDate: row.prodDate, expDate: row.expDate });
-      if (reason) diffs.push({ k, qty, reason, close, note: str(row.note, 200) });
+      if (reason) diffs.push({ k, qty, diff: reason, close, note: str(row.note, 200) });
     }
     if (!receive.length && !diffs.length) fail('请填写实收数量或差异原因');
     const doc = receive.length ? createOrderFulfillment(ctx, 'purchase', po, { date: isDate(b.date) ? b.date : today(), wh: str(b.wh, 80) || undefined, receiveRemark: b.remark, items: receive }) : null;
@@ -11820,7 +11830,7 @@ route('POST', '/api/products/variants', ctx => tx(() => {
   const cList = colors.length ? colors : [''];
   const sList = sizes.length ? sizes : [''];
   if (cList.length * sList.length > 100) fail('单次最多批量生成 100 个颜色/尺码组合');
-  const unit = str(b.unit, 16) || defaultUnit();
+  const unit = str(b.unit, 16) || getMeta('settings', {}).defaultUnit || DEF_UNIT;
   const category = categoryName(b.category || '', true);
   const brand = str(b.brand, 40);
   const groupCode = str(b.variantGroup, 40) || baseSku;
@@ -16051,7 +16061,12 @@ function landedAllocWeights(items, method) {
 }
 function uxLandedCost(ctx,kind,items,old,src){
  const b=ctx.body;if(kind!=='purchase')return gap.priceOrder(ctx,kind,items,old,src);
- const amount=Number(b.landedCost??old?.landedCost??0),method=b.landedMethod||old?.landedMethod||'amount';if(!Number.isFinite(amount)||amount<0||!LANDED_METHODS.includes(method))fail('运杂费或分摊方式不正确');
+ const lineFreightSum=round2(items.reduce((s,i)=>s+(+i.freight||0),0));
+ const rawLanded=b.landedCost!==undefined&&b.landedCost!==''&&b.landedCost!==null?Number(b.landedCost):null;
+ const autoLineFreight=lineFreightSum>0&&(rawLanded===null||rawLanded===0||b.landedMethod==='line');
+ const amount=autoLineFreight?lineFreightSum:(rawLanded??Number(old?.landedCost??0));
+ const method=autoLineFreight?'line':(b.landedMethod||old?.landedMethod||'amount');
+ if(!Number.isFinite(amount)||amount<0||!LANDED_METHODS.includes(method))fail('运杂费或分摊方式不正确');
  const cost=gap.money.cents(amount);if(cost&&(!seesCost(ctx.perms)))fail('登记入库运杂费需要成本权限',403);
  const data=gap.priceOrder(cost?{...ctx,body:{...b,taxMode:b.taxMode&&b.taxMode!=='legacy'?b.taxMode:'inclusive'}}:ctx,kind,items,old,src);
  if(cost){
