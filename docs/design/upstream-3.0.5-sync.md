@@ -29,7 +29,7 @@
 | #82 | 對帳單已付狀態徽章／跨期日期／篩選／列印／CSV | `baa5694` | 可移植（較大） | **完成**（statementPayMeta/statementPayCell/statementMatchPayFilter；對帳單加「收款狀態」欄＋篩選下拉 all/unpaid/paid＋列印純文字＋CSV 收款欄位；保留 fork baseCurrency 折合；fork 未移植 #72 維修進對帳單，故不含維修列，測試改 fork-statement-paid-badge） |
 | #101 | 可搜尋商品下拉 combobox | `f631caf` | 與 fork req14 重疊 | 待調和 |
 | #102 | 商品體積 CBM＋海運依體積/重量分攤運費 | `92b8a24` | 需謹慎（重疊 fork 運雜費） | 待辦（上游新增 volume/volume_weight 分攤法，但與 fork 客製的分幣制 `uxLandedCost`／`gap.priceOrder`／成本權限重疊，屬金額/估值邏輯，需併入而非覆蓋，列入謹慎批次） |
-| #99 | 共用倉庫（門市隔離庫存單/流水/盤點） | `f74c209` | 可移植（大） | 待評估（fork 已有部分 storeScope） |
+| #99 | 共用倉庫（門市隔離庫存單/流水/盤點） | `f74c209`＋`fb3deeb` | 可移植（大） | **完成**（isSharedWarehouse/userWhScope 真版/assertWhAllowed/resolveDocStoreId；shared 欄位＋UI；saveStockDoc/updateStockDoc/createCheck 閘控；visibleData 以 whScope 過濾倉庫/庫位/序號/批次；剔除 fork 未移植的逐倉盤點與 PO 到貨收貨基礎；fb3deeb 補來源單/審核/作廢/列印隔離與盤點樂觀鎖；取代 #103 的 userWhScope 樁） |
 | #100 | 採購行級空運/海運拆分、在途彙總 | `61ec4b9` | 可移植 | 待辦 |
 | #103 | 商品色彩/尺寸變體、標籤置中、維修重複/序號追蹤 | `ce7a9c5` | 可移植 | **完成**（多色多碼批次建檔 `prodVariantModal`、標籤置中 `is4020`/`centerText`、序號全鏈路追溯 `/api/serials/trace`＋`prodVariantModal` 重複送修識別；剔除同 commit 夾帶的 #109 1688 按鈕；fork 以門市隔離，另補 `userWhScope()→null`，倉庫層不另限制） |
 | #104 | 週期待辦、訂單商品欄加寬、附件範圍/明細 | `e4890f2` | 可移植 | 待辦（附件部分與 fork req12 比對） |
