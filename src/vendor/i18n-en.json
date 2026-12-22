@@ -14334,5 +14334,22 @@
   "供应商未建档": "Supplier not on file",
   "有异常的行不会导入": "Rows with problems are not imported",
   "确认后生成一张采购申请草稿": "confirming creates one draft purchase request",
-  "可以再修改和提交审批": "which you can edit and submit"
+  "可以再修改和提交审批": "which you can edit and submit",
+  "自定义表格列": "Customize Table Columns",
+  "使用上下箭头调整列顺序": "Use Let's go Bottom arrow Adjustments Columns Order",
+  "配置按当前账号自动保存": "Configure Press Current Account Auto Save",
+  "保存列设置": "Save Columns",
+  "已恢复默认列设置": "Default columns restored",
+  "请至少保留一列显示": "Keep at least one visible column",
+  "列设置已保存": "Columns saved",
+  "自定义显示隐藏列与列顺序": "Custom tip Hide Columns and Columns Order",
+  "复制重开": "Duplicate & Reopen",
+  "该单据不支持复制重开": "The Documentation Not supported Duplicate & Reopen",
+  "生产关联单请回原业务模块处理": "Production Association list Please callback original Module Processing",
+  "输入单号": "enter order no.",
+  "商品搜索": "product to search",
+  "未找到匹配订单": "No matching order",
+  "继续输入单号": "Keep typing an order no.",
+  "商品缩小范围": "product to narrow down",
+  "组合收款": "Split payment"
 }

@@ -1653,6 +1653,19 @@ function filterSearchableOpts(opts, query, limit = 80) {
   }
   return { items: matched.slice(0, limit), total: matched.length };
 }
+function srcOrderSearchOpts(srcKind, orders) {
+  return [['', '不关联订单', '不关联订单'], ...(orders || []).map(o => {
+    const party = partyName(srcKind, o);
+    const left = sum(o.items, i => lineLeftQty(srcKind, o, i));
+    const label = `${o.no} · ${party} · 未执行 ${left}`;
+    const prodMeta = (o.items || []).flatMap(i => {
+      const p = byId(db.products, i.productId);
+      return p ? [p.sku, p.name, p.spec, p.barcode] : [i.productName, i.sku, i.spec];
+    });
+    const meta = [o.no, party, o.date, o.remark, ...prodMeta].filter(Boolean).join(' ');
+    return [o.id, label, meta];
+  })];
+}
 function fselectHtml({ name = '', id = '', value = '', opts = [], ph = '输入编码 / 名称 / 规格搜索…', dis = '', extraAttrs = '', emptyText = '', moreHint = '' } = {}) {
   const norm = (opts || []).map(o => Array.isArray(o)
     ? { v: String(o[0] ?? ''), l: String(o[1] ?? o[0] ?? ''), s: String(o[2] ?? o[1] ?? '') }
@@ -1934,6 +1947,69 @@ function toolbar(key, {placeholder = '搜索...', filters = [], buttons = ''} = 
   ${filters.map(f => `<select class="select" data-filter="${key}|${f.key}"><option value="">${f.label}</option>${f.options.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${st.f[f.key] === v ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`).join('')}
   </div><div class="tb-right">${buttons}</div></div>`;
 }
+function listColKey(key) { return `listCols:${ME?.id || 'anon'}:${key}`; }
+function getListColCfg(key) { return LS.get(listColKey(key), null); }
+function listColId(c, idx) { return c.key || (c.t ? c.t : '__col_' + idx); }
+function tagListCols(cols) {
+  const seen = new Set();
+  return cols.map((c, idx) => {
+    const base = listColId(c, idx);
+    const id = seen.has(base) ? `${base}__${idx}` : base;
+    seen.add(id);
+    return { id, label: c.t || `第 ${idx + 1} 列`, c };
+  });
+}
+function resolveListCols(key, cols) {
+  const saved = getListColCfg(key);
+  const tagged = tagListCols(cols);
+  const byIdMap = new Map(tagged.map(x => [x.id, x]));
+  let ordered = tagged.slice();
+  if (saved && Array.isArray(saved.order) && saved.order.length) {
+    const used = new Set();
+    const next = [];
+    for (const id of saved.order) { if (byIdMap.has(id) && !used.has(id)) { next.push(byIdMap.get(id)); used.add(id); } }
+    for (const x of tagged) { if (!used.has(x.id)) next.push(x); }
+    ordered = next;
+  }
+  const hiddenSet = saved && Array.isArray(saved.hidden)
+    ? new Set(saved.hidden)
+    : new Set(tagged.filter(x => x.c.defaultHidden).map(x => x.id));
+  const visible = ordered.filter(x => !hiddenSet.has(x.id)).map(x => x.c);
+  return visible.length ? visible : ordered.slice(0, 1).map(x => x.c);
+}
+function openListColCfg(key) {
+  const cfg = lists[key]; if (!cfg || !cfg.columns) return;
+  const cols = cfg.columns;
+  const tagged = tagListCols(cols);
+  const saved = getListColCfg(key);
+  const hiddenSet = new Set(saved && Array.isArray(saved.hidden) ? saved.hidden : tagged.filter(x => x.c.defaultHidden).map(x => x.id));
+  const byIdMap = new Map(tagged.map(x => [x.id, x]));
+  let order = [];
+  if (saved && Array.isArray(saved.order) && saved.order.length) {
+    for (const id of saved.order) if (byIdMap.has(id) && !order.includes(id)) order.push(id);
+  }
+  for (const x of tagged) if (!order.includes(x.id)) order.push(x.id);
+  const draw = () => {
+    $('#lcList').innerHTML = order.map((id, idx) => { const item = byIdMap.get(id); return `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px">
+      <label class="chk" style="margin:0;flex:1"><input type="checkbox" data-lc-chk="${esc(id)}" ${hiddenSet.has(id) ? '' : 'checked'}><b>${esc(item ? item.label : id)}</b></label>
+      <button type="button" class="btn sm" data-lc-up="${idx}" ${idx === 0 ? 'disabled' : ''}>↑</button>
+      <button type="button" class="btn sm" data-lc-dn="${idx}" ${idx === order.length - 1 ? 'disabled' : ''}>↓</button>
+    </div>`; }).join('');
+    $$('[data-lc-chk]').forEach(cb => cb.onchange = () => { if (cb.checked) hiddenSet.delete(cb.dataset.lcChk); else hiddenSet.add(cb.dataset.lcChk); });
+    $$('[data-lc-up]').forEach(b => b.onclick = () => { const i = +b.dataset.lcUp; if (i > 0) { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw(); } });
+    $$('[data-lc-dn]').forEach(b => b.onclick = () => { const i = +b.dataset.lcDn; if (i < order.length - 1) { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw(); } });
+  };
+  openModal(`${modalHead('自定义表格列')}<div class="m-body"><p class="sub-t" style="margin-bottom:10px">勾选要显示的列，使用上下箭头调整列顺序；配置按当前账号自动保存。</p><div id="lcList"></div></div>
+    <div class="m-foot"><button type="button" class="btn" id="lcReset" style="margin-right:auto">恢复默认</button><button type="button" class="btn" data-act="closeModal">取消</button><button type="button" class="btn primary" id="lcSave">保存列设置</button></div>`, 'sm');
+  draw();
+  $('#lcReset').onclick = () => { LS.set(listColKey(key), null); const st = getState(key); st.sort = null; closeModal(); renderList(key); toast('已恢复默认列设置'); };
+  $('#lcSave').onclick = () => {
+    if (order.every(id => hiddenSet.has(id))) return toast('请至少保留一列显示', 'error');
+    LS.set(listColKey(key), { order, hidden: [...hiddenSet] });
+    const st = getState(key); st.sort = null;
+    closeModal(); renderList(key); toast('列设置已保存');
+  };
+}
 function mountList(key, cfg) { const col=typeof agFileCollection==='function'?agFileCollection(key):'';if(col&&cfg.columns&&!cfg.columns.some(c=>c.t==='单据附件'))cfg.columns.push({t:'单据附件',r:o=>{if(!o.id)return '';const cnt=typeof agDocFilesOf==='function'?agDocFilesOf(col,o.id).length:0;return `<button class="tbtn" data-act="agFiles" data-id="${col}|${o.id}">${cnt?`附件(${cnt})`:'附件／拍照'}</button>`;}});lists[key] = cfg; getState(key); renderList(key); }
 function bindRecordList(key,attribute,rows,open){
   const container=document.getElementById('list-'+key);
@@ -1943,10 +2019,11 @@ function renderList(key) {
   const cfg = lists[key], el = document.getElementById('list-' + key);
   if (!cfg || !el) return;
   const st = getState(key), ps = +db.settings.pageSize || 10;
+  const visCols = typeof resolveListCols === 'function' ? resolveListCols(key, cfg.columns) : cfg.columns;
   let data = cfg.rows();
   if (st.q) { const q = st.q.trim().toLowerCase(); data = data.filter(r => cfg.search(r).toLowerCase().includes(q)); }
   (cfg.filters || []).forEach(f => { const v = st.f[f.key]; if (v) data = data.filter(r => f.test(r, v)); });
-  if (st.sort) { const col = cfg.columns[st.sort.i]; if (col && col.s) data = [...data].sort((a, b) => { const x = col.s(a), y = col.s(b); return (x > y ? 1 : x < y ? -1 : 0) * st.sort.dir; }); }
+  if (st.sort) { const col = visCols[st.sort.i]; if (col && col.s) data = [...data].sort((a, b) => { const x = col.s(a), y = col.s(b); return (x > y ? 1 : x < y ? -1 : 0) * st.sort.dir; }); }
   cfg.last = data;
   if (cfg.after) setTimeout(() => cfg.after(data));
   const total = data.length, pages = Math.max(1, Math.ceil(total / ps));
@@ -1955,14 +2032,17 @@ function renderList(key) {
   const bulk = cfg.bulk, rowId = bulk && (cfg.rowId || (r => r.id));
   const pageIds = bulk ? rows.map(rowId).filter(Boolean) : [];
   if (bulk && st.sel.size) {const visible=new Set(data.map(rowId));for(const id of st.sel)if(!visible.has(id))st.sel.delete(id);}
-  const head = (bulk ? '<th style="width:36px"><input type="checkbox" data-bulk-all="1"></th>' : '') + cfg.columns.map((c, i) => `<th class="${c.cls || ''} ${c.s ? 'sortable' : ''}" ${c.s ? `data-act="sort" data-id="${key}|${i}"` : ''}>${c.th || c.t}${st.sort && st.sort.i === i ? (st.sort.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('');
-  const body = rows.length ? rows.map(r => `<tr>${bulk ? `<td><input type="checkbox" data-bulk-row="1" data-id="${esc(rowId(r))}" ${st.sel.has(rowId(r)) ? 'checked' : ''}></td>` : ''}${cfg.columns.map(c => `<td data-label="${esc(c.t)}" class="${c.cls || ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')
-    : `<tr><td colspan="${cfg.columns.length + (bulk ? 1 : 0)}"><div class="empty">${emptySvg}<p>${cfg.empty || '暂无数据'}</p></div></td></tr>`;
+  const head = (bulk ? '<th style="width:36px"><input type="checkbox" data-bulk-all="1"></th>' : '') + visCols.map((c, i) => `<th class="${c.cls || ''} ${c.s ? 'sortable' : ''}" ${c.s ? `data-act="sort" data-id="${key}|${i}"` : ''}>${c.th || c.t}${st.sort && st.sort.i === i ? (st.sort.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('');
+  const body = rows.length ? rows.map(r => `<tr>${bulk ? `<td><input type="checkbox" data-bulk-row="1" data-id="${esc(rowId(r))}" ${st.sel.has(rowId(r)) ? 'checked' : ''}></td>` : ''}${visCols.map(c => `<td data-label="${esc(c.t)}" class="${c.cls || ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')
+    : `<tr><td colspan="${visCols.length + (bulk ? 1 : 0)}"><div class="empty">${emptySvg}<p>${cfg.empty || '暂无数据'}</p></div></td></tr>`;
   let btns = ''; const s0 = Math.max(1, Math.min(st.page - 2, pages - 4)), e0 = Math.min(pages, s0 + 4);
   for (let i = s0; i <= e0; i++) btns += `<button class="pg ${i === st.page ? 'on' : ''}" data-act="page" data-id="${key}|${i}">${i}</button>`;
-  const hasOps = cfg.columns.length && cfg.columns[cfg.columns.length - 1].t === '操作';
-  el.innerHTML = `${bulk ? `<div class="bulkbar"><label class="chk"><input type="checkbox" data-bulk-all="1" ${pageIds.length && pageIds.every(id => st.sel.has(id)) ? 'checked' : ''}>全选本页</label><span>已选 <b>${st.sel.size}</b> 条</span><div class="ops">${(bulk.actions || []).map((a, i) => `<button class="btn sm" data-bulk-act="${i}" ${st.sel.size ? '' : 'disabled'}>${esc(a.label)}</button>`).join('')}${bulk.remove ? `<button class="btn sm danger-text" data-bulk-del="1" ${st.sel.size ? '' : 'disabled'}>批量删除</button>` : ''}</div></div>` : ''}<div class="table-wrap"><table class="tbl ${cfg.compact ? 'compact' : ''} ${hasOps ? 'list-tbl' : ''} ${['sales','purchase','salesReturn','purchaseReturn','fin'].includes(key)?'ux-mobile-list':''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+  const hasOps = visCols.length && visCols[visCols.length - 1].t === '操作';
+  const colCfgBtn = cfg.columns.length >= 4 ? `<button type="button" class="btn sm" data-list-colcfg="${esc(key)}" style="margin-left:8px" title="自定义显示隐藏列与列顺序">列设置</button>` : '';
+  el.innerHTML = `${bulk ? `<div class="bulkbar"><label class="chk"><input type="checkbox" data-bulk-all="1" ${pageIds.length && pageIds.every(id => st.sel.has(id)) ? 'checked' : ''}>全选本页</label><span>已选 <b>${st.sel.size}</b> 条</span><div class="ops">${(bulk.actions || []).map((a, i) => `<button class="btn sm" data-bulk-act="${i}" ${st.sel.size ? '' : 'disabled'}>${esc(a.label)}</button>`).join('')}${bulk.remove ? `<button class="btn sm danger-text" data-bulk-del="1" ${st.sel.size ? '' : 'disabled'}>批量删除</button>` : ''}${colCfgBtn}</div></div>` : (colCfgBtn ? `<div style="display:flex;justify-content:flex-end;padding:6px 12px 0">${colCfgBtn}</div>` : '')}<div class="table-wrap"><table class="tbl ${cfg.compact ? 'compact' : ''} ${hasOps ? 'list-tbl' : ''} ${['sales','purchase','salesReturn','purchaseReturn','fin'].includes(key)?'ux-mobile-list':''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
   ${cfg.noPager ? '' : `<div class="pager"><span>共 ${total} 条</span><div><button class="pg" data-act="page" data-id="${key}|${st.page - 1}" ${st.page <= 1 ? 'disabled' : ''}>‹</button>${btns}<button class="pg" data-act="page" data-id="${key}|${st.page + 1}" ${st.page >= pages ? 'disabled' : ''}>›</button></div></div>`}`;
+  const lcBtn = el.querySelector ? el.querySelector('[data-list-colcfg]') : null;
+  if (lcBtn) lcBtn.onclick = () => openListColCfg(key);
   if (bulk) {
     const refreshBulk = () => {
       const n = el.querySelector('.bulkbar b'); if (n) n.textContent = st.sel.size;
@@ -2936,7 +3016,8 @@ const orderApproveOn = kind => {
 const docPosted = o => o.status === '正常';
 const canDocVoid = o => !o.productionOrderId && o.srcOrderKind !== 'repair' && o.status !== '已作废' && (can('inv.void') || !docPosted(o) && o.creatorId === ME.id);
 const canDocApprove = o => o.status === '待审核' && can('inv.approve');
-const canDocRedo = o => o.status === '已驳回' && o.creatorId === ME.id && can(o.dir === 'in' ? 'inv.in' : 'inv.out');
+const isSpecialLinkedDoc = o => ['grain', 'grainReturn', 'grainConfirm', 'repair', 'assemble', 'disassemble'].includes(o.srcOrderKind) || ['组装入库', '组装出库', '拆卸入库', '拆卸出库'].includes(o.type) || !!o.projectReturnOf || !!o.productionOrderId || !!o.bom;
+const canDocRedo = o => !isSpecialLinkedDoc(o) && ['已驳回', '已作废', '正常'].includes(o.status) && can(o.dir === 'in' ? 'inv.in' : 'inv.out') && (can('inv.others') || o.creatorId === ME.id) && (!ME.allowedStores?.length || ME.allowedStores.includes(o.wh || o.storeId || META.defaultWh));
 const canDocEdit = o => (o.status === '待审核' || o.status === '已驳回') && can(o.dir === 'out' ? 'inv.out' : 'inv.in') && (can('inv.others') || o.creatorId === ME.id);
 const canDocDel = o => (o.creatorId === ME.id || can('inv.others')) && ((o.status === '已作废' && (can('inv.void') || isAdmin())) || ((o.status === '待审核' || o.status === '已驳回') && (can('inv.void') || o.creatorId === ME.id)));
 /* __VOID_LOG_CORE_START__ */
@@ -3130,7 +3211,7 @@ function pageInventory() {
       ...(mo ? [{t:'金额', cls:'num', r:o => o.dir === 'in' && !co ? '<span class="sub-t">-</span>' : money(docShown(o),currencyFor(o.dir,o)) + (o.items.some(i => i.sale != null) ? '<div class="sub-t" title="按出库销售价计">按出库价</div>' : ''), s:o => o.dir === 'in' && !co ? 0 : docShown(o)}] : []),
       {t:'制单人', r:o => esc(o.creator)},
       {t:'状态', r:o => docBadge(o)},
-      {t:'操作', r:o => `<div class="ops">${canDocApprove(o) ? tbtn('审核', 'docView', o.id) : tbtn('查看', 'docView', o.id)}${canDocEdit(o) ? tbtn('修改', 'docEdit', o.id) : ''}${can('inv.print') ? tbtn('打印', 'docPrint', o.id) : ''}${canDocRedo(o) ? tbtn('重开', 'docRedo', o.id) : ''}${canDocVoid(o) ? tbtn('作废', 'docVoid', o.id, 'danger-text') : ''}${canDocDel(o) ? tbtn('删除', 'docDel', o.id, 'danger-text') : ''}</div>`}
+      {t:'操作', r:o => `<div class="ops">${canDocApprove(o) ? tbtn('审核', 'docView', o.id) : tbtn('查看', 'docView', o.id)}${canDocEdit(o) ? tbtn('修改', 'docEdit', o.id) : ''}${can('inv.print') ? tbtn('打印', 'docPrint', o.id) : ''}${canDocRedo(o) ? tbtn(o.status === '已驳回' ? '重开' : '复制重开', 'docRedo', o.id) : ''}${canDocVoid(o) ? tbtn('作废', 'docVoid', o.id, 'danger-text') : ''}${canDocDel(o) ? tbtn('删除', 'docDel', o.id, 'danger-text') : ''}</div>`}
     ], bulk:{label:'出入库单', actions:[{label:'批量作废', run:async ids => { for (const id of ids) await api('POST', '/api/stockdocs/' + id + '/void', {}); toast(`已作废 ${ids.length} 张`, 'success'); }}, ...(can('ship.edit') ? [{managed:true, label:'批量取号打面单', run:ids => { const outs = ids.filter(id => byId(db.stockDocs, id)?.dir === 'out'); if (!outs.length) return toast('请勾选出库单进行电子面单取号', 'error'); batchEorderModal('out', outs); }}] : [])]}, exp:{name:'出入库单', cols:[['单号', o => o.no], ['类型', o => o.type], ['日期', o => o.date], ['单位', o => o.party], ['项目', o => o.project || ''], ['经手人', o => o.handler], ['商品数', o => o.items.length], ['数量', docQty], ...(mo ? [['金额', o => o.dir === 'in' && !co ? '' : docShown(o).toFixed(2)]] : []), ['制单人', o => o.creator], ['状态', o => o.status], ['备注', o => o.remark]]}, after:projSum});
     // 筛选了某个项目时，显示这个项目的入库 / 出库合计（只算已生效的单据）
     function projSum() {
@@ -3953,7 +4034,7 @@ function docModal(dir, productId, type0, src, editDoc) {
   openModal(`${modalHead((editDoc ? '修改' : src ? '重开' : '新建') + docTitle(dir) + (editDoc ? ' · ' + editDoc.no : ''))}
   <div class="m-body"><div class="form-grid">
     <label class="field"><span>${dir === 'in' ? '入库' : '出库'}类型 <i>*</i></span><select id="dType">${types.map(t => `<option ${t === type0 ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    <label class="field" id="dSrcField" style="display:none"><span>来源订单（只显示还有未执行数量的单）</span><select id="dSrc"><option value="">不关联订单</option></select></label>
+    <div class="field" id="dSrcField" style="display:none"><span>来源订单（只显示还有未执行数量的单）</span><div id="dSrcWrap"></div></div>
     <label class="field"><span>单据日期${can('inv.backdate') ? '' : '（仅限当天）'}</span><input type="date" id="dDate" value="${editDoc ? editDoc.date : today()}" max="${today()}" ${can('inv.backdate') ? '' : 'disabled'}></label>
     <label class="field"><span>${docPartyLabel(dir)}</span><input id="dParty" data-combo="party" autocomplete="off" placeholder="可直接输入" value="${esc(pre ? pre.party : '')}"></label>
     <label class="field"><span>经手人</span><input id="dHandler" value="${esc(pre ? pre.handler : ME.name)}"></label>
@@ -3985,14 +4066,31 @@ function docModal(dir, productId, type0, src, editDoc) {
     ? db.sales.filter(o => ((o.status === '待发货' || (!orderApproveOn('sales') && o.status === '待审核')) && o.items.some(i => lineLeftQty('sales', o, i) > 0.0001)) || (editDoc && o.id === editDoc.srcOrderId))
     : db.purchases.filter(o => ((o.status === '已审核' || (!orderApproveOn('purchase') && o.status === '待审核')) && o.items.some(i => lineLeftQty('purchase', o, i) > 0.0001)) || (editDoc && o.id === editDoc.srcOrderId));
   const drawSource = () => {
-    const field = $('#dSrcField'), sel = $('#dSrc');
+    const field = $('#dSrcField'), wrap = $('#dSrcWrap');
     const use = $('#dType').value === srcType;
     const autoBox = $('#dAutoSaleBox');
     if (autoBox) autoBox.style.display = use && !draft.srcOrderId ? '' : 'none';
-    if (!field || !sel) return;
-    field.style.display = use && srcOrders().length ? '' : 'none';
-    if (!use || !srcOrders().length) { draft.srcOrderId = ''; draft.srcOrderKind = ''; if (autoBox) autoBox.style.display = use ? '' : 'none'; return; }
-    sel.innerHTML = '<option value="">不关联订单</option>' + srcOrders().map(o => `<option value="${o.id}" ${o.id === draft.srcOrderId ? 'selected' : ''}>${esc(o.no)} · ${esc(partyName(srcKind, o))} · 未执行 ${sum(o.items, i => lineLeftQty(srcKind, o, i))}</option>`).join('');
+    if (!field || !wrap) return;
+    const list = srcOrders();
+    field.style.display = use && list.length ? '' : 'none';
+    if (!use || !list.length) { draft.srcOrderId = ''; draft.srcOrderKind = ''; wrap.innerHTML = ''; if (autoBox) autoBox.style.display = use ? '' : 'none'; return; }
+    if (draft.srcOrderId && !list.some(o => o.id === draft.srcOrderId)) { draft.srcOrderId = ''; draft.srcOrderKind = ''; }
+    wrap.innerHTML = fselectHtml({
+      id: 'dSrc',
+      value: draft.srcOrderId || '',
+      opts: srcOrderSearchOpts(srcKind, list),
+      ph: '不关联订单（输入单号 / 往来单位 / 商品搜索…）',
+      emptyText: '未找到匹配订单，请换个关键词',
+      moreHint: '继续输入单号/往来单位/商品缩小范围…',
+    });
+    wireFormCombos(wrap);
+    const sel = $('#dSrc');
+    if (sel) sel.onchange = e => {
+      fillSource(e.target.value);
+      syncSourceWarehouse();
+      if (autoBox) autoBox.style.display = $('#dType').value === srcType && !draft.srcOrderId ? '' : 'none';
+      renderItems();
+    };
   };
   const fillSource = id => {
     const o = id && byId(db[srcKind === 'sales' ? 'sales' : 'purchases'], id); draft.srcOrderId = o ? o.id : ''; draft.srcOrderKind = o ? srcKind : '';
@@ -4021,7 +4119,6 @@ function docModal(dir, productId, type0, src, editDoc) {
     if (fixed) draft.wh = fixed;
   };
   if ($('#dType')) $('#dType').onchange = () => { drawSource(); syncSourceWarehouse(); renderItems(); };
-  if ($('#dSrc')) $('#dSrc').onchange = e => { fillSource(e.target.value); syncSourceWarehouse(); renderItems(); };
   drawSource(); syncSourceWarehouse();
   // 运费估算：地址或明细变了 0.5 秒后向服务端要报价（服务端识别省份、按商品重量算）
   let estTimer = 0, estSeq = 0;
@@ -4908,7 +5005,7 @@ function docView(id) {
   <p class="sub-t" style="margin-top:10px">开单时间 ${fmtTime(o.createdAt)} · 已打印 ${o.printCount || 0} 次${o.approver && o.status === '正常' ? appr : ''}</p>${o.status === '正常' ? '' : appr}
   ${o.dir === 'out' ? shipBlock('out', o, o.status !== '已作废') : ''}${typeof attachBox==='function'?attachBox('stockDocs', o.id):''}</div>
   <div class="m-foot" style="flex-wrap:wrap">
-    <span style="margin-right:auto;display:flex;gap:8px">${canDocEdit(o) ? `<button class="btn" data-act="docEdit" data-id="${o.id}">修改</button>` : ''}${canDocVoid(o) ? `<button class="btn" style="color:var(--red)" data-act="docVoid" data-id="${o.id}">作废</button>` : ''}${canDocDel(o) ? `<button class="btn" style="color:var(--red)" data-act="docDel" data-id="${o.id}">删除</button>` : ''}${canDocRedo(o) ? `<button class="btn" data-act="docRedo" data-id="${o.id}">重新开单</button>` : ''}${canDocApprove(o) ? `<button class="btn" style="color:var(--red)" data-act="docReject" data-id="${o.id}">驳回</button><button class="btn primary" data-act="docApprove" data-id="${o.id}">${ic('check')}审核通过</button>` : ''}</span>
+    <span style="margin-right:auto;display:flex;gap:8px">${canDocEdit(o) ? `<button class="btn" data-act="docEdit" data-id="${o.id}">修改</button>` : ''}${canDocVoid(o) ? `<button class="btn" style="color:var(--red)" data-act="docVoid" data-id="${o.id}">作废</button>` : ''}${canDocDel(o) ? `<button class="btn" style="color:var(--red)" data-act="docDel" data-id="${o.id}">删除</button>` : ''}${canDocRedo(o) ? `<button class="btn" data-act="docRedo" data-id="${o.id}">${o.status === '已驳回' ? '重新开单' : '复制重开'}</button>` : ''}${canDocApprove(o) ? `<button class="btn" style="color:var(--red)" data-act="docReject" data-id="${o.id}">驳回</button><button class="btn primary" data-act="docApprove" data-id="${o.id}">${ic('check')}审核通过</button>` : ''}</span>
     ${can('inv.print') ? `<select class="select" id="pPaper">${Object.entries(PAPERS).map(([k, v]) => `<option value="${k}" ${(prefs.paper || 'a4') === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>${tplPickHtml(o.dir, 'pTpl')}
     ${mo ? `<label class="chk"><input type="checkbox" id="pMoney" ${prefs.slipMoney !== false ? 'checked' : ''}>打印金额</label>` : ''}
     <button class="btn" data-act="printBarcode" data-id="${esc(o.no)}|${esc((o.party || '') + ' · ' + o.date)}">条码标签</button><button class="btn primary" data-act="docPrint" data-id="${o.id}">${ic('printer')}打印</button>` : ''}
@@ -9805,48 +9902,67 @@ function payListPrint(base) {
   printFrame(C.payWord + '明细', body, 'a4');
 }
 function orderOps(kind, o) {
-  const C = ORD[kind], id = kind + '|' + o.id, b = [tbtn('查看', 'orderView', id)];
-  if(['sales','purchase'].includes(kind))b.push(tbtn('复制复购','uxCopyOrder',id));
-  if (C.src) {
-    if (o.status !== '已作废') b.push(tbtn('更正原因','correctReturnReason',id));
-    if (o.status === C.statuses[0]) b.push(tbtn(kind === 'salesReturn' ? '审核入库' : '审核出库', 'post', id, 'primary'), tbtn('编辑', 'orderEdit', id));
-    const src = o.srcId && byId(db[ORD[C.src].db], o.srcId);
-    if (src && o.status !== '已作废' && unpaidOf(kind, o) > 0.001 && unpaidOf(C.src, src) > 0.001) b.push(tbtn('冲抵', 'offset', id));
-  } else if (kind === 'sales') {
-    if(o.status!=='已作废')b.push(tbtn('生成销售合同','generateSalesContract',o.id));
-    if(['待审核','待发货'].includes(o.status)&&!o.earlyClosed&&(can('purchase')||can('purchase.request')))b.push(tbtn('生成采购申请','salesShortageRequest',o.id));
-    if(['待审核','待发货'].includes(o.status)&&!o.earlyClosed&&can('purchase'))b.push(tbtn('缺货转采购单','salesDirectPurchase',o.id));
-    if(o.status!=='已作废'&&can('purchase'))b.push(tbtn('生成采购单','salesToPurchase',o.id));
+  const C = ORD[kind], id = kind + '|' + o.id, b = [];
+  const needPay = o.status !== '已作废' && o.status !== '已驳回' && unpaidOf(kind, o) > 0.001 && can(kind.replace('Return', ''));
+  const canRet = ORD[kind + 'Return'] && (ORD[kind + 'Return'].srcOk.includes(o.status) || o.status !== '已作废' && (o.items || []).some(i => (i.fulfilledQty || 0) > 0)) && can(kind);
+  const cancellable = !orderHasDocs(o) && (C.src ? o.status === C.statuses[0] : kind === 'sales' ? o.status === '待发货' : ['待审核', '已驳回', '已审核'].includes(o.status));
+  if (kind === 'sales') {
+    b.push(tbtn('查看', 'orderView', id));
     if (o.status === '待审核') {
       if (!orderApproveOn('sales') && can('inv.out')) b.push(tbtn('发货', 'ship', id, 'primary'));
       else if (orderApproveOn('sales') && (isAdmin() || can('sales.approve') || can('inv.approve'))) b.push(tbtn('审核', 'approve', id, 'primary'));
       b.push(tbtn('编辑', 'orderEdit', id));
+      if (needPay) b.push(tbtn(C.payWord, 'pay', id), tbtn('组合收款', 'uxMixed', id));
+    } else if (o.status === '待发货') {
+      if (can('inv.out')) b.push(tbtn('发货', 'ship', id, 'primary'));
+      b.push(tbtn('编辑', 'orderEdit', id));
+      if (needPay) b.push(tbtn(C.payWord, 'pay', id), tbtn('组合收款', 'uxMixed', id));
+      if ((o.dispatchSummary?.docs.some(d => d.status === '正常') || o.items?.some(l => l.fulfilledQty > 0) || db.stockDocs.some(d => d.srcOrderId === o.id && d.status === '正常'))) b.push(tbtn('完成发货', 'finish-fulfill', id));
+    } else if (o.status === '已发货') {
+      b.push(tbtn('完成', 'complete', id, 'primary'), tbtn('编辑', 'orderEdit', id));
+      if (needPay) b.push(tbtn(C.payWord, 'pay', id), tbtn('组合收款', 'uxMixed', id));
+      if (canRet) b.push(tbtn('退货', 'orderReturn', id));
+    } else if (o.status === '已完成') {
+      if (needPay) b.push(tbtn(C.payWord, 'pay', id), tbtn('组合收款', 'uxMixed', id));
+      if (canRet) b.push(tbtn('退货', 'orderReturn', id));
     }
-    if (o.status === '待发货') {
-      if(can('inv.out'))b.push(tbtn('发货','ship',id,'primary')); b.push(tbtn('编辑', 'orderEdit', id));
-      if ((o.dispatchSummary?.docs.some(d=>d.status==='正常')||o.items?.some(l=>l.fulfilledQty>0)||db.stockDocs.some(d=>d.srcOrderId===o.id&&d.status==='正常'))) b.push(tbtn('完成发货', 'finish-fulfill', id));
-    }
-    if (o.status === '已发货') b.push(tbtn('完成', 'complete', id, 'primary'), tbtn('编辑', 'orderEdit', id));
+    b.push(tbtn('复制复购', 'uxCopyOrder', id));
+    if (o.status !== '已作废') b.push(tbtn('生成销售合同', 'generateSalesContract', o.id));
+    if (['待审核', '待发货'].includes(o.status) && !o.earlyClosed && can('purchase')) b.push(tbtn('缺货转采购单', 'salesDirectPurchase', o.id));
+    if (['待审核', '待发货'].includes(o.status) && !o.earlyClosed && (can('purchase') || can('purchase.request'))) b.push(tbtn('生成采购申请', 'salesShortageRequest', o.id));
+    if (o.status !== '已作废' && can('purchase')) b.push(tbtn('生成采购单', 'salesToPurchase', o.id));
+    if (canRet && !['已发货', '已完成'].includes(o.status)) b.push(tbtn('退货', 'orderReturn', id));
+    if (cancellable && !(o[C.paidKey] > 0) && can('sales')) b.push(tbtn('作废', 'cancel', id, 'danger-text'));
+    if (o.status === '已作废' && can('sales')) b.push(tbtn('删除', 'orderDel', id, 'danger-text'));
+    return b.join('');
+  }
+  b.push(tbtn('查看', 'orderView', id));
+  if (kind === 'purchase') b.push(tbtn('复制复购', 'uxCopyOrder', id));
+  if (C.src) {
+    if (o.status !== '已作废') b.push(tbtn('更正原因', 'correctReturnReason', id));
+    if (o.status === C.statuses[0]) b.push(tbtn(kind === 'salesReturn' ? '审核入库' : '审核出库', 'post', id, 'primary'), tbtn('编辑', 'orderEdit', id));
+    const src = o.srcId && byId(db[ORD[C.src].db], o.srcId);
+    if (src && o.status !== '已作废' && unpaidOf(kind, o) > 0.001 && unpaidOf(C.src, src) > 0.001) b.push(tbtn('冲抵', 'offset', id));
   } else {
     const hasFlow = !!(o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length);
     if (o.status === '待审核') {
       if (!orderApproveOn('purchase')) {
-        if (can('purchase')&&can('inv.in')) b.push(tbtn('入库', 'inbound', id, 'primary'), tbtn('到货核销', 'purchaseReceive', o.id));
+        if (can('purchase') && can('inv.in')) b.push(tbtn('入库', 'inbound', id, 'primary'), tbtn('到货核销', 'purchaseReceive', o.id));
       } else if (hasFlow) b.push(tbtn('去签字', 'orderView', id, 'primary'));
       else if (isAdmin() || can('purchase.approve')) b.push(tbtn('审核', 'approve', id, 'primary'));
       if (can('purchase')) b.push(tbtn('编辑', 'orderEdit', id));
     }
     if (o.status === '已驳回' && can('purchase')) b.push(tbtn('修改重提', 'orderEdit', id, 'primary'));
     if (o.status === '已审核') {
-      if(can('purchase')&&can('inv.in')) b.push(tbtn('入库','inbound',id,'primary'),tbtn('到货核销','purchaseReceive',o.id)); if(can('purchase')) b.push(tbtn('编辑', 'orderEdit', id));
+      if (can('purchase') && can('inv.in')) b.push(tbtn('入库', 'inbound', id, 'primary'), tbtn('到货核销', 'purchaseReceive', o.id));
+      if (can('purchase')) b.push(tbtn('编辑', 'orderEdit', id));
       if (isAdmin() || can('purchase.approve')) b.push(tbtn('反审核', 'unapprove', id));
-      if (can('purchase') && (o.dispatchSummary?.docs.some(d=>d.status==='正常')||o.items?.some(l=>l.fulfilledQty>0)||db.stockDocs.some(d=>d.srcOrderId===o.id&&d.status==='正常'))) b.push(tbtn('完成收货', 'finish-fulfill', id));
+      if (can('purchase') && (o.dispatchSummary?.docs.some(d => d.status === '正常') || o.items?.some(l => l.fulfilledQty > 0) || db.stockDocs.some(d => d.srcOrderId === o.id && d.status === '正常'))) b.push(tbtn('完成收货', 'finish-fulfill', id));
     }
     if (o.status === '已入库' && can('purchase')) b.push(tbtn('编辑', 'orderEdit', id));
   }
-  if (o.status !== '已作废' && o.status !== '已驳回' && unpaidOf(kind, o) > 0.001 && can(kind.replace('Return', ''))) b.push(tbtn(C.payWord, 'pay', id));
-  if (ORD[kind + 'Return'] && (ORD[kind + 'Return'].srcOk.includes(o.status) || o.status!=='已作废' && (o.items||[]).some(i=>(i.fulfilledQty||0)>0)) && can(kind)) b.push(tbtn('退货', 'orderReturn', id));
-  const cancellable = !orderHasDocs(o) && (C.src ? o.status === C.statuses[0] : kind === 'sales' ? o.status==='待发货' : ['待审核', '已驳回', '已审核'].includes(o.status));
+  if (needPay) b.push(tbtn(C.payWord, 'pay', id));
+  if (canRet) b.push(tbtn('退货', 'orderReturn', id));
   if (cancellable && !(o[C.paidKey] > 0) && can(kind.replace('Return', ''))) b.push(tbtn('作废', 'cancel', id, 'danger-text'));
   if (o.status === '已作废' && can(kind.replace('Return', ''))) b.push(tbtn('删除', 'orderDel', id, 'danger-text'));
   return b.join('');
@@ -19976,7 +20092,7 @@ const A = {
     try { const r = await api('GET', '/api/settings/notify/preview'); openModal(`${modalHead('今天会推送的内容')}<div class="m-body"><pre style="white-space:pre-wrap;font:13px/1.7 inherit">${esc(r.text)}</pre></div>`); } catch (e) { toast(e.message, 'error'); }
   },
   docReject: id => { closeModal(); docReject(id); },
-  docRedo: id => { const o = byId(db.stockDocs, id); closeModal(); docModal(o.dir, null, o.type, o); },
+  docRedo: id => { const o = byId(db.stockDocs, id); if (!o || !canDocRedo(o)) return toast('该单据不支持复制重开（粮食/项目退料/生产关联单请回原业务模块处理）', 'error'); closeModal(); docModal(o.dir, null, o.type, o); },
   docEdit: id => { const o = byId(db.stockDocs, id); if (o) { closeModal(); docModal(o.dir, null, o.type, null, o); } },
   docDel: id => { closeModal(); docDel(id); },
   goPendingDocs: () => { $('#bellDrop').classList.remove('show'); ui.invTab = 'docs'; const st = getState('docs'); st.f = {st:'待审核'}; st.q = ''; st.page = 1; go('inventory'); },

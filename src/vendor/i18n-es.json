@@ -14331,5 +14331,22 @@
   "供应商未建档": "Proveedor no registrado",
   "有异常的行不会导入": "Las filas con problemas no se importan",
   "确认后生成一张采购申请草稿": "al confirmar se crea un borrador de solicitud",
-  "可以再修改和提交审批": "que puede editar y enviar"
+  "可以再修改和提交审批": "que puede editar y enviar",
+  "自定义表格列": "Personalizar columnas",
+  "使用上下箭头调整列顺序": "Use Let's go Bottom arrow Adjustments Columns Order",
+  "配置按当前账号自动保存": "Configure Press Current Account Auto Guardar",
+  "保存列设置": "Guardar columnas",
+  "已恢复默认列设置": "Default restored Columnas",
+  "请至少保留一列显示": "Please At least Reservations One Columns tip",
+  "列设置已保存": "Columnas Saved",
+  "自定义显示隐藏列与列顺序": "Custom tip Hide Columns and Columns Order",
+  "复制重开": "Duplicar y reabrir",
+  "该单据不支持复制重开": "The Documentation Not supported Duplicar y reabrir",
+  "生产关联单请回原业务模块处理": "Producción Association list Please callback original Module Processing",
+  "输入单号": "introduzca n.º de pedido",
+  "商品搜索": "producto para buscar",
+  "未找到匹配订单": "No se encontró ningún pedido",
+  "继续输入单号": "Siga escribiendo un n.º de pedido",
+  "商品缩小范围": "producto para acotar",
+  "组合收款": "Cobro combinado"
 }
