@@ -158,9 +158,7 @@ html.printing #printRoot{display:block;position:fixed;inset:0;background:#fff;z-
 .ops{display:flex;gap:2px;flex-wrap:nowrap;align-items:center}
 
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px 12px;padding:14px 18px;flex-wrap:wrap}
-.tb-left{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1 1 360px;min-width:0}
-.tb-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto;justify-content:flex-end}
-@media (max-width:1180px){.toolbar{flex-direction:column;align-items:stretch}.tb-left{width:100%}.tb-right{width:100%;margin-left:0;justify-content:flex-start}}
+.tb-left,.tb-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .tb-left{flex:1 1 360px;min-width:0}
 .tb-right{margin-left:auto;justify-content:flex-end}
 @media (max-width:1180px){.tb-right{margin-left:0;justify-content:flex-start}}
@@ -2260,11 +2258,11 @@ const ENT = {
     {n:'firstStatus', l:'首营企业状态', type:'select', opts:[['', '不标记'], ['待审核', '首营待审核'], ['已通过', '首营已审核']], med:1}]},
   employees: {title:'员工', fields:[
     {n:'no', l:'工号', ph:'留空自动生成'}, {n:'name', l:'姓名', req:1}, {n:'gender', l:'性别', type:'select', opts:['男', '女']},
-    {n:'nationality', l:'国籍 / 地区', type:'combo', opts:['台湾', '香港', '澳门', '中国大陆', '海外 / 外籍'], def:() => db.settings.dataTw ? '台湾' : '中国大陆', ph:'可直接输入国家名称'},
+    {n:'nationality', l:'国籍 / 地区', type:'combo', opts:() => ['台湾', '香港', '澳门', '中国大陆', '海外 / 外籍'].map(uiDefault), def:() => uiDefault(db.settings.dataTw ? '台湾' : '中国大陆'), ph:'可直接输入国家名称'},
     {n:'dept', l:'部门（可选择或直接输入）', type:'combo', opts:() => depts(), ph:'如：生产部、售后部'}, {n:'position', l:'职位', req:1}, {n:'phone', l:'手机号'},
     {n:'idCard', l:'身份证 / 证件号（仅人事可见）', ph:'身份证或居留证 / 护照号码'},
     {n:'birthday', l:'出生日期（选填，海外证件可手动填）', type:'date'},
-    {n:'bankName', l:'开户行（选填）', ph:'如：中国农业银行XX支行'},
+    {n:'bankName', l:'开户行（选填）', ph:'银行与分行名称'},
     {n:'bankAccount', l:'银行卡号（选填）', ph:'用于发薪备注与导出'},
     {n:'project', l:'关联项目（选填）', type:'combo', opts:() => projects(), ph:'便于按项目核算人工成本'},
     {n:'payType', l:'计薪方式', type:'select', opts:['月薪', '日薪'], def:'月薪'},
@@ -2620,7 +2618,7 @@ function pageProducts() {
     {key:'archived', label:'商品状态', options:['仅在用', '已停用'], test:(p, v) => v === '已停用' ? !!p.archived : !p.archived}
   ];
   const co = canCost(), sp = canSalePrice(), sc = salesCurrency(), multiFx = sc !== baseCurrency();
-  const btns = (customDefs().length?'<button class="btn" data-act="productColumnSettings">扩展列</button>':'') + (isAdmin() ? '<button class="btn" data-act="customFieldManage">字段设置</button>' : '') + (typeof cnOn === 'function' && cnOn() ? '<button class="btn" data-act="priceMonitorModal">外部比价监控</button>' : '') + `<button class="btn" data-act="priceMonitorModal">外部比价监控</button><button class="btn" data-act="labelOpen">${ic('tag')}打印标签</button>`
+  const btns = (customDefs().length?'<button class="btn" data-act="productColumnSettings">扩展列</button>':'') + (isAdmin() ? '<button class="btn" data-act="customFieldManage">字段设置</button>' : '') + (typeof cnOn === 'function' && cnOn() ? '<button class="btn" data-act="priceMonitorModal">外部比价监控</button>' : '') + `<button class="btn" data-act="labelOpen">${ic('tag')}打印标签</button>`
     + (can('inv.export') || isAdmin() ? `<button class="btn" data-act="export" data-id="products">${ic('download')}导出</button><button class="btn" data-act="exportProductsWithImages">${ic('download')}带图导出(.xls)</button>` : '')
     + (can('prod.edit') ? `<button class="btn" data-act="catManage">${ic('box')}分类</button><button class="btn" data-act="importOpen">${ic('upload')}导入</button>${can('bom') ? `<button class="btn" data-act="bomImport">${ic('upload')}导入 BOM</button>` : ''}<button class="btn" data-act="prodVariantModal">${ic('plus')}多色多码建档</button><button class="btn primary" data-act="add" data-id="products">${ic('plus')}新增商品</button>` : '');
   $('#view').innerHTML = pageHead('商品管理', '维护商品档案、规格与安全库存') + `
@@ -17525,7 +17523,7 @@ function pageEmployees() {
         const p = byId(pays, ex.dataset.prExp); if (!p) return;
         const cur = p.currency || baseCurrency(), pTitle = p.periodLabel || p.month;
         exportCSV(`工资表_${pTitle}_${cur}`, ['周期', '发薪方式', '币种', '姓名', '国籍', '证件号', '部门', '关联项目', '状态', '计薪方式', '临工代表', '开户行', '银行卡号', '出勤天', '基本薪资', '加班', '奖金', '维修提成', '罚款', '实发工资', '备注'],
-          (p.items || []).map(i => [pTitle, p.payCycle || '月结', cur, i.empName, i.nationality || '中国大陆', i.idCard || '未留存', i.dept || '', i.project || '', i.status || '', i.payType || '月薪', i.tempRep || '', i.bankName || '', i.bankAccount || '', i.days, i.basePay, i.overtime, i.bonus, i.commission || 0, i.fine, i.netPay, i.note || '']));
+          (p.items || []).map(i => [pTitle, p.payCycle || '月结', cur, i.empName, i.nationality || '', i.idCard || '未留存', i.dept || '', i.project || '', i.status || '', i.payType || '月薪', i.tempRep || '', i.bankName || '', i.bankAccount || '', i.days, i.basePay, i.overtime, i.bonus, i.commission || 0, i.fine, i.netPay, i.note || '']));
         return;
       }
       const pb = e.target.closest('[data-pr-pay]');

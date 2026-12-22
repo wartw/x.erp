@@ -38,7 +38,8 @@ test('Taiwan mode: receiving bin, freight legs, payroll', async t => {
   const f = d.finance.find(x => x.amount === 600); assert.equal(f.type, 'expense'); assert.match(f.note, /USD 20 @ 30/);
 
   const e = row(await ok('POST', '/api/employees', { name: '王小明', idCard: 'a123456789', salary: 40000, status: '在职' }));
-  assert.deepEqual([e.nationality, e.idCard, e.payCurrency], ['台湾', 'A123456789', 'TWD']);
+  assert.deepEqual([e.nationality, e.idCard, e.payCurrency], ['台灣', 'A123456789', 'TWD']);
+  assert.equal((await raw('POST', '/api/employees', { name: 'Z', salary: 1, nationality: '中國大陸', idCard: 'A123456789' })).status, 400, 'mainland IDs keep their own check');
   assert.equal((await raw('POST', '/api/employees', { name: 'X', salary: 1, payCurrency: 'PHP' })).status, 400, 'no PHP rate');
   await ok('POST', '/api/employees', { name: 'Y', salary: 1000, payCurrency: 'USD', nationality: '菲律宾' });
   assert.equal((await raw('POST', '/api/payrolls/generate', { month: '2026-12' })).status, 400, 'two currencies need a choice');

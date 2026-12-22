@@ -1681,11 +1681,11 @@ function saveEntity(ctx, col, id, noTx = false) {
       r.no = 'E' + n;
     }
     if (col === 'employees') {
-      const nat = str(r.nationality, 32) || (DATA_TW ? '台湾' : '中国大陆');
+      const nat = str(r.nationality, 32) || twD(DATA_TW ? '台湾' : '中国大陆'), mainland = nat === '中国大陆' || nat === '\u4e2d\u570b\u5927\u9678', filipino = nat === '菲律宾' || nat === '\u83f2\u5f8b\u8cd3';
       r.nationality = nat;
       if (r.idCard) {
         const rawId = String(r.idCard).trim();
-        if (nat === '中国大陆') {
+        if (mainland) {
           if (!/^\d{15}$|^\d{17}[\dX]$/i.test(rawId)) fail('身份证号格式不正确，应为 15 位或 18 位（海外员工请先切换国籍/地区）');
           r.idCard = rawId.toUpperCase();
         } else {
@@ -1696,7 +1696,7 @@ function saveEntity(ctx, col, id, noTx = false) {
       if (r.birthday && !isDate(r.birthday)) fail('出生日期格式应为 YYYY-MM-DD');
       if (r.payType && !['月薪', '日薪'].includes(r.payType)) fail('计薪方式仅支持月薪或日薪');
       if (r.payCycle && !['月结', '周结', '半月结'].includes(r.payCycle)) fail('发薪周期仅支持月结、周结或半月结');
-      const cur = str(r.payCurrency, 8).toUpperCase() || (nat === '菲律宾' && payCurrencies().includes('PHP') ? 'PHP' : BASE_CUR());
+      const cur = str(r.payCurrency, 8).toUpperCase() || (filipino && payCurrencies().includes('PHP') ? 'PHP' : BASE_CUR());
       if (!payCurrencies().includes(cur)) fail(`工资币种仅支持 ${payCurrencies().join(' / ')}，其他币种请先在系统设置填写汇率`);
       r.payCurrency = cur;
     }

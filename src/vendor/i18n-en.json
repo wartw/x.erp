@@ -15346,5 +15346,6 @@
   "的货位": ", bin",
   "不在本次盘点范围": "is not part of this count",
   "已登记分段运费时自动带入折合本位币总额": "Filled in with the total of the legs",
-  "证件号格式不正确": "The ID number format is not valid"
+  "证件号格式不正确": "The ID number format is not valid",
+  "银行与分行名称": "Bank and branch"
 }

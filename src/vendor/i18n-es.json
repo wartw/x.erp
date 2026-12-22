@@ -15343,5 +15343,6 @@
   "的货位": ", ubicación",
   "不在本次盘点范围": "no forma parte de este recuento",
   "已登记分段运费时自动带入折合本位币总额": "Se rellena con el total de los tramos",
-  "证件号格式不正确": "El formato del número de documento no es válido"
+  "证件号格式不正确": "El formato del número de documento no es válido",
+  "银行与分行名称": "Banco y sucursal"
 }

@@ -94,6 +94,8 @@ This file governs every AI assistant working on this fork. Read it before making
 | 銷售單↔採購單連動（上游 #75 併 req 6）：「缺貨轉採購單」走上游 `/direct-purchase`；fork 的「生成採購單」要一起送 `salesSource`，才會顯示採購狀態並在到貨時提醒 | `buildSalesPurchaseIndex`、`notifyLinkedSalesOnPurchaseArrival`（在交易結束後送，文字走 `twD`）；`tests/fork-sales-purchase-link.test.mjs` |
 | 維修應收規則（上游 #72）：`repairBilled`＝已完工／已交付或已收過錢；伺服器與前端各一份，**要一起改**；維修統計的待收也用它 | `tests/fork-repair-receivable-import-freight.test.mjs` |
 | A 組功能中與上游不同、同步時要保留的地方：退貨運輸單用「退貨取貨」派單（不是上游 `/api/deliveries/return-from-order`）、`openCameraScan`、維修序號必填開關、折舊撤銷刪除該月全部流水（`depFinance`）、撤銷重收用 `orderAct`、`PRINT_COLS` 含 `color`／`img`、`companyInfo` 設定（合約我方資料）、工具列在直排時 `flex:none` | `tests/fork-return-transport-repair-stats`、`fork-undo-pay-depreciation-color`、`fork-list-columns-redo`；細節見 `docs/design/upstream-3.0.5-sync.md` |
+| Excel／CSV 匯出入跟著介面語言（欄名、工作表名、檔名），匯入時把翻譯後的欄名對回原文 | `src/index.html` 的 `sheetLang`、`fileNameLang`、`DEMAND_HEADS`、`importedHeaders`；`tests/fork-stock-report-templates-76.test.mjs` |
+| 分段運費以本位幣入帳（匯率為「1 外幣 = ? 本位幣」，原幣寫在備註）、工資幣別依匯率表、台灣版國籍預設台灣、到貨核銷可填上架儲位 | `src/server.js` 的 `freight-legs` 路由、`payCurrencies`、`saveEntity` 的員工檢查、`receivePurchaseOrder`；`tests/fork-bins-freight-payroll-twd.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
 - 若 upstream 新增了介面中文文案，需同步補進各語言詞庫：
