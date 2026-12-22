@@ -10,7 +10,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const boot = async (t, args = []) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-pm-')), port = 35200 + Math.floor(Math.random() * 900), base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [path.join(root, 'src/server.js'), '--data', dir, '--port', String(port), '--host', '127.0.0.1', ...args], { stdio: 'ignore', env: { ...process.env, XERP_NO_DEMO: '1' } });
-  t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 100 }); });
+  t.after(async () => { child.kill('SIGKILL'); await new Promise(r => child.exitCode == null && child.signalCode == null ? child.once('exit', r) : r()); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 100 }); });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/ping')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
   const raw = async (h, m, p, b) => { const r = await fetch(base + p, { method: m, headers: { 'content-type': 'application/json', ...h }, body: b && JSON.stringify(b) }); return { status: r.status, body: await r.json() }; };
   const login = async (username, password) => ({ authorization: 'Bearer ' + (await raw({}, 'POST', '/api/login', { username, password })).body.token });
