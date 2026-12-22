@@ -14192,5 +14192,13 @@
   "或清空行运费": "or clear the line freight",
   "运输在途汇总": "In-transit summary",
   "船运互不串摊": "air and sea kept apart",
-  "行不支持的运输方式": "line has an unsupported shipping method"
+  "行不支持的运输方式": "line has an unsupported shipping method",
+  "手机端不支持网页内嵌": "Mobile WebView does not support inline",
+  "请调用系统应用打开或保存到手机查看": "please open with a system app or save to your phone to view",
+  "用系统应用打开": "Open with System App",
+  "保存到手机查看": "Save to Phone to View",
+  "保存到手机": "Save to Phone",
+  "采购申请不存在或无权查看": "Purchase request not found or no permission",
+  "品类销售金额已隐藏保护": "Category sales amounts are hidden",
+  "暂无待办": "Nothing to do"
 }

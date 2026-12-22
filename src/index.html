@@ -414,13 +414,13 @@ body.combo-open #scanFab{visibility:hidden}
 .slip-preview .s-logo-left .s-logo{position:absolute;left:0;top:50%;transform:translateY(-50%);margin:0;max-width:120px;max-height:50px}
 .slip-preview .s-logo-right .s-logo{position:absolute;right:0;top:50%;transform:translateY(-50%);margin:0;max-width:120px;max-height:50px}
 .slip-preview .s-meta{display:flex;justify-content:space-between;gap:2px 16px;margin:3px 0;flex-wrap:wrap}
-.slip-preview .s-sign{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;margin-top:14px}.slip-preview .s-foot{margin-top:8px;font-size:.92em}
+.slip-preview .s-sign{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:14px}.slip-preview .s-sign>span{flex:1 1 0;min-width:0;text-align:left}.slip-preview .s-sign>span:last-child{flex:1.4 1 0}.slip-preview .s-foot{margin-top:8px;font-size:.92em}
 .slip-preview .slip-wrap{position:relative}.slip-preview .slip-stamp{position:absolute;right:30px;top:10px;border:3px solid #c00;color:#c00;font-size:22px;font-weight:800;padding:2px 14px;transform:rotate(-12deg);letter-spacing:.3em}
 .slip-preview.is-preprint{position:relative;background-repeat:no-repeat;background-position:0 0;background-size:100% auto;outline:none}
 .slip-preview .slip-preprint{transform:translate(var(--ox,0mm),var(--oy,0mm))}
 .slip-preview .slip-preprint .s-title,.slip-preview .slip-preprint thead,.slip-preview .slip-preprint .s-foot,.slip-preview .slip-preprint .slip-stamp{display:none}
 .slip-preview .slip-preprint .pp-lbl{color:#cbd5e1}
-.slip-preview .slip-preprint .s-meta>span,.slip-preview .slip-preprint .s-sign>span{display:inline-block}
+.slip-preview .slip-preprint .s-sign{justify-content:space-between}.slip-preview .slip-preprint .s-meta>span,.slip-preview .slip-preprint .s-sign>span{display:inline-block;flex:none}
 .slip-preview .slip-preprint .pp-line{margin-top:4px;padding:2px 4px;border:1px dashed #cbd5e1}
 .slip-preview .slip-preprint table,.slip-preview .slip-preprint th,.slip-preview .slip-preprint td{border:1px dashed #cbd5e1}
 .slip-preview .slip-preprint.has-rh tbody tr{height:var(--rh)}
@@ -2032,6 +2032,8 @@ function pageDashboard() {
   const canSalesCard = isAdmin() || can('sales') || can('reports.all');
   const canRecvCard = isAdmin() || can('finance') || can('sales') || can('reports.all');
   const canInvCard = isAdmin() || can('inv.view') || can('prod.view');
+  const canPurBtn = isAdmin() || can('purchase');
+  const canTrendCard = canSalesCard || canPurBtn;
   const hasSensitiveCard = canSalesCard || canRecvCard || (canInvCard && co);
   const showMoney = dashMoneyVisible();
   const sm = mk => S.filter(o => monthKey(o.date) === mk);
@@ -2067,51 +2069,60 @@ function pageDashboard() {
     ? `<button class="btn" id="dashEyeBtn" data-act="toggleDashMoney" title="${showMoney ? '点击隐藏工作台经营金额' : '点击显示工作台经营金额'}">${ic(showMoney ? 'eye' : 'eyeOff')}${showMoney ? '隐藏金额' : '显示金额'}</button>`
     : '';
 
-  $('#view').innerHTML = `
-  <div class="card welcome mb"><div><h2>${greet}，${esc(db.settings.user)} 👋</h2><p>今天是 ${new Date().toLocaleDateString({en:'en-US','zh-TW':'zh-TW',es:'es-ES'}[globalThis.XerpI18n?.getLanguage()]||'zh-CN', {year:'numeric', month:'long', day:'numeric', weekday:'long'})}，您有 ${toShip + toApprove + toIn} 项订单待办${low.length ? `、${low.length} 项库存预警` : ''}。</p></div>
-    <div class="tb-right">${eyeBtn}<button class="btn" data-act="orderNew" data-id="sales">${ic('plus')}新建销售单</button><button class="btn" data-act="orderNew" data-id="purchase">${ic('plus')}新建采购单</button></div></div>
-  ${kpiCards.length ? `<div class="grid g${kpiCards.length} mb">${kpiCards.join('')}</div>` : ''}
-  <div class="grid g-2-1 mb">
-    <div class="card"><div class="card-head"><h3>经营趋势（近 6 个月）</h3><span class="more" data-act="go" data-id="reports">查看报表 ›</span></div><div class="card-body">${showMoney ? '<div class="chart-box"><canvas id="c1"></canvas></div>' : `<div class="empty" style="min-height:220px"><p>经营金额与利润趋势已隐藏保护</p><button class="btn sm" data-act="toggleDashMoney" style="margin-top:8px">${ic('eye')}显示金额</button></div>`}</div></div>
-    <div class="card"><div class="card-head"><h3>待办事项</h3></div><div class="card-body grid g2" style="gap:12px">
-      <div class="todo" data-act="goFilter" data-id="sales|status|待发货"><div class="kpi-ic c-orange">${ic('truck')}</div><div><b>${toShip}</b><small>待发货订单</small></div></div>
-      <div class="todo" data-act="goFilter" data-id="purchase|status|待审核"><div class="kpi-ic c-purple">${ic('check')}</div><div><b>${toApprove}</b><small>待审核采购</small></div></div>
-      <div class="todo" data-act="goFilter" data-id="purchase|status|已审核"><div class="kpi-ic c-blue">${ic('box')}</div><div><b>${toIn}</b><small>待入库采购</small></div></div>
-      ${canInvCard ? `<div class="todo" data-act="goFilter" data-id="products|stock|预警"><div class="kpi-ic c-red">${ic('alert')}</div><div><b>${low.length}</b><small>库存预警</small></div></div>` : ''}
-    </div>
-    <div class="card-head" style="padding-top:0"><h3>快捷入口</h3></div>
-    <div class="card-body grid" style="grid-template-columns:repeat(4,1fr);gap:4px;padding-top:8px">
-      <div class="quick" data-act="add" data-id="products"><div class="kpi-ic c-primary">${ic('box')}</div>新增商品</div>
-      <div class="quick" data-act="add" data-id="customers"><div class="kpi-ic c-green">${ic('users')}</div>新增客户</div>
-      <div class="quick" data-act="finAdd"><div class="kpi-ic c-orange">${ic('wallet')}</div>记一笔</div>
-      <div class="quick" data-act="go" data-id="inventory"><div class="kpi-ic c-blue">${ic('warehouse')}</div>库存盘点</div>
-    </div></div>
-  </div>
-  <div class="grid g${canInvCard ? 3 : 2} mb">
-    <div class="card"><div class="card-head"><h3>品类销售占比</h3></div><div class="card-body"><div class="chart-box" style="height:240px"><canvas id="c2"></canvas></div></div></div>
-    <div class="card"><div class="card-head"><h3>近 30 天热销商品</h3><span class="more" data-act="go" data-id="reports">更多 ›</span></div><div class="card-body">
+  const todoItems = [];
+  if (canSalesCard || can('inv.out')) todoItems.push(`<div class="todo" data-act="goFilter" data-id="sales|status|待发货"><div class="kpi-ic c-orange">${ic('truck')}</div><div><b>${toShip}</b><small>待发货订单</small></div></div>`);
+  if (canPurBtn || can('purchase.approve')) todoItems.push(`<div class="todo" data-act="goFilter" data-id="purchase|status|待审核"><div class="kpi-ic c-purple">${ic('check')}</div><div><b>${toApprove}</b><small>待审核采购</small></div></div>`);
+  if (canPurBtn || can('inv.in')) todoItems.push(`<div class="todo" data-act="goFilter" data-id="purchase|status|已审核"><div class="kpi-ic c-blue">${ic('box')}</div><div><b>${toIn}</b><small>待入库采购</small></div></div>`);
+  if (canInvCard) todoItems.push(`<div class="todo" data-act="goFilter" data-id="products|stock|预警"><div class="kpi-ic c-red">${ic('alert')}</div><div><b>${low.length}</b><small>库存预警</small></div></div>`);
+  const quickItems = [];
+  if (isAdmin() || can('prod.edit')) quickItems.push(`<div class="quick" data-act="add" data-id="products"><div class="kpi-ic c-primary">${ic('box')}</div>新增商品</div>`);
+  if (isAdmin() || can('parties')) quickItems.push(`<div class="quick" data-act="add" data-id="customers"><div class="kpi-ic c-green">${ic('users')}</div>新增客户</div>`);
+  if (isAdmin() || can('finance')) quickItems.push(`<div class="quick" data-act="finAdd"><div class="kpi-ic c-orange">${ic('wallet')}</div>记一笔</div>`);
+  if (isAdmin() || can('inv.check') || can('inv.view')) quickItems.push(`<div class="quick" data-act="go" data-id="inventory"><div class="kpi-ic c-blue">${ic('warehouse')}</div>库存盘点</div>`);
+  const bottomCards = [];
+  if (canSalesCard) {
+    bottomCards.push(`<div class="card"><div class="card-head"><h3>品类销售占比</h3></div><div class="card-body">${showMoney ? '<div class="chart-box" style="height:240px"><canvas id="c2"></canvas></div>' : `<div class="empty" style="min-height:200px"><p>品类销售金额已隐藏保护</p><button class="btn sm" data-act="toggleDashMoney" style="margin-top:8px">${ic('eye')}显示金额</button></div>`}</div></div>`);
+    bottomCards.push(`<div class="card"><div class="card-head"><h3>近 30 天热销商品</h3><span class="more" data-act="go" data-id="reports">更多 ›</span></div><div class="card-body">
       ${top.length ? top.map(([pid, v], idx) => { const p = byId(db.products, pid) || {name:'已删除商品'}; return `<div class="rank"><span class="no">${idx + 1}</span><div class="nm"><div>${esc(p.name)}</div><div class="bar"><i style="width:${v / topMax * 100}%"></i></div></div><b>${showMoney ? moneyK(v) : DASH_MASK}</b></div>`; }).join('') : `<div class="empty">${emptySvg}<p>暂无销售</p></div>`}
-    </div></div>
-    ${canInvCard ? `<div class="card"><div class="card-head"><h3>库存预警</h3><span class="more" data-act="go" data-id="inventory">去处理 ›</span></div><div class="card-body" style="padding:12px 0 0">
+    </div></div>`);
+  }
+  if (canInvCard) {
+    bottomCards.push(`<div class="card"><div class="card-head"><h3>库存预警</h3><span class="more" data-act="go" data-id="inventory">去处理 ›</span></div><div class="card-body" style="padding:12px 0 0">
       <div class="table-wrap"><table class="tbl compact"><thead><tr><th>商品</th><th class="num">库存</th><th class="num">安全</th><th>状态</th></tr></thead><tbody>
       ${low.slice(0, 6).map(p => { const [t, c] = stockStatus(p); return `<tr><td style="max-width:130px;overflow:hidden;text-overflow:ellipsis" title="${esc(p.name)}">${esc(p.name)}</td><td class="num">${p.stock}</td><td class="num">${p.safety}</td><td>${badge(t, c)}</td></tr>`; }).join('') || `<tr><td colspan="4"><div class="empty">库存充足 ✨</div></td></tr>`}
-      </tbody></table></div></div></div>` : ''}
+      </tbody></table></div></div></div>`);
+  }
+
+  $('#view').innerHTML = `
+  <div class="card welcome mb"><div><h2>${greet}，${esc(db.settings.user)} 👋</h2><p>今天是 ${new Date().toLocaleDateString({en:'en-US','zh-TW':'zh-TW',es:'es-ES'}[globalThis.XerpI18n?.getLanguage()]||'zh-CN', {year:'numeric', month:'long', day:'numeric', weekday:'long'})}，您有 ${toShip + toApprove + toIn} 项订单待办${low.length ? `、${low.length} 项库存预警` : ''}。</p></div>
+    <div class="tb-right">${eyeBtn}${can('sales') ? `<button class="btn" data-act="orderNew" data-id="sales">${ic('plus')}新建销售单</button>` : ''}${can('purchase') ? `<button class="btn" data-act="orderNew" data-id="purchase">${ic('plus')}新建采购单</button>` : ''}</div></div>
+  ${kpiCards.length ? `<div class="grid g${kpiCards.length} mb">${kpiCards.join('')}</div>` : ''}
+  <div class="grid ${canTrendCard ? 'g-2-1' : 'g1'} mb">
+    ${canTrendCard ? `<div class="card"><div class="card-head"><h3>经营趋势（近 6 个月）</h3><span class="more" data-act="go" data-id="reports">查看报表 ›</span></div><div class="card-body">${showMoney ? '<div class="chart-box"><canvas id="c1"></canvas></div>' : `<div class="empty" style="min-height:220px"><p>经营金额与利润趋势已隐藏保护</p><button class="btn sm" data-act="toggleDashMoney" style="margin-top:8px">${ic('eye')}显示金额</button></div>`}</div></div>` : ''}
+    <div class="card"><div class="card-head"><h3>待办事项</h3></div><div class="card-body grid g2" style="gap:12px">
+      ${todoItems.join('') || '<div class="sub-t">暂无待办</div>'}
+    </div>
+    ${quickItems.length ? `<div class="card-head" style="padding-top:0"><h3>快捷入口</h3></div>
+    <div class="card-body grid" style="grid-template-columns:repeat(${quickItems.length},1fr);gap:4px;padding-top:8px">${quickItems.join('')}</div>` : ''}</div>
   </div>
-  <div class="card"><div class="card-head"><h3>最近销售订单</h3><span class="more" data-act="go" data-id="sales">全部订单 ›</span></div><div class="card-body" style="padding:12px 0 0">
+  ${bottomCards.length ? `<div class="grid g${bottomCards.length} mb">${bottomCards.join('')}</div>` : ''}
+  ${canSalesCard ? `<div class="card"><div class="card-head"><h3>最近销售订单</h3><span class="more" data-act="go" data-id="sales">全部订单 ›</span></div><div class="card-body" style="padding:12px 0 0">
     <div class="table-wrap"><table class="tbl"><thead><tr><th>订单号</th><th>客户</th><th>日期</th><th class="num">金额</th><th>状态</th></tr></thead><tbody>
     ${db.sales.slice(0, 6).map(o => `<tr><td><a class="link" data-act="orderView" data-id="sales|${o.id}">${o.no}</a></td><td>${esc(partyName('sales', o))}</td><td>${o.date}</td><td class="num">${showMoney ? money(orderTotal(o)) : DASH_MASK}</td><td>${badge(orderDisplayStatus('sales', o))}</td></tr>`).join('')}
-    </tbody></table></div></div></div>`;
+    </tbody></table></div></div></div>` : ''}`;
 
   const months = lastMonths(6);
-  if (showMoney) {
+  if (showMoney && canTrendCard) {
     chart('c1', {data:{labels:months.map(mLabel), datasets:[
-      {type:'bar', label:'销售额', data:months.map(m => sum(sm(m), orderTotal)), backgroundColor:'#6366f1', borderRadius:6, maxBarThickness:28},
-      {type:'bar', label:'采购额', data:months.map(m => salesCost(sum(db.purchases.filter(o => o.status !== '已作废' && monthKey(o.date) === m), orderTotal))), backgroundColor:'#06b6d4', borderRadius:6, maxBarThickness:28},
-      ...(co ? [{type:'line', label:'毛利', data:months.map(m => sum(sm(m), o => orderTotal(o) - orderCost(o))), borderColor:'#10b981', backgroundColor:'#10b981', tension:.35, pointRadius:4}] : [])
+      ...(canSalesCard ? [{type:'bar', label:'销售额', data:months.map(m => sum(sm(m), orderTotal)), backgroundColor:'#6366f1', borderRadius:6, maxBarThickness:28}] : []),
+      ...(canPurBtn ? [{type:'bar', label:'采购额', data:months.map(m => salesCost(sum(db.purchases.filter(o => o.status !== '已作废' && monthKey(o.date) === m), orderTotal))), backgroundColor:'#06b6d4', borderRadius:6, maxBarThickness:28}] : []),
+      ...(canSalesCard && co ? [{type:'line', label:'毛利', data:months.map(m => sum(sm(m), o => orderTotal(o) - orderCost(o))), borderColor:'#10b981', backgroundColor:'#10b981', tension:.35, pointRadius:4}] : [])
     ]}, options:{scales:{y:yMoney, x:{grid:{display:false}}}}});
   }
-  const cat = catStats(S);
-  chart('c2', {type:'doughnut', data:{labels:Object.keys(cat), datasets:[{data:Object.values(cat), backgroundColor:PALETTE, borderWidth:0}]}, options:{cutout:'68%'}});
+  if (showMoney && canSalesCard) {
+    const cat = catStats(S);
+    chart('c2', {type:'doughnut', data:{labels:Object.keys(cat), datasets:[{data:Object.values(cat), backgroundColor:PALETTE, borderWidth:0}]}, options:{cutout:'68%'}});
+  }
 }
 function catStats(orders) {
   const r = {};
@@ -3978,7 +3989,10 @@ function docModal(dir, productId, type0, src, editDoc) {
   };
   const fillSource = id => {
     const o = id && byId(db[srcKind === 'sales' ? 'sales' : 'purchases'], id); draft.srcOrderId = o ? o.id : ''; draft.srcOrderKind = o ? srcKind : '';
-    if (!o) return;
+    if (!o) {
+      draft.items.forEach(it => { delete it.sourceLine; delete it.sourceLineId; if (typeof it.note === 'string' && it.note.startsWith('来源订单 ')) it.note = ''; });
+      return;
+    }
     $('#dParty').value = partyName(srcKind, o);
     const grossTotal = itemsTotal(o), ratio = o.discount > 0 && grossTotal > 0 ? Math.max(0, (grossTotal - o.discount) / grossTotal) : 1;
     draft.items = o.items.map((i,k) => {
@@ -4747,13 +4761,13 @@ function printStyle(paperKey, tpl) {
   .s-logo-left,.s-logo-right{min-height:52px;display:flex;flex-direction:column;justify-content:center;padding:0 130px}
   .s-logo-left .s-logo{position:absolute;left:0;top:50%;transform:translateY(-50%);margin:0;max-width:120px;max-height:50px}
   .s-logo-right .s-logo{position:absolute;right:0;top:50%;transform:translateY(-50%);margin:0;max-width:120px;max-height:50px}
-  .s-meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 16px;margin:2px 0}.s-sign{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;margin-top:12px}.s-foot{margin-top:8px;font-size:.92em}
+  .s-meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 16px;margin:2px 0}.s-sign{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:12px}.s-sign>span{flex:1 1 0;min-width:0;text-align:left}.s-sign>span:last-child{flex:1.4 1 0}.s-foot{margin-top:8px;font-size:.92em}
   .r{text-align:right}.c{text-align:center}.slip-wrap{position:relative}.page{page-break-after:always}.page:last-child{page-break-after:auto}
   .slip-stamp{position:absolute;right:30px;top:10px;border:3px solid #000;font-size:22px;font-weight:800;padding:2px 14px;transform:rotate(-12deg);letter-spacing:.3em}
   .slip-preprint{transform:translate(var(--ox,0mm),var(--oy,0mm))}
   .slip-preprint .s-title,.slip-preprint thead,.slip-preprint .s-foot,.slip-preprint .slip-stamp{display:none!important}
   .slip-preprint .pp-lbl{visibility:hidden}
-  .slip-preprint .s-meta>span,.slip-preprint .s-sign>span{display:inline-block}
+  .slip-preprint .s-sign{justify-content:space-between}.slip-preprint .s-meta>span,.slip-preprint .s-sign>span{display:inline-block;flex:none}
   .slip-preprint .pp-line{margin-top:4px;padding:2px 4px}
   .slip-preprint table,.slip-preprint th,.slip-preprint td{border-color:transparent!important}
   .slip-preprint .pp-tbl-box{margin-left:0;margin-right:auto}
@@ -4824,11 +4838,25 @@ function printHtml(title, html) {
   setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 1500); }, 200);
 }
 // 保存文件：浏览器里直接下载；安卓客户端里让用户选保存位置
+function bytesToBase64(data) {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data);
+  let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function isAndroidWebView() {
+  return !!(NATIVE || /XerpAndroid|;\s*wv\)/i.test(String(navigator.userAgent || '')));
+}
+function openPdfBytes(name, mime, data) {
+  const safeName = /\.pdf$/i.test(String(name || '')) ? String(name) : (String(name || 'attachment') + '.pdf');
+  const safeMime = mime || 'application/pdf';
+  if (NATIVE && typeof NATIVE.openFile === 'function') {
+    return NATIVE.openFile(safeName, safeMime, bytesToBase64(data));
+  }
+  return saveFile(safeName, safeMime, data);
+}
 function saveFile(name, mime, data) {
   if (NATIVE) {
-    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data);
-    let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return NATIVE.saveFile(name, mime, btoa(bin));
+    return NATIVE.saveFile(name, mime, bytesToBase64(data));
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([data], {type:mime}));
@@ -6446,6 +6474,18 @@ async function pmOpenFile(v, file, preview) {
   const ctype = (r.headers.get('content-type') || '').toLowerCase();
   if (!ctype.startsWith('image/') && !ctype.includes('pdf') && !ctype.startsWith('text/')) {
     return toast('该格式暂不支持网页直接预览，请点「下载原件」用本地 CAD 打开，或上传 PDF 版本在线预览', 'info');
+  }
+  if (ctype.includes('pdf') && isAndroidWebView()) {
+    const hasNativeOpen = !!(NATIVE && typeof NATIVE.openFile === 'function');
+    openModal(
+      modalHead(esc(file.name)) +
+        `<div class="m-body"><div class="card" style="padding:18px;text-align:center"><div style="font-size:32px;margin-bottom:8px">PDF</div><b>${esc(file.name)}</b><p class="sub-t" style="margin:8px 0 14px">手机端不支持网页内嵌 PDF 预览，请调用系统应用打开或保存到手机查看。</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="btn primary" id="pmPdfOpen">${hasNativeOpen ? '用系统应用打开' : '保存到手机查看'}</button><button type="button" class="btn" id="pmPdfSave">保存到手机</button></div></div></div><div class="m-foot"><button class="btn" data-act="closeModal">关闭</button></div>`,
+      'md',
+    );
+    $('#pmPdfOpen').onclick = () => openPdfBytes(file.name, 'application/pdf', buffer);
+    $('#pmPdfSave').onclick = () => saveFile(file.name, 'application/pdf', buffer);
+    if (hasNativeOpen) openPdfBytes(file.name, 'application/pdf', buffer);
+    return;
   }
   const url = URL.createObjectURL(new Blob([buffer], { type: r.headers.get('content-type') }));
   openModal(
@@ -8300,7 +8340,13 @@ function sheetToRows(aoa) {
   const hi = aoa.findIndex(r => r.some(c => IMPORT_COLS[0][2].concat(IMPORT_COLS[0][1]).map(norm).includes(norm(c))));
   if (hi < 0) throw new Error('没找到表头，第一行需要包含「商品编码」列，建议下载模板填写');
   const map = {};
-  aoa[hi].forEach((h, i) => { const col = IMPORT_COLS.find(([, l, al]) => [l, ...al].map(norm).includes(norm(h))); if (col && !(col[0] in map)) map[col[0]] = i; });
+  const hdrs = aoa[hi].map(norm);
+  for (const [key, label, aliases] of IMPORT_COLS) {
+    for (const candidate of [label, ...aliases].map(norm)) {
+      const idx = hdrs.findIndex((h, i) => h === candidate && !Object.values(map).includes(i));
+      if (idx >= 0) { map[key] = idx; break; }
+    }
+  }
   const customMap = []; aoa[hi].forEach((h,i) => { const f = customDefs().find(f => [f.code,f.name].some(n => norm(n) === norm(h))); if(f) customMap.push([f,i]); });
   // _row：在表格里的实际行号，报错时好定位
   return aoa.slice(hi + 1).map((r, j) => { const o = {}; for (const [k, i] of Object.entries(map)) { const v = r[i]; o[k] = typeof v === 'string' ? v.trim() : v; } o.customValues = {}; for (const [f,i] of customMap) { const v = r[i]; if(v === '' || v == null) continue; o.customValues[f.id] = f.type === 'number' ? +v : f.type === 'boolean' ? ['true','是','1'].includes(String(v)) : f.type === 'multiselect' ? String(v).split(/[,，、]/).map(x => f.options.find(o => o.name === x)?.id || x) : f.type === 'select' ? f.options.find(o => o.name === String(v))?.id || v : v; } return [o, hi + 2 + j]; })
@@ -8430,7 +8476,7 @@ function partyImport(type) {
 }
 const DOC_IMPORT_COLS = [
   ['doc', '单据编号', ['单号', '单据号']], ['date', '日期', ['单据日期']], ['dir', '方向', ['出入库', '类型']], ['type', '业务类型', ['单据类型']],
-  ['wh', '仓库', ['仓库名称']], ['party', '往来单位', ['单位', '供应商', '客户']], ['handler', '经手人', ['业务员']], ['project', '项目', []], ['address', '收货地址', ['地址']],
+  ['wh', '仓库', ['仓库名称']], ['party', '往来单位', ['供应商', '客户', '收货单位', '供货单位']], ['handler', '经手人', ['业务员']], ['project', '项目', []], ['address', '收货地址', ['地址']],
   ['sku', '商品编码', ['编码', 'SKU', '条码', '商品']], ['qty', '数量', []], ['unit', '单位', []], ['price', '单价', ['金额']], ['taxRate','税率',[]], ['taxMode','计价口径',[]], ['deductible','可抵扣',[]], ['remark', '备注', []], ['note','行备注',[]],['batchNo','批号',[]],['prodDate','生产日期',[]],['expDate','有效期',[]],['serials','序列号',[]]
 ];
 function docSheetToRows(aoa) {
@@ -9242,7 +9288,8 @@ function purchaseRequestView(o){
 }
 async function purchaseRequestSubmit(o){
   const defaults=db.settings.purchaseRequestFlow||[];
-  if(o&&defaults.length)return mutate('POST',`/api/purchase-requests/${o.id}/actions/submit`,{version:o.version,idempotencyKey:(typeof safeUUID==='function'?safeUUID():crypto.randomUUID())},'已按默认流程提交审批');
+  const selfBlocked=o&&defaults.length&&defaults.some(s=>(s.approvers||[]).includes(ME.username)&&(s.mode!=='any'||(s.approvers||[]).filter(u=>u!==ME.username).length===0));
+  if(o&&defaults.length&&!selfBlocked)return mutate('POST',`/api/purchase-requests/${o.id}/actions/submit`,{version:o.version,idempotencyKey:(typeof safeUUID==='function'?safeUUID():crypto.randomUUID())},'已按默认流程提交审批');
   await loadPeople();
   let steps=(defaults.length?defaults:[{name:'申请审批',approvers:[],mode:'all'}]).map(s=>({...s,approvers:[...s.approvers]}));
   formModal({title:o?'设置申请审批':'默认采购申请审批流程',size:'lg',fields:[],onSubmit:()=>{
@@ -9832,16 +9879,16 @@ function orderModal(kind, id, srcId0, options = {}) {
         const rz = document.createElement('span');
         rz.className = 'o-col-rz';
         rz.title = '拖拽调整列宽（自动保存）';
-        rz.style.cssText = 'position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;user-select:none';
-        rz.onmousedown = ev => {
+        rz.style.cssText = 'position:absolute;top:0;right:0;width:8px;height:100%;cursor:col-resize;user-select:none;touch-action:none';
+        rz.onpointerdown = ev => {
           ev.preventDefault(); ev.stopPropagation();
           const startX = ev.clientX, startW = th.getBoundingClientRect().width;
           const onMove = mv => {
             const w = Math.max(52, Math.min(720, Math.round(startW + mv.clientX - startX)));
             th.style.width = w + 'px'; th.style.minWidth = w + 'px'; oColWidths[k] = w;
           };
-          const onUp = () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); LS.set(oColWKey, oColWidths); };
-          document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onUp);
+          const onUp = () => { document.removeEventListener('pointermove', onMove); document.removeEventListener('pointerup', onUp); document.removeEventListener('pointercancel', onUp); LS.set(oColWKey, oColWidths); };
+          document.addEventListener('pointermove', onMove); document.addEventListener('pointerup', onUp); document.addEventListener('pointercancel', onUp);
         };
         th.appendChild(rz);
       }
@@ -10257,8 +10304,8 @@ function orderView(kind, id) {
   if ($('#oPaper')) $('#oPaper').onchange = e => { prefs.paper = e.target.value; LS.set('prefs', prefs); };
   if ($('#oMoney')) $('#oMoney').onchange = e => { prefs.orderMoney = e.target.checked; LS.set('prefs', prefs); };
   loadAuthImgs($('#modal'));
-  // Fork (req 12): per-document attachment area inside the order view — strictly scoped to this order (C.col + o.id), independent of every other document.
-  if ($('#ovAttach')) docAttachInline($('#ovAttach'), C.col, o.id);
+  // Fork (req 12): per-document attachment area inside the order view — strictly scoped to this order, independent of every other document.
+  if ($('#ovAttach')) docAttachInline($('#ovAttach'), C.db, o.id);
   if (kind === 'purchase' && o.approval && Array.isArray(o.approval.steps) && o.approval.steps.length) {
     if (!PEOPLE) loadPeople().then(() => { if ($('#modal').classList.contains('open')) orderView(kind, o.id); });
     const doSign = async (act, body, okMsg) => {
@@ -12733,6 +12780,23 @@ function renderGrainVehicles(body) {
     const myTrs = trs.filter(t => t.vehicleId === v.id || (v.plateNo && t.plateNo === v.plateNo));
     return { trips: Math.max(mine.length, myTrs.length), weight: +sum(mine, d => d.rawNet || d.netWeight || 0).toFixed(1), freight: +sum(myTrs, t => t.totalFee || 0).toFixed(2) };
   };
+  const renderTable = () => {
+    const filtered = vehs.filter(v => {
+      if (vf.type && v.vehicleType !== vf.type) return false;
+      if (vf.q) {
+        const hay = [v.plateNo, v.vehicleType, v.driver, v.phone, v.idCard, v.note].join(' ').toLowerCase();
+        if (!hay.includes(vf.q.toLowerCase())) return false;
+      }
+      return true;
+    });
+    const box = $('#gvListBox');
+    if (!box) return;
+    box.innerHTML = filtered.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>车牌号</th><th>车型</th><th>司机 / 电话</th><th>身份证号</th><th class="num">默认皮重(kg)</th><th>附件照片</th><th class="num">拉运统计</th><th>备注</th><th>操作</th></tr></thead><tbody>${filtered.map(v => {
+      const st = statsOf(v);
+      const atts = v.attachments || [];
+      return `<tr><td><b>${esc(v.plateNo)}</b></td><td>${v.vehicleType ? badge(v.vehicleType, 'blue plain') : '<span class="sub-t">-</span>'}</td><td>${esc(v.driver || '-')}<div class="sub-t">${esc(v.phone || '')}</div></td><td><span class="sub-t">${esc(v.idCard || '-')}</span></td><td class="num">${v.tareWeight ? num(v.tareWeight) : '-'}</td><td>${atts.length ? `<div style="display:flex;gap:4px">${atts.slice(0, 3).map(s => `<img src="${esc(s)}" style="width:28px;height:28px;object-fit:cover;border-radius:4px;cursor:zoom-in" onclick="agInlinePhoto(this.src)">`).join('')}</div>` : '-'}</td><td class="num">${st.trips} 趟<div class="sub-t">${num(st.weight)} kg</div></td><td><span class="sub-t">${esc(v.note || '-')}</span></td><td><div class="ops">${can('grain.create') ? `<button class="tbtn" data-gv-edit="${v.id}">编辑</button><button class="tbtn danger-text" data-gv-del="${v.id}">删除</button>` : ''}</div></td></tr>`;
+    }).join('')}</tbody></table></div>` : '<div class="empty">暂无符合条件的车辆记录</div>';
+  };
   body.innerHTML = `<div class="grid g3 mb">
     ${kpi('已登记车辆', vehs.length + ' 辆', 'truck', 'primary')}
     ${kpi('累计拉运车次', sum(vehs, v => statsOf(v).trips) + ' 趟', 'box', 'blue')}
@@ -12744,13 +12808,9 @@ function renderGrainVehicles(body) {
       <select id="gvTypeFilter" class="select"><option value="">全部车型</option>${types.map(t => `<option value="${esc(t)}" ${vf.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       ${can('grain.create') ? `<button class="btn primary sm" id="gvAddBtn">${ic('plus')}登记车辆</button>` : ''}
     </div></div>
-    <div class="card-body">${filtered.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>车牌号</th><th>车型</th><th>司机 / 电话</th><th>身份证号</th><th class="num">默认皮重(kg)</th><th>附件照片</th><th class="num">拉运统计</th><th>备注</th><th>操作</th></tr></thead><tbody>${filtered.map(v => {
-      const st = statsOf(v);
-      const atts = v.attachments || [];
-      return `<tr><td><b>${esc(v.plateNo)}</b></td><td>${v.vehicleType ? badge(v.vehicleType, 'blue plain') : '<span class="sub-t">-</span>'}</td><td>${esc(v.driver || '-')}<div class="sub-t">${esc(v.phone || '')}</div></td><td><span class="sub-t">${esc(v.idCard || '-')}</span></td><td class="num">${v.tareWeight ? num(v.tareWeight) : '-'}</td><td>${atts.length ? `<div style="display:flex;gap:4px">${atts.slice(0, 3).map(s => `<img src="${esc(s)}" style="width:28px;height:28px;object-fit:cover;border-radius:4px;cursor:zoom-in" onclick="agInlinePhoto(this.src)">`).join('')}</div>` : '-'}</td><td class="num">${st.trips} 趟<div class="sub-t">${num(st.weight)} kg</div></td><td><span class="sub-t">${esc(v.note || '-')}</span></td><td><div class="ops">${can('grain.create') ? `<button class="tbtn" data-gv-edit="${v.id}">编辑</button><button class="tbtn danger-text" data-gv-del="${v.id}">删除</button>` : ''}</div></td></tr>`;
-    }).join('')}</tbody></table></div>` : '<div class="empty">暂无符合条件的车辆记录</div>'}</div></div>`;
-  $('#gvSearch').oninput = () => { clearTimeout(window._gvT); window._gvT = setTimeout(() => { vf.q = $('#gvSearch').value.trim(); renderGrainVehicles(body); }, 180); };
-  $('#gvTypeFilter').onchange = () => { vf.type = $('#gvTypeFilter').value; renderGrainVehicles(body); };
+    <div class="card-body" id="gvListBox"></div></div>`;
+  $('#gvSearch').oninput = () => { vf.q = $('#gvSearch').value.trim(); renderTable(); };
+  $('#gvTypeFilter').onchange = () => { vf.type = $('#gvTypeFilter').value; renderTable(); };
   const openVeh = v => {
     let atts = v ? [...(v.attachments || [])] : [];
     openModal(`${modalHead(v ? '编辑车辆 · ' + esc(v.plateNo) : '登记运输车辆')}<div class="m-body"><div class="form-grid">
@@ -12787,11 +12847,12 @@ function renderGrainVehicles(body) {
       }, v ? '车辆已更新' : '车辆已登记');
     };
   };
+  renderTable();
   if ($('#gvAddBtn')) $('#gvAddBtn').onclick = () => openVeh(null);
-  body.addEventListener('click', e => {
+  body.onclick = e => {
     const ed = e.target.closest('[data-gv-edit]'); if (ed) openVeh(byId(vehs, ed.dataset.gvEdit));
     const dl = e.target.closest('[data-gv-del]'); if (dl) confirmBox('确定删除该车辆档案吗？', () => mutate('DELETE', '/api/grain-vehicles/' + dl.dataset.gvDel, undefined, '车辆已删除'));
-  });
+  };
 }
 function renderGrainTransports(body) {
   const all = db.grainTransports || [];
@@ -12988,7 +13049,7 @@ function renderGrainTransports(body) {
       onSubmit: v => mutate('POST', '/api/grain-transports/batch-pay', { ...v, ids }, `已批量结算 ${ids.length} 笔运输单`)
     });
   };
-  body.addEventListener('click', e => {
+  body.onclick = e => {
     const ed = e.target.closest('[data-gt-edit]'); if (ed) { const t = byId(all, ed.dataset.gtEdit); if (t) openTrModal(t); return; }
     const ap = e.target.closest('[data-gt-app]'); if (ap) confirmBox('确认审核该运输单运费吗？审核后运费将自动回写关联单据，并允许生成粮站/客户确认单。', () => mutate('POST', `/api/grain-transports/${ap.dataset.gtApp}/approve`, {}, '运输单已审核确认'));
     const py = e.target.closest('[data-gt-pay]');
@@ -12997,7 +13058,7 @@ function renderGrainTransports(body) {
       formModal({ title: '支付司机运费 · ' + t.no, data: { amount: t.remainingAmount ?? t.totalFee, date: today(), account: acctDefault() }, fields: [{ n: 'amount', l: '实付金额（元）', type: 'number', req: 1 }, { n: 'account', l: '付款账户', type: 'select', opts: acctOpts() }, { n: 'date', l: '付款日期', type: 'date', req: 1 }], okText: '确认支付', onSubmit: v => mutate('POST', `/api/grain-transports/${t.id}/pay`, v, '运费已支付给司机') });
     }
     const dl = e.target.closest('[data-gt-del]'); if (dl) confirmBox('确定删除该运输单吗？', () => mutate('DELETE', '/api/grain-transports/' + dl.dataset.gtDel, undefined, '运输单已删除'));
-  });
+  };
 }
 function grainTransportView(id) {
   const t = byId(db.grainTransports || [], id); if (!t) return toast('运输单不存在', 'error');
@@ -18795,7 +18856,7 @@ function uxMixedPayment(kind,id){
 }
 function uxActions(){return {
   glAccountTransfers:()=>{ui.finTab='acct';closeModal();go('finance');},glFinanceSource:id=>{const f=byId(db.finance,id);if(!f||!can('finance'))return;openModal(modalHead('收付款来源')+'<div class="m-body"><p>'+esc(f.date)+' · '+esc(f.category)+' · '+money(f.amount)+'</p><p>'+esc(f.note||'')+'</p>'+uxFinanceRef(f)+'</div>');},
-  uxExchanges:uxExchangePage,uxLocalBackups,purchaseRequestOpen:id=>purchaseRequestView(byId(db.purchaseRequests,id)),contractView:id=>{ui.ctOpenId=id;ui.ctTab='list';closeModal();go('contracts');},
+  uxExchanges:uxExchangePage,uxLocalBackups,purchaseRequestOpen:async id=>{try{const rows=await api('GET','/api/purchase-requests');const pr=rows.find(x=>x.id===id);if(pr)purchaseRequestView(pr);else toast('采购申请不存在或无权查看','error');}catch(e){toast(e.message,'error');}},contractView:id=>{ui.ctOpenId=id;ui.ctTab='list';closeModal();go('contracts');},
   docImportOpen:()=>docImportOpen(),uxDraftList:kind=>uxDraftList(kind),uxCopyOrder:async value=>{const [kind,id]=split(value),p=await api('GET',`/api/orders/${kind}/${id}/copy`);orderModal(kind,null,null,{seed:uxSeed(kind,p)});},
   uxQuotes:()=>{ui.uxOrderMode='quotes';render();},uxQuotesBack:()=>{ui.uxOrderMode='orders';render();},uxQuoteNew:()=>orderModal('sales',null,null,{quote:true}),
   uxQuoteEdit:id=>{const q=byId(db.quotations,id),payload={partyId:q.customerId,...q,shippingFee:q.shippingFee??(q.shippingTax?.grossCents||0)/100,items:q.items.map(i=>({...i,qty:lineQty(i),price:linePrice(i),taxRate:i.tax?.rateBps==null?'':i.tax.rateBps/100})),taxMode:q.pricingVersion?'inclusive':'legacy'};orderModal('sales',null,null,{quote:true,quoteId:q.id,quoteVersion:q.version,validUntil:q.validUntil,seed:uxSeed('sales',payload)});},
@@ -19348,7 +19409,26 @@ async function agFiles(col,id){
  $$('[data-ag-delete]').forEach(b=>b.onclick=()=>confirmBox('确定删除此附件？',async()=>{await api('DELETE',base+'/'+b.dataset.agDelete);if(typeof reload==='function')await reload();if(typeof render==='function')render();agFiles(col,id);}));
 }
 async function agAttachmentView(file,url,back){
- const response=await fetch(url,{headers:{Authorization:'Bearer '+LS.get('token')}});if(!response.ok)return toast('无法读取附件','error');const objectURL=URL.createObjectURL(await response.blob()),pdf=file.mime==='application/pdf';let deg=0;openModal(modalHead(file.name)+'<div class="m-body">'+(pdf?`<iframe id="agPdf" title="PDF 在线预览" src="${objectURL}" style="width:100%;height:65vh;border:0"></iframe>`:`<div style="overflow:auto;max-height:65vh;text-align:center"><img id="agBigImage" src="${objectURL}" alt="${esc(file.name)}" style="max-width:100%;transform-origin:center center;transition:transform .2s"></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn sm" id="agImgRotL">向左旋转</button><button type="button" class="btn sm" id="agImgRotR">向右旋转</button><label class="field" style="flex:1;min-width:160px">图片缩放<input id="agImageZoom" type="range" min="50" max="400" step="25" value="100"></label></div>`)+'</div><div class="m-foot"><button class="btn" id="agAttachmentBack">返回附件</button><button class="btn primary" id="agAttachmentPrint">打印</button><button class="btn" data-act="closeModal">关闭</button></div>','xl');if(!pdf){const im=$('#agBigImage');$('#agImageZoom').oninput=e=>{im.style.width=e.target.value+'%';im.style.maxWidth='none';};const rot=d=>{deg=(deg+d+360)%360;im.style.transform=`rotate(${deg}deg)`;};$('#agImgRotL').onclick=()=>rot(-90);$('#agImgRotR').onclick=()=>rot(90);}$('#agAttachmentBack').onclick=()=>{URL.revokeObjectURL(objectURL);back();};$('#agAttachmentPrint').onclick=()=>{if(pdf){try{$('#agPdf').contentWindow.focus();$('#agPdf').contentWindow.print();}catch{window.open(objectURL,'_blank');}}else printFrame(file.name,`<img src="${objectURL}" style="max-width:100%;${deg?`transform:rotate(${deg}deg)`:''}">`,'a4');};
+ const response=await fetch(url,{headers:{Authorization:'Bearer '+LS.get('token')}});if(!response.ok)return toast('无法读取附件','error');
+ const respType=(response.headers&&response.headers.get('content-type')||'').toLowerCase();
+ const pdf=file.mime==='application/pdf'||/\.pdf$/i.test(file.name||'')||respType.includes('pdf');
+ const buf=await response.arrayBuffer();
+ if(pdf&&isAndroidWebView()){
+  const hasNativeOpen=!!(NATIVE&&typeof NATIVE.openFile==='function');
+  const sizeKb=file.size?(file.size/1024).toFixed(1)+' KB':(buf.byteLength/1024).toFixed(1)+' KB';
+  openModal(modalHead(esc(file.name))+'<div class="m-body"><div class="card" style="padding:18px;text-align:center"><div style="font-size:32px;margin-bottom:8px">PDF</div><b>'+esc(file.name)+'</b><p class="sub-t" style="margin:6px 0">'+sizeKb+'</p><p class="sub-t" style="margin:8px 0 14px">手机端不支持网页内嵌 PDF 预览，请调用系统应用打开或保存到手机查看。</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="btn primary" id="agPdfNativeOpen">'+(hasNativeOpen?'用系统应用打开':'保存到手机查看')+'</button><button type="button" class="btn" id="agPdfNativeSave">保存到手机</button></div></div></div><div class="m-foot"><button class="btn" id="agAttachmentBack">返回附件</button><button class="btn" data-act="closeModal">关闭</button></div>','md');
+  $('#agPdfNativeOpen').onclick=()=>openPdfBytes(file.name,'application/pdf',buf);
+  $('#agPdfNativeSave').onclick=()=>saveFile(file.name,'application/pdf',buf);
+  $('#agAttachmentBack').onclick=()=>back();
+  if(hasNativeOpen)openPdfBytes(file.name,'application/pdf',buf);
+  return;
+ }
+ const objectURL=URL.createObjectURL(new Blob([buf],{type:pdf?'application/pdf':(file.mime||respType||'application/octet-stream')}));let deg=0;
+ openModal(modalHead(esc(file.name))+'<div class="m-body">'+(pdf?`<iframe id="agPdf" title="PDF 在线预览" src="${objectURL}" style="width:100%;height:65vh;border:0"></iframe>`:`<div style="overflow:auto;max-height:65vh;text-align:center"><img id="agBigImage" src="${objectURL}" alt="${esc(file.name)}" style="max-width:100%;transform-origin:center center;transition:transform .2s"></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn sm" id="agImgRotL">向左旋转</button><button type="button" class="btn sm" id="agImgRotR">向右旋转</button><label class="field" style="flex:1;min-width:160px">图片缩放<input id="agImageZoom" type="range" min="50" max="400" step="25" value="100"></label></div>`)+'</div><div class="m-foot"><button class="btn" id="agAttachmentBack">返回附件</button>'+(pdf?'<button class="btn" id="agAttachmentDownload">下载 PDF</button>':'')+'<button class="btn primary" id="agAttachmentPrint">打印</button><button class="btn" data-act="closeModal">关闭</button></div>','xl');
+ if(!pdf){const im=$('#agBigImage');$('#agImageZoom').oninput=e=>{im.style.width=e.target.value+'%';im.style.maxWidth='none';};const rot=d=>{deg=(deg+d+360)%360;im.style.transform=`rotate(${deg}deg)`;};$('#agImgRotL').onclick=()=>rot(-90);$('#agImgRotR').onclick=()=>rot(90);}
+ if(pdf&&$('#agAttachmentDownload'))$('#agAttachmentDownload').onclick=()=>saveFile(file.name,'application/pdf',buf);
+ $('#agAttachmentBack').onclick=()=>{URL.revokeObjectURL(objectURL);back();};
+ $('#agAttachmentPrint').onclick=()=>{if(pdf){try{$('#agPdf').contentWindow.focus();$('#agPdf').contentWindow.print();}catch{saveFile(file.name,'application/pdf',buf);}}else printFrame(file.name,`<img src="${objectURL}" style="max-width:100%;${deg?`transform:rotate(${deg}deg)`:''}">`,'a4');};
 }
 function agApprovalSettings(){const s=db.settings.agriApproval||{farm:true,grain:true};formModal({title:'农业／粮食独立审批',data:{farm:s.farm!==false?'1':'',grain:s.grain!==false?'1':''},fields:[{n:'farm',l:'农事确认',type:'select',opts:[['1','由其他审批人员确认（默认）'],['','直接生效']]},{n:'grain',l:'粮食库存与结算确认',type:'select',opts:[['1','由其他审批人员确认（默认）'],['','直接生效']]}],onSubmit:v=>mutate('PUT','/api/agri-approval',{farm:v.farm==='1',grain:v.grain==='1'},'审批设置已更新')});}
 function agApprovalBoard(){const rows=[...(can('farm.approve')?db.farmLogs||[]:[]).map(o=>({...o,agKind:'farm'})),...(can('grain.approve')?db.grainDocs||[]:[]).map(o=>({...o,agKind:'grain'}))].filter(o=>o.approval?.state==='pending');openModal(modalHead('待确认农事／粮食单据')+'<div class="m-body"><p>制单人与确认人必须为不同人员。粮食确认后才执行库存与预登记结算；农事确认后才同步工资。</p>'+rows.map(o=>`<div class="card" style="padding:12px;margin:8px 0"><b>${esc(o.no||o.task)}</b><p>${esc(o.plotName||o.farmerName||'')} · ${esc(o.date)} · ${o.agKind==='grain'?money(o.totalAmount)+'；折干库存 '+num(o.stockQty)+' '+esc(o.stockUnit):'用工 '+money(o.laborCost||0)}</p><button class="btn" data-ag-review-detail="${o.agKind}|${o.id}">查看原单</button>${o.creatorId!==ME.id?`<button class="btn primary" data-ag-approve="approve|${o.agKind}|${o.id}">确认</button><button class="btn" data-ag-approve="reject|${o.agKind}|${o.id}">驳回</button>`:'<span>待其他审批人员确认</span>'}</div>`).join('')+(!rows.length?'<p>暂无待确认记录</p>':'')+'</div><div class="m-foot"><button class="btn" data-act="closeModal">关闭</button></div>','lg');$$('[data-ag-review-detail]').forEach(b=>b.onclick=()=>{const[k,id]=split(b.dataset.agReviewDetail);if(k==='grain')grainView(id);else agFarmReview(id);});$$('[data-ag-approve]').forEach(b=>b.onclick=()=>{const[action,kind,id]=split(b.dataset.agApprove),o=rows.find(x=>x.id===id);formModal({title:action==='approve'?'独立确认业务':'驳回单据',fields:[{n:'reason',l:'说明',req:action==='reject'}],onSubmit:async v=>{await api('POST',`/api/${kind==='grain'?'graindocs':'farm-logs'}/${id}/approval`,{...v,action,version:o.version||0,idempotencyKey:safeUUID()});await reload();render();agApprovalBoard();}});});}

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 const root = path.resolve(import.meta.dirname, '..'), read = f => fs.readFileSync(path.join(root, 'src', f), 'utf8');
 const KNOWN = new Set(`if for while switch catch return typeof function await async void delete in of new else do yield throw super import case
   Number String Boolean Object Array Date Promise Map Set Error BigInt Symbol RegExp Proxy parseInt parseFloat isNaN isFinite encodeURIComponent decodeURIComponent
@@ -26,3 +27,9 @@ for (const f of ['index.html', ...fs.readdirSync(path.join(root, 'src')).filter(
   const code = f.endsWith('.html') ? [...read(f).matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n;') : read(f);
   assert.deepEqual(undeclaredCalls(code), []);
 });
+test('order attachments ask for the collection name the server knows', () => {
+  const html = read('index.html');
+  assert.match(html, /docAttachInline\(\$\('#ovAttach'\), C\.db, o\.id\)/);
+  assert.doesNotMatch(html, /\bC\.col\b/, 'ORD on the page has db, not col');
+});
+test('the page script parses', () => { for (const [, code] of read('index.html').matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(code); });

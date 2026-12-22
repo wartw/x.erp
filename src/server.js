@@ -3560,11 +3560,12 @@ function importStockDocs(ctx) {
     if (p.serial && !raw.serials) fail(`第 ${line} 行：请填写序列号，每个号以换行或分号分隔`);
     if (p.batch && dir === 'in' && !raw.batchNo) fail(`第 ${line} 行：请填写入库批号`);
     const qty = Number(raw.qty);
-    try { unitQty(p, { qty, unit: String(raw.unit || p.unit).trim() || p.unit }); }
+    let perUnit = 1;  // package units: the product's own price / cost is per base unit
+    try { perUnit = unitQty(p, { qty, unit: String(raw.unit || p.unit).trim() || p.unit }).rate || 1; }
     catch (e) { fail(`第 ${line} 行：${e.message}`); }
     let price = raw.price === '' || raw.price == null ? undefined : Number(raw.price);
     if (price !== undefined && (!Number.isFinite(price) || price < 0)) fail(`第 ${line} 行：单价不正确`);
-    if ((dir === 'sales' || dir === 'purchase') && price === undefined) price = dir === 'sales' ? (p.price || 0) : (p.cost || 0);
+    if ((dir === 'sales' || dir === 'purchase') && price === undefined) price = round6((dir === 'sales' ? (p.price || 0) : (p.cost || 0)) * perUnit);
     const item = { note: str(raw.note,500), ...(raw.serials ? {serials:Array.isArray(raw.serials)?raw.serials:String(raw.serials).split(/[;；\r\n]+/).map(x=>x.trim()).filter(Boolean)} : {}), ...(raw.batchNo ? {batchNo:str(raw.batchNo,40),prodDate:raw.prodDate||'',expDate:raw.expDate||''} : {}), ...(raw.taxMode ? {taxMode:raw.taxMode} : {}), ...(raw.taxRate!=='' && raw.taxRate!=null ? {taxRate:raw.taxRate} : {}),deductible:['true','是','1',true].includes(raw.deductible), productId: p.id, unit: String(raw.unit || p.unit).trim() || p.unit, qty, ...(dir === 'out' ? { sale: price } : { price }) };
     const partyText = str(raw.party, 100);
     const party = dir === 'sales' ? customers.find(x => x.name === partyText || x.id === partyText) : dir === 'purchase' ? (suppliers.find(x => x.name === partyText || x.id === partyText) || customers.find(x => x.name === partyText || x.id === partyText)) : null;
@@ -5529,7 +5530,7 @@ function visibleData(ctx) {
       data.grainDocs = data.grainDocs.filter(o => o.creatorId === ctx.user.id);
     }
     if (!P.has('finance')) {
-      const visOrderNos = new Set([...data.sales, ...data.salesReturns, ...data.purchases, ...data.purchaseReturns, ...data.grainDocs].map(o => o.no));
+      const visOrderNos = new Set([...data.sales, ...data.salesReturns, ...data.purchases, ...data.purchaseReturns, ...data.grainDocs, ...data.repairOrders].map(o => o.no));
       data.partyPayments = data.partyPayments.filter(pp => actorOwn(ctx,pp.creatorId,pp.operator) || (pp.partyType === 'customer' && visCustIds.has(pp.partyId)));
       const visPpNos = new Set(data.partyPayments.map(pp => pp.no));
       data.finance = data.finance.filter(f => (f.ref && (visOrderNos.has(f.ref) || visPpNos.has(f.ref))) || (['销售收款', '销售退款', '销售收款(核销)'].includes(f.category) && actorOwn(ctx,f.creatorId||f.operatorId,f.operator)));
@@ -12329,9 +12330,11 @@ route('GET', '/api/invoices/:id/files/:k', ctx => {
   const o = get('invoices', ctx.params.id) || fail('发票记录不存在', 404);
   assertInvoiceAccess(ctx, o, '发票附件');
   const k = str(ctx.params.k, 40);
-  if (!(o.files || []).some(f => f.key === k)) fail('附件不存在', 404);
+  const f = (o.files || []).find(x => x.key === k);
+  if (!f) fail('附件不存在', 404);
   const row = db.prepare('SELECT mime, data FROM images WHERE id = ?').get(`inv_${o.id}_${k}`) || fail('附件已丢失', 404);
-  return { [RAW]: { type: row.mime, body: Buffer.from(row.data) } };
+  const dispName = encodeURIComponent(String(f.name || 'invoice-attachment').replace(/[\r\n]+/g, ' '));
+  return { [RAW]: { type: row.mime, body: Buffer.from(row.data), headers: { 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `inline; filename*=UTF-8''${dispName}` } } };
 }, { perm: 'finance' });
 // Retain request keys, but never replay a deleted/void snapshot or re-post inventory.
 function grainCreateOnce(ctx, scope, col, create) {
@@ -13260,9 +13263,11 @@ route('GET', '/api/contracts/:id/files/:k', ctx => {
   const o = get('contracts', ctx.params.id) || fail('合同不存在', 404);
   if (!canSeeContract(o, ctx)) fail('无权查看该合同附件', 403);
   const k = str(ctx.params.k, 40);
-  if (!(o.files || []).some(f => f.key === k)) fail('附件不存在', 404);
+  const f = (o.files || []).find(x => x.key === k);
+  if (!f) fail('附件不存在', 404);
   const row = db.prepare('SELECT mime, data FROM images WHERE id = ?').get(`ct_${o.id}_${k}`) || fail('附件已丢失', 404);
-  return { [RAW]: { type: row.mime, body: Buffer.from(row.data) } };
+  const dispName = encodeURIComponent(String(f.name || 'contract-attachment').replace(/[\r\n]+/g, ' '));
+  return { [RAW]: { type: row.mime, body: Buffer.from(row.data), headers: { 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `inline; filename*=UTF-8''${dispName}` } } };
 }, { perm: contractPerm });
 route('DELETE', '/api/contracts/:id', ctx => tx(() => {
   const o = get('contracts', ctx.params.id) || fail('合同不存在', 404);
@@ -14514,18 +14519,20 @@ route('GET', '/api/public/repair/:token', ctx => {
 route('POST', '/api/repairs/:id/pay', ctx => tx(() => {
   if(!ctx.perms.has('finance')&&!ctx.perms.has('sales'))fail('收款需要财务或销售权限',403);
   const o = get('repairOrders', ctx.params.id) || fail('维修工单不存在', 404), b = ctx.body || {};
+  assertStoreAllowed(ctx, o.storeId || o.wh || DEFAULT_WH, '维修工单');
   if (!allParties(ctx) && o.creatorId !== ctx.user.id && (!o.customerId || !canSeeCustomer(get('customers', o.customerId), ctx))) fail('只能操作自己负责的维修工单', 403);
   if (o.status === '已作废') fail('已作废维修工单不能收款');
   const unpaid = round2(o.totalAmount - (o.paid || 0)), amount = round2(Number(b.amount));
   if (!(amount > 0) || amount > unpaid + 0.001) fail(`收款金额需在 0 ~ ${unpaid} 之间`);
   const acct = pickAccount(b);
   o.paid = round2((o.paid || 0) + amount);
-  put('finance', { id: uid(), date: isDate(b.date) ? b.date : today(), type: 'income', category: '维修收款', amount, account: acct.id, method: acct.kind, ref: o.no, note: str(b.note, 200) || `维修工单 · ${o.deviceName}`, operator: ctx.user.name });
+  put('finance', { id: uid(), date: isDate(b.date) ? b.date : today(), type: 'income', category: '维修收款', amount, account: acct.id, method: acct.kind, ref: o.no, storeId: o.storeId || o.wh || DEFAULT_WH, note: str(b.note, 200) || `维修工单 · ${o.deviceName}`, operator: ctx.user.name });
   o.logs = [...(o.logs || []), { at: new Date().toISOString(), by: ctx.user.name, action: `收款 ¥${amount.toFixed(2)}`, note: acct.name }].slice(-40);
   put('repairOrders', o); audit(ctx, '维修工单收款', `${o.no} ¥${amount.toFixed(2)}`); return maskRepair(ctx, o);
 }), { perm: repairPerm });
 route('POST', '/api/repairs/:id/void', ctx => tx(() => {
   const o = get('repairOrders', ctx.params.id) || fail('维修工单不存在', 404);
+  assertStoreAllowed(ctx, o.storeId || o.wh || DEFAULT_WH, '维修工单');
   if (!allParties(ctx) && o.creatorId !== ctx.user.id && (!o.customerId || !canSeeCustomer(get('customers', o.customerId), ctx))) fail('只能操作自己负责的维修工单', 403);
   if (o.status === '已作废') fail('维修工单已作废');
   if ((o.paid || 0) > 0) fail('已有收款记录，无法直接作废');
@@ -15776,7 +15783,7 @@ route('POST','/api/order-drafts',ctx=>tx(()=>{
 route('DELETE','/api/order-drafts/:id',ctx=>tx(()=>{const o=uxDraft(ctx,ctx.params.id);uxVersion(o,ctx.body);del('orderDrafts',o.id);return {ok:true};}));
 function uxCopyPayload(o,kind) {
   return {landedCost:o.landedCost||0,landedMethod:o.landedMethod||'amount',partyId:o[ORD[kind].partyKey],date:today(),remark:o.remark||'',handler:o.handler||'',address:o.address||'',discount:o.discount||0,shippingFee:o.shippingFee??(o.shippingTax?.grossCents||0)/100,shippingTaxRate:o.shippingTax?.rateBps==null?'':o.shippingTax.rateBps/100,
-    ...(o.amountRound?{amountRound:o.amountRound}:{}),taxMode:o.pricingVersion?'inclusive':'legacy',paymentDays:o.paymentDays||0,expectedDate:'',items:o.items.map(i=>({productId:i.productId,unit:i.unit,qty:i.uqty??i.qty,price:i.uprice??i.price*(i.rate||1),lineDiscount:i.lineDiscount||0,note:i.note||'',taxRate:i.tax?.rateBps==null?'':i.tax.rateBps/100,taxCategory:i.tax?.category||'normal',deductible:!!i.tax?.deductible}))};
+    ...(o.amountRound?{amountRound:o.amountRound}:{}),taxMode:o.pricingVersion?'inclusive':'legacy',paymentDays:o.paymentDays||0,expectedDate:'',items:o.items.map(i=>({productId:i.productId,unit:i.unit,qty:i.uqty??i.qty,price:i.uprice??i.price*(i.rate||1),lineDiscount:i.lineDiscount||0,...(i.shipMode?{shipMode:i.shipMode}:{}),...(i.freight?{freight:i.freight}:{}),note:i.note||'',taxRate:i.tax?.rateBps==null?'':i.tax.rateBps/100,taxCategory:i.tax?.category||'normal',deductible:!!i.tax?.deductible}))};
 }
 route('GET','/api/orders/:kind/:id/copy',ctx=>{
   const kind=ctx.params.kind;if(!['sales','purchase'].includes(kind)||!ctx.perms.has(kind))fail('没有订单权限',403);
