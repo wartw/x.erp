@@ -853,7 +853,7 @@ const depts = () => [...new Set([...deptBase(), ...db.employees.map(e => e.dept)
 // Fork: payment methods are canonical enum values (translated by i18n for display). On a Taiwan
 // deployment (db.settings.dataTw) drop the China-only wallets and offer Taiwan ones; otherwise keep
 // the original author's set. METHODS() is a function because db.settings loads after parse time.
-const METHODS = () => (db.settings && db.settings.dataTw) ? ['银行转账', '现金', '信用卡', '金融卡', '行动支付'] : ['银行转账', '现金', '支付宝', '微信', '承兑汇票'];
+const METHODS = () => (db.settings && db.settings.dataTw) ? ['银行转账', '现金', '信用卡', '金融卡', '行动支付'] : ['银行转账', '现金', '支付宝', '微信', 'GCash', '承兑汇票'];
 // Fork: invoice types and the default sales tax rate follow the deployment locale. Taiwan uses the
 // statutory uniform-invoice types and 5% business tax; the original author's VAT types and 13% stay
 // for non-TW. Values are canonical (Simplified) and translated by i18n for display.
@@ -14249,7 +14249,7 @@ function pageFinance() {
       {key:'month', label:'全部月份', options:lastMonths(12).reverse(), test:(f, v) => monthKey(f.date) === v},
       {key:'acct', label:'全部账户', options:accts(true).map(a => [a.id, a.name]), test:(f, v) => f.account === v}];
     card.innerHTML = toolbar('fin', {placeholder:'搜索单号 / 备注', filters, buttons:`<button class="btn" data-act="export" data-id="fin">${ic('download')}导出</button>`}) + '<div id="list-fin"></div>';
-    mountList('fin', {rows:() => db.finance, search:f => f.ref + f.note + f.category, filters, columns:[
+    mountList('fin', {rows:() => db.finance, search:f => f.ref + f.note + f.category + acctName(f) + (f.method || ''), filters, columns:[
       {t:'日期', r:f => f.date, s:f => f.date},
       {t:'类型', r:f => badge(f.type === 'income' ? '收入' : '支出', f.type === 'income' ? 'green' : 'red')},
       {t:'科目', r:f => esc(f.category)},
