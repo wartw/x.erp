@@ -13771,5 +13771,22 @@
   "尺码组合": "size combinations",
   "编码已存在": "Code already exists",
   "批量生成变体商品": "Batch-generate variant products",
-  "请输入要查询的序列号或型号": "Enter the serial number or model to query"
+  "请输入要查询的序列号或型号": "Enter the serial number or model to query",
+  "部分收款": "Partially Paid",
+  "按收付款状态筛选账单": "Filter bills by payment status",
+  "防止已收款账单重复对账": "Prevent duplicate reconciliation of paid bills",
+  "全部账单": "All Bills",
+  "隐藏已收款": "Hide Paid",
+  "仅已收款": "Paid Only",
+  "符合当前筛选条件的出入库单": "stock documents matching current filter",
+  "仅已收": "Paid Only",
+  "未收": "Unpaid",
+  "付": "Pay",
+  "维修工单费用明细": "Repair order fee details",
+  "含配件": "incl. parts",
+  "上门及其他费用": "on-site and other fees",
+  "配件费": "Parts fee",
+  "维修费": "Repair fee",
+  "收款日期": "Payment date",
+  "服务项明细": "Service item details"
 }

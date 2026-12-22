@@ -13768,5 +13768,22 @@
   "尺码组合": "combinaciones de talla",
   "编码已存在": "El código ya existe",
   "批量生成变体商品": "Generar productos variantes por lotes",
-  "请输入要查询的序列号或型号": "Introduce el número de serie o modelo a consultar"
+  "请输入要查询的序列号或型号": "Introduce el número de serie o modelo a consultar",
+  "部分收款": "Cobrado parcialmente",
+  "按收付款状态筛选账单": "Filtrar facturas por estado de pago",
+  "防止已收款账单重复对账": "Evitar reconciliación duplicada de facturas pagadas",
+  "全部账单": "Todas las facturas",
+  "隐藏已收款": "Ocultar pagadas",
+  "仅已收款": "Solo pagadas",
+  "符合当前筛选条件的出入库单": "documentos de stock que coinciden con el filtro actual",
+  "仅已收": "Solo cobradas",
+  "未收": "Por cobrar",
+  "付": "Pagar",
+  "维修工单费用明细": "Detalle de costes de la orden de reparación",
+  "含配件": "incl. piezas",
+  "上门及其他费用": "visita a domicilio y otros costes",
+  "配件费": "Coste de piezas",
+  "维修费": "Coste de reparación",
+  "收款日期": "Fecha de cobro",
+  "服务项明细": "Detalle de servicios"
 }

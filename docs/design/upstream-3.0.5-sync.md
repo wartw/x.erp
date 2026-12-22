@@ -23,10 +23,10 @@
 
 | # | 功能 | 主要 commit | 類別 | 狀態 |
 | --- | --- | --- | --- | --- |
-| #97 | 訂單明細發票已開具橫幅＋對帳單已開票狀態 | `8298b3b` | 可移植 | **部分完成**：訂單明細橫幅已移植；對帳單部分未做（相依上游對帳單改版） |
-| #98 | GCash 付款方式＋PHP 資金帳戶 | `02bafa7` | 菲律賓專用 | 暫緩（與台灣在地化無關） |
+| #97 | 訂單明細發票已開具橫幅＋對帳單已開票狀態 | `8298b3b` | 可移植 | **完成**：訂單明細橫幅已移植；對帳單「收款狀態」欄隨 #82 補上（#97 原始的「已開票」對帳單欄屬發票狀態，與 #82 收款狀態並存，若另需可再補） |
+| #98 | GCash 付款方式＋PHP 資金帳戶 | `02bafa7` | 菲律賓專用 | **完成**（GCash 進非台灣 METHODS 集與 METHODS_ALL；台灣 --data-locale zh-TW 不含、不種子；normalizeMethod 大小寫不敏感；非台灣新裝/既有一次性補 GCash 帳戶；前端 METHODS() 分支） |
 | #83 | 儀表板金額眼睛切換 | `7dcbeb2` | 可移植 | **完成**（per-account localStorage 遮罩、權限連動卡片隱藏；保留 fork 日期語系） |
-| #82 | 對帳單已付狀態徽章／跨期日期／篩選／列印／CSV | v3.0.1 | 可移植（較大） | 待辦（#97 對帳單部分相依此） |
+| #82 | 對帳單已付狀態徽章／跨期日期／篩選／列印／CSV | `baa5694` | 可移植（較大） | **完成**（statementPayMeta/statementPayCell/statementMatchPayFilter；對帳單加「收款狀態」欄＋篩選下拉 all/unpaid/paid＋列印純文字＋CSV 收款欄位；保留 fork baseCurrency 折合；fork 未移植 #72 維修進對帳單，故不含維修列，測試改 fork-statement-paid-badge） |
 | #101 | 可搜尋商品下拉 combobox | `f631caf` | 與 fork req14 重疊 | 待調和 |
 | #102 | 商品體積 CBM＋海運依體積/重量分攤運費 | `92b8a24` | 需謹慎（重疊 fork 運雜費） | 待辦（上游新增 volume/volume_weight 分攤法，但與 fork 客製的分幣制 `uxLandedCost`／`gap.priceOrder`／成本權限重疊，屬金額/估值邏輯，需併入而非覆蓋，列入謹慎批次） |
 | #99 | 共用倉庫（門市隔離庫存單/流水/盤點） | `f74c209` | 可移植（大） | 待評估（fork 已有部分 storeScope） |
