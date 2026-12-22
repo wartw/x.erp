@@ -34,7 +34,7 @@
 | #103 | 商品色彩/尺寸變體、標籤置中、維修重複/序號追蹤 | `ce7a9c5` | 可移植 | 待辦 |
 | #104 | 週期待辦、訂單商品欄加寬、附件範圍/明細 | `e4890f2` | 可移植 | 待辦（附件部分與 fork req12 比對） |
 | #107 | 對帳單雙日期 | — | 可移植 | 待辦 |
-| #108 | 一張發票關聯多張訂單、重號智慧附加 | `66361f5` | 可移植 | 待辦 |
+| #108 | 一張發票關聯多張訂單、重號智慧附加 | `66361f5` | 可移植 | **完成**（orderLinks 多單關聯、重號智慧追加/防重複統計、invoiceOrderLinks/invoiceOrderShare；與 #97 invoiceSummary 相容；剔除同 commit 夾帶的 #82 statementPayMeta） |
 | #116 | 採購單列印/匯出帶商品圖、商品型錄圖匯出 | `4344875` | 可移植 | 待辦 |
 | #118 | 通用分類範本下載、預覽驗證批次匯入、安全批次刪除 | `4abcfda` | 可移植 | **完成**（import/batch-delete 路由與 UI；剔除同 commit 夾帶的 seed-33／migrate-legacy，屬 #121 尚未移植） |
 | #120 | 期初庫存計入期初結存（修正） | `73b9dac` | 修正 | **完成**（isOpeningLog：stockSummary/明細帳/總帳把期初庫存算期初結存不算本期入庫；上游測試依賴 fork 尚無的 buildMaterialDetailSummary，改用 fork 原始碼斷言測試） |
