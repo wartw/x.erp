@@ -206,6 +206,8 @@ test('wireFormCombos .fselect 交互：模糊输入、上下键导航、Enter �
 });
 
 test('全系统 7 处商品选择下拉均已升级为可搜索下拉', () => {
+  // 1. 1688 价格监控关联本库商品
+  assert.match(HTML, /l:\s*'关联本库商品',\s*type:\s*'select',\s*searchable:\s*true/);
   // 2. 外协成品
   assert.match(HTML, /l:\s*'外协成品（有 BOM 将自动带出原料）',\s*type:\s*'select',\s*searchable:\s*true/);
   // 3. 生产工单成品
@@ -219,4 +221,45 @@ test('全系统 7 处商品选择下拉均已升级为可搜索下拉', () => {
   // 7. 库存组装/拆卸目标成品与原料
   assert.match(HTML, /fselectHtml\(\{\s*id:\s*'asTarget'/);
   assert.match(HTML, /extraAttrs:\s*`data-as-p="\$\{i\}"`/);
+});
+
+test('1688 价格监控后端关联本库商品保存与日报接口回归正常', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-pm-search-'));
+  const port = 38200 + Math.floor(Math.random() * 500);
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [SERVER, '--data', dir, '--port', String(port), '--host', '127.0.0.1'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, XERP_NO_DEMO: '1', XERP_STATS_URL: '', XERP_FEEDBACK_URL: '', XERP_CLOUD_URL: '' },
+  });
+  t.after(() => {
+    try { child.kill('SIGTERM'); } catch {}
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  for (let i = 0; i < 80; i++) {
+    try { const r = await fetch(base + '/api/ping'); if (r.ok) break; } catch {}
+    await new Promise(r => setTimeout(r, 100));
+  }
+  const login = await (await fetch(base + '/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: 'admin123' }),
+  })).json();
+  const h = { Authorization: 'Bearer ' + login.token, 'Content-Type': 'application/json' };
+  const prod = await (await fetch(base + '/api/products', {
+    method: 'POST', headers: h,
+    body: JSON.stringify({ sku: 'PM-1024', name: '1688比价测试螺丝', spec: 'M8*30', unit: '盒', cost: 12.5, price: 25 }),
+  })).json();
+  assert.ok(prod.id);
+
+  const addRes = await fetch(base + '/api/price-monitors', {
+    method: 'POST', headers: h,
+    body: JSON.stringify({ productId: prod.id, supplierName: '义乌标准件旗舰店', price: 11.2, url: 'https://detail.1688.com/offer/123.html' }),
+  });
+  assert.equal(addRes.status, 200);
+
+  const rep = await (await fetch(base + '/api/price-monitors/daily-report', { headers: h })).json();
+  const hit = (rep.products || []).find(x => x.productId === prod.id);
+  assert.ok(hit, 'linked product must appear in 1688 daily price monitor report');
+  assert.equal(hit.sku, 'PM-1024');
+  assert.equal(hit.minPrice, 11.2);
 });

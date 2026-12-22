@@ -333,7 +333,7 @@ const orderTotal = o => o.taxSummary ? o.taxSummary.grossCents/100 : round2(item
 function orderAmountStep(kind, o) { return FX.stepCents(FX.kind(fxSettings(), kind, o || {})); }
 // Fork: features only useful in mainland China (Kdniao e-waybills, Taobao / Pinduoduo browser import) can be
 // switched off; this fork's builds (--data-locale zh-TW) start with them off.
-const CN_ROUTES = /^\/api\/(settings\/kdn(\/|$)|ship\/eorder(\/|$)|plugin-tokens(\/|$)|ecommerce\/plugin-|plugin-extension\.zip$)/;
+const CN_ROUTES = /^\/api\/(settings\/kdn(\/|$)|ship\/eorder(\/|$)|plugin-tokens(\/|$)|ecommerce\/plugin-|plugin-extension\.zip$|plugin\/|price-monitors(\/|$))/;
 const cnEnabled = () => { const v = getMeta('settings', {}).cnFeatures; return v == null ? !DATA_TW : !!v; };
 const isDate = s => typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -363,7 +363,7 @@ function attendancePayrollGuard(old,next) {
 function audit(ctx, action, detail = '') { S.audit.run(new Date().toISOString(), ctx.user ? ctx.user.name : '-', action, String(detail).slice(0, 300), ctx.ip || ''); }
 
 /* ================= 业务常量 ================= */
-const COLS = ['documentFiles','priceRules','kits','contractConfirmations','orderDrafts', 'quotations', 'bankStatements', 'exchanges', 'productFields', 'returnReasons', 'gapRequests', 'purchaseRequests', 'purchaseRequestLinks', 'purchaseBatches', 'glBooks', 'glSubjects', 'glPeriods', 'glVouchers', 'glEvents', 'glMappings', 'products', 'customers', 'suppliers', 'employees', 'sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'warehouses', 'warehouseBins', 'transferDocs', 'batches', 'serials', 'carriers', 'shipments', 'shipBills', 'shipLabels', 'accounts', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'projects', 'deliveries', 'invoices', 'grainDocs', 'grainVehicles', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'contractTpls', 'attendance', 'leaves', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'fieldPlots', 'farmLogs', 'repairOrders', 'productionOrders', 'productionRequests', 'outsourceOrders', 'schedules', 'todos'];
+const COLS = ['documentFiles','priceMonitors','priceRules','kits','contractConfirmations','orderDrafts', 'quotations', 'bankStatements', 'exchanges', 'productFields', 'returnReasons', 'gapRequests', 'purchaseRequests', 'purchaseRequestLinks', 'purchaseBatches', 'glBooks', 'glSubjects', 'glPeriods', 'glVouchers', 'glEvents', 'glMappings', 'products', 'customers', 'suppliers', 'employees', 'sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'warehouses', 'warehouseBins', 'transferDocs', 'batches', 'serials', 'carriers', 'shipments', 'shipBills', 'shipLabels', 'accounts', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'projects', 'deliveries', 'invoices', 'grainDocs', 'grainVehicles', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'contractTpls', 'attendance', 'leaves', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'fieldPlots', 'farmLogs', 'repairOrders', 'productionOrders', 'productionRequests', 'outsourceOrders', 'schedules', 'todos'];
 const DATED = ['sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'transferDocs', 'shipments', 'shipBills', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'deliveries', 'invoices', 'grainDocs', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'attendance', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'farmLogs', 'repairOrders', 'productionOrders', 'outsourceOrders'];
 const CATS = ['电子产品', '办公用品', '家居用品', '食品饮料'];
 const LEVELS = ['VIP', 'A级', 'B级', 'C级'];
@@ -1599,7 +1599,7 @@ function deleteEntity(ctx, col, id) {
       }
     }
     del(col, id);
-    if (col === 'products') setBatchMode(rec, false);
+    if (col === 'products') { setBatchMode(rec, false); list('priceMonitors').filter(m => m.productId === id).forEach(m => del('priceMonitors', m.id)); }
     audit(ctx, '删除' + E.name, rec.name + (delUserName ? `（同步删除账号 ${delUserName}）` : ''));
   });
 }
@@ -14544,12 +14544,152 @@ route('GET', '/api/audit', ctx => db.prepare('SELECT * FROM audit ORDER BY id DE
 route('GET', '/api/backup', ctx => { audit(ctx, '导出备份'); return backup(); }, { admin: true });
 route('POST', '/api/restore', ctx => restore(ctx), { admin: true });
 
+/* ---------- External price monitoring (#60, #109; China feature switch) ----------
+ * Records quotes only: it never changes a price and never places an order. Quotes are kept in the base currency;
+ * the browser plugin reads CNY pages, so its quotes are converted first (fork). */
+function enrichPriceMonitor(m, ctx) {
+  const p = get('products', m.productId);
+  const scope = ctx ? userStoreScope(ctx) : null;
+  let stock = p?.stock || 0;
+  if (p && scope) {
+    stock = 0;
+    for (const wid of scope) stock = round4(stock + whQty(p, wid));
+  }
+  const cost = p ? round4(Number(p.cost || 0)) : 0;
+  const supplierPrice = p && p.supplierPrice != null && Number(p.supplierPrice) > 0 ? round4(Number(p.supplierPrice)) : 0;
+  const compareBase = supplierPrice > 0 ? supplierPrice : cost;
+  const compareSource = supplierPrice > 0 ? 'supplierPrice' : 'cost';
+  const sellPrice = p ? round4(Number(p.price || 0)) : 0;
+  const curPrice = round4(Number(m.price || 0));
+  const hist = Array.isArray(m.history) ? m.history : [];
+  const prevPrice = hist.length >= 2 ? round4(Number(hist[hist.length - 2].price || 0)) : curPrice;
+  const diffFromCost = compareBase > 0 ? round2(curPrice - compareBase) : 0;
+  const diffPct = compareBase > 0 ? round2((curPrice - compareBase) / compareBase * 100) : 0;
+  const changePct = prevPrice > 0 ? round2((curPrice - prevPrice) / prevPrice * 100) : 0;
+  const threshold = Number(m.alertPct || 5);
+  let alert = 'ok', advice = '行情平稳';
+  if (compareBase > 0 && diffPct <= -threshold || changePct <= -threshold) { alert = 'drop'; advice = '外部降价预警：建议关注跟进调价'; }
+  else if (compareBase > 0 && diffPct >= threshold || changePct >= threshold) { alert = 'rise'; advice = '外部涨价预警：建议评估提前备货'; }
+  return { ...m, sku: p?.sku || '', productName: p?.name || '(商品已删除)', productSpec: p?.spec || '', stock, supplierPrice, cost, compareBase, compareSource, sellPrice, prevPrice, diffFromCost, diffPct, changePct, alert, advice };
+}
+function maskPriceMonitor(ctx, r) {
+  let out = { ...r };
+  if (!seesCost(ctx.perms)) {
+    // Fork: the alert must not reveal how the quote relates to a cost this role cannot see.
+    const limit = Number(r.alertPct || 5);
+    out.alert = r.changePct <= -limit ? 'drop' : r.changePct >= limit ? 'rise' : 'ok';
+    const { cost, supplierPrice, compareBase, compareSource, diffFromCost, diffPct, advice, ...rest } = out;
+    out = rest;
+  }
+  if (!seesSalePrice(ctx.perms)) {
+    const { sellPrice, ...rest } = out;
+    out = rest;
+  }
+  return out;
+}
+route('GET', '/api/price-monitors', ctx => {
+  const rows = list('priceMonitors').map(m => maskPriceMonitor(ctx, enrichPriceMonitor(m, ctx)));
+  return rows.sort((a, b) => String(b.checkedAt || '').localeCompare(String(a.checkedAt || '')));
+}, { perm: 'prod.view' });
+route('POST', '/api/price-monitors', ctx => tx(() => {
+  const b = ctx.body || {};
+  const productId = str(b.productId, 64);
+  const p = get('products', productId) || fail('请选择有效的本库商品', 404);
+  const supplierName = str(b.supplierName, 80) || fail('请填写 1688 供应商名称');
+  const price = round4(Number(b.price));
+  if (!Number.isFinite(price) || !(price > 0)) fail('1688 报价必须大于 0');
+  const url = str(b.url, 400);
+  if (url && !/^https?:\/\//i.test(url)) fail('商品链接须以 http:// 或 https:// 开头');
+  const nowDate = today();
+  const rec = {
+    id: uid(), productId: p.id, supplierName, url,
+    itemTitle: str(b.itemTitle, 160) || p.name,
+    spec: str(b.spec, 80) || p.spec || '',
+    matchMode: ['image', 'name', 'spec', 'manual'].includes(b.matchMode) ? b.matchMode : 'manual',
+    price, moq: Math.max(1, Math.round(Number(b.moq || 1))),
+    alertPct: Math.max(1, Math.min(100, Number(b.alertPct || 5))),
+    note: str(b.note, 300),
+    checkedAt: new Date().toISOString(),
+    history: [{ date: nowDate, price }],
+    creator: ctx.user.name, creatorId: ctx.user.id, createdAt: new Date().toISOString()
+  };
+  put('priceMonitors', rec);
+  audit(ctx, '新增1688价格监控', `${p.name} · ${supplierName} ${price}`);
+  return maskPriceMonitor(ctx, enrichPriceMonitor(rec, ctx));
+}), { perm: 'prod.edit' });
+route('PUT', '/api/price-monitors/:id', ctx => tx(() => {
+  const old = get('priceMonitors', ctx.params.id) || fail('监控记录不存在', 404);
+  const b = ctx.body || {};
+  const next = { ...old };
+  if ('supplierName' in b) next.supplierName = str(b.supplierName, 80) || fail('供应商名称不能为空');
+  if ('url' in b) { const u = str(b.url, 400); if (u && !/^https?:\/\//i.test(u)) fail('商品链接须以 http:// 或 https:// 开头'); next.url = u; }
+  if ('itemTitle' in b) next.itemTitle = str(b.itemTitle, 160);
+  if ('spec' in b) next.spec = str(b.spec, 80);
+  if ('moq' in b) next.moq = Math.max(1, Math.round(Number(b.moq || 1)));
+  if ('alertPct' in b) next.alertPct = Math.max(1, Math.min(100, Number(b.alertPct || 5)));
+  if ('note' in b) next.note = str(b.note, 300);
+  if ('price' in b) {
+    const price = round4(Number(b.price));
+    if (!Number.isFinite(price) || !(price > 0)) fail('1688 报价必须大于 0');
+    next.price = price;
+    delete next.quoteCny;
+    next.checkedAt = new Date().toISOString();
+    const hist = Array.isArray(old.history) ? [...old.history] : [];
+    const td = today();
+    if (hist.length && hist[hist.length - 1].date === td) hist[hist.length - 1] = { date: td, price };
+    else hist.push({ date: td, price });
+    next.history = hist.slice(-90);
+  }
+  put('priceMonitors', next);
+  audit(ctx, '更新1688报价', `${next.supplierName} ${next.price}`);
+  return maskPriceMonitor(ctx, enrichPriceMonitor(next, ctx));
+}), { perm: 'prod.edit' });
+route('DELETE', '/api/price-monitors/:id', ctx => tx(() => {
+  const old = get('priceMonitors', ctx.params.id) || fail('监控记录不存在', 404);
+  del('priceMonitors', old.id);
+  audit(ctx, '删除1688价格监控', old.supplierName);
+  return { ok: true };
+}), { perm: 'prod.edit' });
+route('GET', '/api/price-monitors/daily-report', ctx => {
+  const showCost = seesCost(ctx.perms);
+  const rows = list('priceMonitors').map(m => maskPriceMonitor(ctx, enrichPriceMonitor(m, ctx)));
+  const byProd = new Map();
+  for (const r of rows) {
+    const g = byProd.get(r.productId) || { productId: r.productId, sku: r.sku, productName: r.productName, productSpec: r.productSpec, stock: r.stock, ...(showCost ? { cost: r.cost, supplierPrice: r.supplierPrice, compareBase: r.compareBase, compareSource: r.compareSource } : {}), sellPrice: r.sellPrice, quotes: [] };
+    g.quotes.push(r);
+    byProd.set(r.productId, g);
+  }
+  const products = [...byProd.values()].map(g => {
+    const prices = g.quotes.map(q => q.price).filter(n => n > 0);
+    const minPrice = prices.length ? Math.min(...prices) : 0;
+    const maxPrice = prices.length ? Math.max(...prices) : 0;
+    const avgPrice = prices.length ? round4(prices.reduce((s, n) => s + n, 0) / prices.length) : 0;
+    const base = showCost ? (g.compareBase > 0 ? g.compareBase : (g.cost > 0 ? g.cost : 0)) : 0;
+    const diffPct = base > 0 && minPrice > 0 ? round2((minPrice - base) / base * 100) : 0;
+    const alert = g.quotes.some(q => q.alert === 'drop') ? 'drop' : g.quotes.some(q => q.alert === 'rise') ? 'rise' : 'ok';
+    const advice = alert === 'drop' ? '市场出现低价，建议核查跟进调价' : alert === 'rise' ? '市场报价上涨，建议评估提前备货' : '行情平稳';
+    return { ...g, supplierCount: g.quotes.length, minPrice, maxPrice, avgPrice, diffPct, alert, advice };
+  });
+  return {
+    date: today(),
+    summary: {
+      monitoredProducts: products.length,
+      totalQuotes: rows.length,
+      dropAlerts: products.filter(p => p.alert === 'drop').length,
+      riseAlerts: products.filter(p => p.alert === 'rise').length,
+    },
+    drops: products.filter(p => p.alert === 'drop'),
+    rises: products.filter(p => p.alert === 'rise'),
+    products,
+  };
+}, { perm: 'prod.view' });
+
 /* ---------- #55 浏览器插件专用 Token 与订单自动导入接口 ---------- */
 function pluginTokensList() {
   const s = getMeta('settings', {});
   return Array.isArray(s.pluginTokens) ? s.pluginTokens : [];
 }
-function authPluginToken(ctx) {
+function authPluginToken(ctx, reqPerm = 'sales') {
   const hAuth = String(ctx.headers?.authorization || '');
   const raw = String(ctx.headers?.['x-plugin-token'] || (hAuth.startsWith('Bearer xerp_pt_') ? hAuth.slice(7) : '')).trim();
   if (!raw || !raw.startsWith('xerp_pt_')) fail('缺少有效的浏览器插件 Token（请使用 X-Plugin-Token）', 401);
@@ -14560,7 +14700,12 @@ function authPluginToken(ctx) {
   const u = db.prepare('SELECT * FROM users WHERE id = ? AND disabled = 0').get(tok.userId);
   if (!u) fail('令牌关联的账号不存在或已停用', 401);
   const perms = effectivePerms(u);
-  if (!perms.has('sales')) fail('令牌关联账号没有销售管理权限', 403);
+  if (Array.isArray(reqPerm)) {
+    if (!reqPerm.some(p => perms.has(p))) fail('令牌关联账号没有所需模块权限', 403);
+  } else if (reqPerm && !perms.has(reqPerm)) {
+    const labelMap = { sales: '销售管理', 'prod.view': '商品查看', 'prod.edit': '商品编辑' };
+    fail(`令牌关联账号没有${labelMap[reqPerm] || reqPerm}权限`, 403);
+  }
   tok.lastUsedAt = new Date().toISOString();
   const s = getMeta('settings', {});
   s.pluginTokens = tokens;
@@ -14569,11 +14714,16 @@ function authPluginToken(ctx) {
   ctx.perms = perms;
   return { tok, user: u, perms };
 }
+function extract1688OfferId(url) {
+  const m = String(url || '').match(/(?:detail|m)\.1688\.com\/offer\/(\d+)\.html/i);
+  return m ? m[1] : '';
+}
+const pluginTokenManagePerm = ctx => ctx.perms.has('sales') ? 'sales' : 'prod.edit';
 route('GET', '/api/plugin-tokens', ctx => {
   const all = pluginTokensList().filter(t => !t.revoked);
   const visible = ctx.user.role === 'admin' ? all : all.filter(t => t.userId === ctx.user.id);
   return visible.map(({ hash, ...rest }) => rest);
-}, { perm: 'sales' });
+}, { perm: pluginTokenManagePerm });
 route('POST', '/api/plugin-tokens', ctx => tx(() => {
   const name = str(ctx.body?.name, 60) || '浏览器插件令牌';
   const rawToken = 'xerp_pt_' + crypto.randomBytes(24).toString('hex');
@@ -14589,7 +14739,7 @@ route('POST', '/api/plugin-tokens', ctx => tx(() => {
   audit(ctx, '创建浏览器插件令牌', name);
   const { hash: _, ...pub } = rec;
   return { ...pub, token: rawToken };
-}), { perm: 'sales' });
+}), { perm: pluginTokenManagePerm });
 route('DELETE', '/api/plugin-tokens/:id', ctx => tx(() => {
   const s = getMeta('settings', {});
   const tokens = Array.isArray(s.pluginTokens) ? s.pluginTokens : [];
@@ -14600,17 +14750,125 @@ route('DELETE', '/api/plugin-tokens/:id', ctx => tx(() => {
   setMeta('settings', s);
   audit(ctx, '吊销浏览器插件令牌', t.name);
   return { ok: true };
-}), { perm: 'sales' });
+}), { perm: pluginTokenManagePerm });
 // Fork: the browser extension ships in the install packages (extensions/xerp-order-importer) and is handed out
 // here as a zip for Chrome / Edge "Load unpacked".
 route('GET', '/api/plugin-extension.zip', () => {
   const dir = ZIP.extensionDir(__dirname) || fail('安装包里没有浏览器插件', 404);
   const body = ZIP.zipDir(dir);
   return { [RAW]: { type: 'application/zip', body, headers: { 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="xerp-order-importer-' + VERSION + '.zip"' } } };
-}, { perm: 'sales' });
+}, { perm: pluginTokenManagePerm });
 route('GET', '/api/ecommerce/plugin-ping', ctx => {
-  const { user } = authPluginToken(ctx);
-  return { ok: true, version: VERSION, company: getMeta('settings', {}).company || 'x.erp', user: user.name, platforms: ['taobao', 'pdd'] };
+  const { user } = authPluginToken(ctx, ['sales', 'prod.view', 'prod.edit']);
+  return { ok: true, version: VERSION, company: getMeta('settings', {}).company || 'x.erp', user: user.name, platforms: ['taobao', 'pdd'], priceSyncPlatforms: ['1688'] };
+}, { auth: false });
+route('GET', '/api/plugin/price-monitors', ctx => {
+  authPluginToken(ctx, ['prod.view', 'prod.edit']);
+  const items = list('priceMonitors')
+    .map(m => ({ ...maskPriceMonitor(ctx, enrichPriceMonitor(m, ctx)), offerId: extract1688OfferId(m.url) }))
+    .sort((a, b) => String(b.checkedAt || '').localeCompare(String(a.checkedAt || '')));
+  return { ok: true, items, total: items.length };
+}, { auth: false });
+route('GET', '/api/plugin/products', ctx => {
+  authPluginToken(ctx, ['prod.view', 'prod.edit']);
+  const q = str(ctx.query.get('q'), 80).toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const items = list('products')
+    .filter(p => !p.archived && (!tokens.length || tokens.every(t => [p.sku, p.name, p.spec, p.barcode].filter(Boolean).join(' ').toLowerCase().includes(t))))
+    .slice(0, 50)
+    .map(p => ({ id: p.id, sku: p.sku || '', name: p.name || '', spec: p.spec || '', unit: p.unit || '个' }));
+  return { ok: true, items };
+}, { auth: false });
+route('POST', '/api/plugin/price-monitors/sync', ctx => {
+  authPluginToken(ctx, 'prod.edit');
+  return tx(() => {
+    const b = ctx.body || {};
+    const quoteCny = round4(Number(b.price));
+    if (!Number.isFinite(quoteCny) || !(quoteCny > 0)) fail('1688 采集报价必须大于 0');
+    let price;
+    try { price = round4(FX.unit(quoteCny, 'CNY', BASE_CUR(), fxSettings())); } catch (e) { fail(e.message); }
+    if (!(price > 0)) fail('1688 采集报价必须大于 0');
+    const rawUrl = str(b.url, 400);
+    if (rawUrl && !/^https?:\/\//i.test(rawUrl)) fail('商品链接须以 http:// 或 https:// 开头');
+    const offerId = extract1688OfferId(rawUrl);
+    const canonicalUrl = offerId ? `https://detail.1688.com/offer/${offerId}.html` : rawUrl;
+    const targetId = str(b.id, 64);
+    const productId = str(b.productId, 64);
+    const moq = b.moq != null && b.moq !== '' ? Math.max(1, Math.round(Number(b.moq) || 1)) : null;
+    const td = today();
+
+    let targets = [];
+    if (targetId) {
+      const m = get('priceMonitors', targetId) || fail('指定的 1688 监控记录不存在', 404);
+      const origOfferId = extract1688OfferId(m.url);
+      if (origOfferId && offerId && origOfferId !== offerId) {
+        fail(`采集链接商品编号（${offerId}）与原监控链接（${origOfferId}）不一致，已暂停更新`, 409);
+      }
+      targets = [m];
+    } else if (offerId) {
+      const allByOffer = list('priceMonitors').filter(m => extract1688OfferId(m.url) === offerId);
+      targets = productId ? allByOffer.filter(m => m.productId === productId) : allByOffer;
+    } else if (rawUrl) {
+      const allByUrl = list('priceMonitors').filter(m => m.url === rawUrl);
+      targets = productId ? allByUrl.filter(m => m.productId === productId) : allByUrl;
+    }
+
+    if (targets.length > 1 && !targetId && !productId) {
+      const wantSpec = str(b.spec, 80).toLowerCase();
+      const bySpec = wantSpec ? targets.filter(m => String(m.spec || '').trim().toLowerCase() === wantSpec) : [];
+      if (bySpec.length === 1) targets = bySpec;
+      else fail(`该 1688 链接关联了 ${targets.length} 条不同商品/规格监控，禁止批量覆盖，请指定具体监控 ID 或规格`, 409);
+    }
+
+    if (targets.length) {
+      const updated = targets.map(old => {
+        const hist = Array.isArray(old.history) ? [...old.history] : [];
+        if (hist.length && hist[hist.length - 1].date === td) hist[hist.length - 1] = { date: td, price };
+        else hist.push({ date: td, price });
+        const next = {
+          ...old,
+          price,
+          quoteCny,
+          checkedAt: new Date().toISOString(),
+          lastSyncSource: 'plugin',
+          history: hist.slice(-90),
+          ...(canonicalUrl && !old.url ? { url: canonicalUrl } : {}),
+          ...(moq != null ? { moq } : {}),
+          ...(b.itemTitle ? { itemTitle: str(b.itemTitle, 160) } : {}),
+          ...(b.supplierName && (!old.supplierName || old.supplierName === '1688供应商') ? { supplierName: str(b.supplierName, 80) } : {}),
+          ...(b.spec ? { spec: str(b.spec, 80) } : {}),
+        };
+        put('priceMonitors', next);
+        return maskPriceMonitor(ctx, enrichPriceMonitor(next, ctx));
+      });
+      audit(ctx, '插件同步1688报价', `${updated[0].productName} · ${updated[0].supplierName} CNY ${quoteCny}（更新 ${updated.length} 条）`);
+      return { ok: true, action: 'updated', updatedCount: updated.length, item: updated[0], items: updated };
+    }
+
+    if (productId) {
+      const p = get('products', productId) || fail('请选择有效的本库商品', 404);
+      const supplierName = str(b.supplierName, 80) || '1688供应商';
+      const rec = {
+        id: uid(), productId: p.id, supplierName, url: canonicalUrl,
+        itemTitle: str(b.itemTitle, 160) || p.name,
+        spec: str(b.spec, 80) || p.spec || '',
+        matchMode: 'plugin',
+        price, quoteCny, moq: moq || 1,
+        alertPct: Math.max(1, Math.min(100, Number(b.alertPct || 5))),
+        note: str(b.note, 300),
+        checkedAt: new Date().toISOString(),
+        lastSyncSource: 'plugin',
+        history: [{ date: td, price }],
+        creator: ctx.user.name, creatorId: ctx.user.id, createdAt: new Date().toISOString(),
+      };
+      put('priceMonitors', rec);
+      audit(ctx, '插件新增1688价格监控', `${p.name} · ${supplierName} CNY ${quoteCny}`);
+      const pub = maskPriceMonitor(ctx, enrichPriceMonitor(rec, ctx));
+      return { ok: true, action: 'created', updatedCount: 1, item: pub, items: [pub] };
+    }
+
+    fail('该 1688 链接尚未加入监控，请先选择关联的本库商品', 404, { code: 'MONITOR_NOT_FOUND', offerId, url: canonicalUrl });
+  });
 }, { auth: false });
 route('POST', '/api/ecommerce/plugin-import', ctx => {
   authPluginToken(ctx);
