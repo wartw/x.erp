@@ -13785,5 +13785,14 @@
   "配件费": "Coste de piezas",
   "维修费": "Coste de reparación",
   "收款日期": "Fecha de cobro",
-  "服务项明细": "Detalle de servicios"
+  "服务项明细": "Detalle de servicios",
+  "多门店可共享实时库存": "Stock en tiempo real compartido entre tiendas",
+  "盘点按门店严格隔离": "inventario estrictamente aislado por tienda",
+  "共享仓": "Almacén compartido",
+  "多门店共享仓": "Almacén compartido entre tiendas",
+  "共享库存": "Stock compartido",
+  "单据与流水按门店隔离": "documentos y movimientos aislados por tienda",
+  "仅所属门店": "solo la tienda propietaria",
+  "管理员可见": "visible para el administrador",
+  "所有门店共享库存": "todas las tiendas comparten el stock"
 }

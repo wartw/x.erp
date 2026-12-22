@@ -13788,5 +13788,14 @@
   "配件费": "Parts fee",
   "维修费": "Repair fee",
   "收款日期": "Payment date",
-  "服务项明细": "Service item details"
+  "服务项明细": "Service item details",
+  "多门店可共享实时库存": "Real-time stock shared across stores",
+  "盘点按门店严格隔离": "stock-taking strictly isolated by store",
+  "共享仓": "Shared warehouse",
+  "多门店共享仓": "Multi-store shared warehouse",
+  "共享库存": "Shared stock",
+  "单据与流水按门店隔离": "documents and ledger isolated by store",
+  "仅所属门店": "owning store only",
+  "管理员可见": "visible to admin",
+  "所有门店共享库存": "all stores share the stock"
 }
