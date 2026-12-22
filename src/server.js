@@ -406,7 +406,7 @@ const ORD = {
 };
 const ENTITY = {
   products: { name: '商品', required: { name: '商品名称' },
-    fields: { sku: ['s', '商品编码'], barcode: ['s', '条码'], name: ['s', '商品名称'], spec: ['s'], brand: ['s', '品牌'], category: ['s'], unit: ['s'], buyUnit: ['s', '默认采购单位'], saleUnit: ['s', '默认销售单位'], cost: ['p', '成本价'], price: ['p', '销售价'], stock: ['n', '期初库存'], safety: ['n', '安全库存'],
+    fields: { sku: ['s', '商品编码'], barcode: ['s', '条码'], name: ['s', '商品名称'], spec: ['s'], color: ['s', '颜色'], brand: ['s', '品牌'], category: ['s'], unit: ['s'], buyUnit: ['s', '默认采购单位'], saleUnit: ['s', '默认销售单位'], cost: ['p', '成本价'], price: ['p', '销售价'], stock: ['n', '期初库存'], safety: ['n', '安全库存'],
       batch: ['b'], serial: ['b'], dec: ['b'], shelfDays: ['n', '保质期天数'], weight: ['w', '重量'], volume: ['vol', '体积'], size: ['z'], defaultBin: ['s', '默认货位'], remark: ['s'],
       regNo: ['s', '注册证号 / 备案号'], regHolder: ['s', '注册人 / 备案人'], manufacturer: ['s', '生产厂家'], prodLicense: ['s', '生产许可证号'], regExp: ['s', '注册证有效期'], firstStatus: ['s', '首营状态'] } },
   customers: { name: '客户', required: { name: '客户名称' },
@@ -415,7 +415,7 @@ const ENTITY = {
       bizLicense: ['s', '营业执照号'], licenseNo: ['s', '经营许可证 / 备案号'], licenseExp: ['s', '许可证有效期'], firstStatus: ['s', '首营状态'] } },
   suppliers: { name: '供应商', required: { name: '供应商名称' },
     fields: { paymentDays: ['n'], name: ['s'], contact: ['s'], phone: ['s'], email: ['s'], category: ['s'], address: ['s'], remark: ['s'],
-      openingBalance: ['n', '期初应付'], bizLicense: ['s', '营业执照号'], licenseNo: ['s', '经营 / 生产许可证号'], licenseExp: ['s', '许可证有效期'], firstStatus: ['s', '首营状态'] } },
+      openingBalance: ['n', '期初应付'], invoiceTitle: ['s', '开票抬头'], taxId: ['s', '纳税人识别号'], bankName: ['s', '开户银行'], bankAccount: ['s', '银行账号'], regAddress: ['s', '注册地址'], regPhone: ['s', '注册电话'], bizLicense: ['s', '营业执照号'], licenseNo: ['s', '经营 / 生产许可证号'], licenseExp: ['s', '许可证有效期'], firstStatus: ['s', '首营状态'] } },
   employees: { name: '员工', required: { name: '姓名' },
     fields: { no: ['s'], name: ['s'], userId: ['s'], gender: ['s'], dept: ['s'], position: ['s'], phone: ['s'], idCard: ['s'], bankName: ['s', '开户行'], bankAccount: ['s', '银行卡号'], project: ['s', '关联项目'], salary: ['n', '月薪'], dailyWage: ['n', '日薪'], commissionPct: ['n', '维修提成比例(%)'], tempRep: ['s', '临工代表'], joinDate: ['s'], status: ['s'] } },
   deliveries: { name: '门店配送 / 临时送货', required: { driver: '司机 / 送货人' },
@@ -5070,7 +5070,7 @@ function importProducts(ctx) {
       }
       if ([cost, price, stock, safety, weight, volume].includes(null)) return;
       const fields = {};
-      for (const k of ['name', 'spec', 'brand', 'category', 'unit', 'buyUnit', 'saleUnit', 'remark']) if (raw[k] !== undefined && raw[k] !== null && String(raw[k]).trim() !== '') fields[k] = str(raw[k], k === 'remark' ? 500 : 200);
+      for (const k of ['name', 'spec', 'color', 'brand', 'category', 'unit', 'buyUnit', 'saleUnit', 'remark']) if (raw[k] !== undefined && raw[k] !== null && String(raw[k]).trim() !== '') fields[k] = str(raw[k], k === 'remark' ? 500 : 200);
       if(fields.category!==undefined){try{fields.category=categoryName(fields.category,true);}catch(e){return err(e.message);}}
       const old = bySku.get(sku);
       if (old && fields.unit && fields.unit !== old.unit && productBaseUnitUsed(old)) return err('基本单位已经使用过，不能修改');
@@ -5116,7 +5116,7 @@ function importProducts(ctx) {
         return;
       }
       if (!name) return err('新商品必须填写商品名称');
-      const np = { id: uid(), sku, name, spec: '', brand: '', category: '', unit: DEF_UNIT, price: 0, safety: 0, remark: '', ...fields, cost: canC && cost !== undefined ? cost : 0, stock: 0, createdAt: today() };
+      const np = { id: uid(), sku, name, spec: '', color: '', brand: '', category: '', unit: DEF_UNIT, price: 0, safety: 0, remark: '', ...fields, cost: canC && cost !== undefined ? cost : 0, stock: 0, createdAt: today() };
       put('products', np); bySku.set(sku, np); created++;
       if (stock > 0) moveStock(ctx, np, stock, '期初库存', '', 'Excel 导入', { price: np.cost });
     });
@@ -10683,6 +10683,10 @@ route('PUT', '/api/settings', ctx => {
     }
   }
   if ('company' in b) { s.company = str(b.company, 100) || fail('公司名称不能为空'); changes.push('公司名称：' + s.company); }
+  if (b.companyInfo && typeof b.companyInfo === 'object') {  // own side of the contract signature block
+    for (const k of ['invoiceTitle', 'taxId', 'legalRep', 'regAddress', 'regPhone', 'email', 'bankName', 'bankAccount']) if (k in b.companyInfo) s[k] = str(b.companyInfo[k], 200);
+    changes.push('公司开票与银行资料已更新');
+  }
   if ('repairRequireSn' in b) { s.repairRequireSn = !!b.repairRequireSn; changes.push('维修序列号必填：' + (s.repairRequireSn ? '开启' : '关闭')); }
   if ('tiandituKey' in b) { s.tiandituKey = cleanTdtKey(b.tiandituKey); changes.push('天地图Key已更新'); }
   if (Array.isArray(b.repairFaultChips)) { s.repairFaultChips = [...new Set(b.repairFaultChips.map(x => str(x, 40)).filter(Boolean))].slice(0, 40); changes.push('常用故障话术已更新'); }
@@ -10947,7 +10951,7 @@ route('POST', '/api/settings/notify/line-check', async ctx => {
 
 // 打印模板：每种单据一份（标题、抬头、表头项目、明细列的显示 / 顺序 / 名称、签字栏、底部说明、字号），所有用户共用
 const PRINT_KINDS = { in: '入库单', out: '出库单', transfer: '调拨单', sales: '销售单', purchase: '采购单', salesReturn: '销售退货单', purchaseReturn: '采购退货单', expense: '费用报销单', eng: '工程结算单', repair: '维修工单' };
-const PRINT_COLS = ['idx', 'sku', 'barcode', 'name', 'brand', 'spec', 'unit', 'qty', 'price', 'amount', 'category', 'batch', 'regNo', 'regHolder', 'manufacturer', 'expiry', 'note'];
+const PRINT_COLS = ['idx', 'img', 'sku', 'barcode', 'name', 'color', 'brand', 'spec', 'unit', 'qty', 'price', 'amount', 'category', 'batch', 'regNo', 'regHolder', 'manufacturer', 'expiry', 'note'];
 const PRINT_META = ['no', 'type', 'date', 'party', 'wh', 'handler', 'contact', 'address', 'express', 'project', 'applicant', 'dept'];
 const isCustomPrintCol = k => typeof k === 'string' && /^custom_[a-zA-Z0-9_-]{1,20}$/.test(k);
 function cleanTpl(t) {
@@ -12702,7 +12706,7 @@ route('GET', '/api/invoices/pending', ctx => {
     const tot = orderTotal(o), done = invSum.get('purchase|' + o.id) || 0, left = round2(tot - done);
     if (left <= 0.001) continue;
     const s = getParty('suppliers', o.supplierId) || {};
-    out.push({ dir: 'in', orderKind: 'purchase', orderId: o.id, orderNo: o.no, date: o.date, partyId: s.id || '', partyName: s.name || '', taxId: s.taxId || '', orderAmount: tot, invoicedAmount: done, pendingAmount: left, status: o.status });
+    out.push({ dir: 'in', orderKind: 'purchase', orderId: o.id, orderNo: o.no, date: o.date, partyId: s.id || '', partyName: s.invoiceTitle || s.name || '', taxId: s.taxId || '', orderAmount: tot, invoicedAmount: done, pendingAmount: left, status: o.status });
   }
   for (const g of list('grainDocs')) {
     if (g.status !== '正常') continue;
@@ -14114,16 +14118,58 @@ route('POST', '/api/fixed-assets/depreciate', ctx => tx(() => {
     a.netValue = round2(Math.max(0, a.origValue - a.accumDep));
     const doneMonths = Array.isArray(a.depMonths) ? a.depMonths : (a.lastDepMonth ? [a.lastDepMonth] : []);
     a.depMonths = [...new Set([...doneMonths, month])].sort();
+    a.depAmounts = { ...(a.depAmounts || {}), [month]: step };
     a.lastDepMonth = a.depMonths[a.depMonths.length - 1];
     put('fixedAssets', a);
     totalDep = round2(totalDep + step);
     count++;
   }
   if (!count) fail(`${month} 没有需要计提折旧的在用资产（可能该月已计提、早于购置月份或已提足）`);
+  const acct = b.account ? pickAccount({ account: b.account }) : null;
   // 折旧属非现金费用：记入费用统计但不扣减任何资金账户余额
-  put('finance', { id: uid(), date: postingDate, type: 'expense', category: '固定资产折旧', amount: totalDep, account: '', method: '折旧摊销', nonCash: true, ref: 'ZJ-' + month, note: `${month} 固定资产月度折旧（${count} 项，非现金费用）`, operator: ctx.user.name });
+  put('finance', { id: uid(), date: postingDate, type: 'expense', category: '固定资产折旧', amount: totalDep, account: acct ? acct.id : '', method: acct ? acct.kind : '折旧摊销', nonCash: true, ref: 'ZJ-' + month, note: `${month} 固定资产月度折旧（${count} 项，非现金费用）`, operator: ctx.user.name });
   audit(ctx, '固定资产计提折旧', `${month} ${count}项 ¥${totalDep.toFixed(2)}`);
   return { month, count, totalDep };
+}), { perm: 'finance' });
+const depFinance = month => list('finance').filter(f => f.ref === 'ZJ-' + month && f.category === '固定资产折旧');
+// A finance record with a posted, not reversed voucher must be reversed in the ledger first.
+const financePosted = f => list('glVouchers').some(v => v.sourceKey === 'finance:' + f.id && v.status === 'posted' && !v.reversedBy);
+route('POST', '/api/fixed-assets/depreciate/undo', ctx => tx(() => {
+  const month = str((ctx.body || {}).month, 7);
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) fail('折旧月份格式应为 YYYY-MM');
+  const fins = depFinance(month);  // a month can be run twice (an asset added later), so there can be several records
+  const affected = list('fixedAssets').filter(a => Array.isArray(a.depMonths) ? a.depMonths.includes(month) : a.lastDepMonth === month);
+  if (!fins.length && !affected.length) fail(`${month} 没有已计提的固定资产折旧记录`, 404);
+  if (fins.some(financePosted)) fail('该月折旧已生成已记账会计凭证，请先在总账冲销凭证后再撤销', 409);
+  if (affected.some(a => (a.lastDepMonth || '') > month)) fail(`存在晚于 ${month} 的已计提折旧月份，请先按倒序撤销最新月份折旧`, 409);
+  let reversed = 0;
+  for (const a of affected) {
+    const salvage = round2(a.origValue * (a.salvageRate || 0) / 100);
+    const maxDep = round2(Math.max(0, a.origValue - salvage));
+    const step = a.depAmounts && a.depAmounts[month] != null ? round2(Number(a.depAmounts[month]) || 0) : round2(maxDep / (a.lifeMonths || 36));
+    a.accumDep = round2(Math.max(0, (a.accumDep || 0) - step));
+    a.netValue = round2(Math.max(0, a.origValue - a.accumDep));
+    const doneMonths = (Array.isArray(a.depMonths) ? a.depMonths : (a.lastDepMonth ? [a.lastDepMonth] : [])).filter(m => m !== month);
+    a.depMonths = doneMonths;
+    if (a.depAmounts) { const nextMap = { ...a.depAmounts }; delete nextMap[month]; a.depAmounts = nextMap; }
+    a.lastDepMonth = doneMonths.length ? doneMonths[doneMonths.length - 1] : '';
+    put('fixedAssets', a);
+    reversed++;
+  }
+  fins.forEach(f => del('finance', f.id));
+  audit(ctx, '撤销固定资产折旧', `${month} 回退 ${reversed} 项资产`);
+  return { month, reversed, ok: true };
+}), { perm: 'finance' });
+route('PUT', '/api/fixed-assets/depreciate/account', ctx => tx(() => {
+  const b = ctx.body || {}, month = str(b.month, 7);
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) fail('折旧月份格式应为 YYYY-MM');
+  const fins = depFinance(month);
+  if (!fins.length) fail(`${month} 没有已计提的折旧流水`, 404);
+  if (fins.some(financePosted)) fail('该月折旧已生成已记账会计凭证，请先冲销凭证后再改挂账账户', 409);
+  const acct = b.account ? pickAccount({ account: b.account }) : null;
+  for (const f of fins) put('finance', { ...f, account: acct ? acct.id : '', method: acct ? acct.kind : '折旧摊销' });
+  audit(ctx, '修改折旧挂账账户', `${month} -> ${acct ? acct.name : '无挂账账户'}`);
+  return { month, count: fins.length };
 }), { perm: 'finance' });
 
 /* ---------- #21 工程结算（人工费 + 商品材料清单扣库存 + 杂项费用） ---------- */
@@ -14231,11 +14277,34 @@ route('POST', '/api/engjobs/:id/pay', ctx => tx(() => {
   const dt = isDate(b.date) ? b.date : today();
   o.paid = round2((o.paid || 0) + amount);
   o.discount = round2((o.discount || 0) + discount);
-  o.payLogs = [...(o.payLogs || []), { date: dt, receivable: unpaid, paid: amount, discount, account: acct.name, note: str(b.note, 200), operator: ctx.user.name }];
+  const finId = amount > 0 ? uid() : '';
+  o.payLogs = [...(o.payLogs || []), { id: uid(), finId, date: dt, receivable: unpaid, paid: amount, discount, account: acct.name, note: str(b.note, 200), operator: ctx.user.name }];
   if (amount > 0) {
-    put('finance', { id: uid(), date: dt, type: 'income', category: '工程收款', amount, account: acct.id, method: acct.kind, ref: o.no, note: (str(b.note, 200) || `工程结算 · ${o.name}`) + (discount > 0 ? `（优惠 ¥${discount.toFixed(2)}）` : ''), operator: ctx.user.name });
+    put('finance', { id: finId, date: dt, type: 'income', category: '工程收款', amount, account: acct.id, method: acct.kind, ref: o.no, note: (str(b.note, 200) || `工程结算 · ${o.name}`) + (discount > 0 ? `（优惠 ¥${discount.toFixed(2)}）` : ''), operator: ctx.user.name });
   }
   put('engJobs', o); audit(ctx, '工程收款', `${o.no} 实收¥${amount.toFixed(2)}${discount > 0 ? ` 优惠¥${discount.toFixed(2)}` : ''}`); return maskEngJob(ctx, o);
+}), { perm: engPerm });
+route('POST', '/api/engjobs/:id/pay/undo', ctx => tx(() => {
+  if (!ctx.perms.has('finance') && !ctx.perms.has('sales')) fail('撤销工程收款需要财务或销售权限', 403);
+  const o = get('engJobs', ctx.params.id) || fail('工程单不存在', 404), b = ctx.body || {};
+  assertStoreAllowed(ctx, o.storeId || o.wh || DEFAULT_WH, '工程单');
+  if (!allParties(ctx) && o.creatorId !== ctx.user.id && (!o.customerId || !canSeeCustomer(get('customers', o.customerId), ctx))) fail('只能操作自己负责的工程单', 403);
+  if (o.status === '已作废') fail('已作废工程单无需撤销收款');
+  const logs = Array.isArray(o.payLogs) ? [...o.payLogs] : [];
+  if (!logs.length && !(o.paid > 0)) fail('该工程单暂无可撤销的收款记录');
+  const idx = b.payLogId ? logs.findIndex(x => x.id === b.payLogId) : (logs.length - 1);
+  if (logs.length && idx < 0) fail('未找到指定的收款记录', 404);
+  const target = logs.length ? logs.splice(idx, 1)[0] : { paid: round2(o.paid || 0), discount: 0, finId: '' };
+  const fin = (target.finId && get('finance', target.finId)) || list('finance').find(f => f.ref === o.no && ['工程收款', '工程定金'].includes(f.category) && Math.abs((+f.amount || 0) - (+target.paid || 0)) < 0.01);
+  if (fin && financePosted(fin)) fail('该笔收款已生成已记账会计凭证，请先冲销凭证后再撤销', 409);
+  if (fin) del('finance', fin.id);
+  o.paid = round2(Math.max(0, (o.paid || 0) - (+target.paid || 0)));
+  o.discount = round2(Math.max(0, (o.discount || 0) - (+target.discount || 0)));
+  o.payLogs = logs;
+  if (o.paid <= 0 && o.status === '已结清') o.status = '已完工';
+  put('engJobs', o);
+  audit(ctx, '撤销工程收款', `${o.no} 撤销¥${(+target.paid || 0).toFixed(2)}`);
+  return maskEngJob(ctx, o);
 }), { perm: engPerm });
 route('POST', '/api/engjobs/:id/void', ctx => tx(() => {
   const o = get('engJobs', ctx.params.id) || fail('工程单不存在', 404);
