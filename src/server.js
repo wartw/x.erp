@@ -419,7 +419,7 @@ const ENTITY = {
   employees: { name: '员工', required: { name: '姓名' },
     fields: { no: ['s'], name: ['s'], userId: ['s'], gender: ['s'], dept: ['s'], position: ['s'], phone: ['s'], idCard: ['s'], bankName: ['s', '开户行'], bankAccount: ['s', '银行卡号'], project: ['s', '关联项目'], salary: ['n', '月薪'], dailyWage: ['n', '日薪'], commissionPct: ['n', '维修提成比例(%)'], tempRep: ['s', '临工代表'], joinDate: ['s'], status: ['s'] } },
   deliveries: { name: '门店配送 / 临时送货', required: { driver: '司机 / 送货人' },
-    fields: { date: ['d', '日期'], mode: ['s'], status: ['s'], driver: ['s'], empId: ['s'], phone: ['s'], party: ['s'], customerId: ['s'], address: ['s'], srcType: ['s'], srcId: ['s'], srcNo: ['s'], amount: ['n', '运费'], paid: ['b'], note: ['s'] } }
+    fields: { date: ['d', '日期'], mode: ['s'], status: ['s'], driver: ['s'], empId: ['s'], phone: ['s'], party: ['s'], customerId: ['s'], address: ['s'], srcType: ['s'], srcId: ['s'], srcNo: ['s'], plateNo: ['s'], amount: ['n', '运费'], paid: ['b'], note: ['s'] } }
 };
 const DOC_TYPES = { in: ['采购入库', '生产入库', '组装入库', '拆卸入库', '退货入库', '销售退货', '农产品收购', '其他入库'], out: ['领料出库', '组装出库', '销售出库', '拆卸出库', '报损出库', '采购退货', '其他出库'] };
 const DOC = { in: { col: 'stockDocs', prefix: 'RK', title: '入库单' }, out: { col: 'stockDocs', prefix: 'CK', title: '出库单' } };
@@ -1457,6 +1457,13 @@ function saveEntity(ctx, col, id, noTx = false) {
     if (col === 'deliveries' && !rec) {
       r.creatorId = ctx.user.id;
       r.creator = ctx.user.name;
+      if (r.srcType === 'salesReturn') {  // #112: transport document of a customer return
+        const ret = get('salesReturns', r.srcId) || fail('销售退货单不存在', 404);
+        assertStoreAllowed(ctx, ret.storeId || ret.wh || DEFAULT_WH, '退货运输单');
+        if (ret.status === '已作废') fail('已作废退货单不能生成退货运输单', 409);
+        const from = ret.srcId ? listV('deliveries').find(d => d.srcType === 'sales' && d.srcId === ret.srcId) : null;
+        Object.assign(r, { srcNo: ret.no, customerId: ret.customerId || r.customerId || '', saleId: ret.srcId || '', saleNo: ret.srcNo || '', ...(from ? { srcDeliveryId: from.id } : {}) });
+      }
     }
     if (col === 'employees') {
       if ('userId' in ctx.body) {
@@ -10676,6 +10683,7 @@ route('PUT', '/api/settings', ctx => {
     }
   }
   if ('company' in b) { s.company = str(b.company, 100) || fail('公司名称不能为空'); changes.push('公司名称：' + s.company); }
+  if ('repairRequireSn' in b) { s.repairRequireSn = !!b.repairRequireSn; changes.push('维修序列号必填：' + (s.repairRequireSn ? '开启' : '关闭')); }
   if ('tiandituKey' in b) { s.tiandituKey = cleanTdtKey(b.tiandituKey); changes.push('天地图Key已更新'); }
   if (Array.isArray(b.repairFaultChips)) { s.repairFaultChips = [...new Set(b.repairFaultChips.map(x => str(x, 40)).filter(Boolean))].slice(0, 40); changes.push('常用故障话术已更新'); }
   if (Array.isArray(b.repairServicePresets)) { s.repairServicePresets = b.repairServicePresets.filter(x => x && str(x.name, 60)).slice(0, 40).map(x => ({ name: str(x.name, 60), amount: round2(Math.max(0, Number(x.amount || 0))), warranty: str(x.warranty, 60), note: str(x.note, 120) })); changes.push('常用维修收费项已更新'); }
@@ -14664,6 +14672,42 @@ function createRepairAutoPurchase(ctx, lack, no, deviceName, date) {
   audit(ctx, '维修缺料自动生成采购单', `${po.no} ← ${no}`);
   return po;
 }
+// #115: repair statistics. Same visibility as the list; amounts only for those who may see prices.
+route('GET', '/api/repairs/stats', ctx => {
+  const scope = userStoreScope(ctx);
+  const canMoney = seesSalePrice(ctx.perms) || ctx.perms.has('finance');
+  const day = k => isDate(ctx.query.get(k)) ? ctx.query.get(k) : '';
+  const from = day('from'), to = day('to');
+  const rows = listV('repairOrders').filter(r => {
+    if (r.status === '已作废') return false;
+    if (scope && !scope.has(r.storeId || r.wh || DEFAULT_WH)) return false;
+    if (!allParties(ctx)) {
+      const c = r.customerId ? get('customers', r.customerId) : null;
+      if (!((c && canSeeCustomer(c, ctx)) || actorOwn(ctx, r.creatorId, r.creator))) return false;
+    }
+    return !(from && String(r.date || '') < from) && !(to && String(r.date || '') > to);
+  });
+  const total = r => +r.totalAmount || 0, paid = r => +r.paid || 0;
+  const agg = keyFn => {
+    const m = new Map();
+    for (const r of rows) {
+      const k = keyFn(r) || '';  // empty = not filled in; the page writes the wording
+      const cur = m.get(k) || { name: k, count: 0, ...(canMoney ? { amount: 0, paid: 0 } : {}) };
+      cur.count++;
+      if (canMoney) { cur.amount = round2(cur.amount + total(r)); cur.paid = round2(cur.paid + paid(r)); }
+      m.set(k, cur);
+    }
+    return [...m.values()].sort((a, b) => b.count - a.count);
+  };
+  return {
+    totalCount: rows.length,
+    ...(canMoney ? { totalAmount: round2(sum(rows, total)), paidAmount: round2(sum(rows, paid)), unpaidAmount: round2(sum(rows.filter(repairBilled), r => Math.max(0, total(r) - paid(r)))) } : {}),
+    byStatus: agg(r => r.status),
+    byDevice: agg(r => [r.deviceName, r.deviceModel].filter(Boolean).join(' · ')),
+    byTechnician: agg(r => r.technician),
+    byFault: agg(r => String(r.faultDesc || '').split(/[；;，,]/)[0].trim()),
+  };
+}, { perm: ctx => ['sales', 'inv.out', 'finance'].find(p => ctx.perms.has(p)) || 'sales' });
 route('POST', '/api/repairs', ctx => tx(() => {
   const b = ctx.body || {};
   const deviceName = str(b.deviceName, 100) || fail('请填写维修设备 / 商品名称');
@@ -14690,6 +14734,7 @@ route('POST', '/api/repairs', ctx => tx(() => {
   }
   const date = isDate(b.date) ? b.date : today();
   const wh = pickWh(b.wh);
+  if (getMeta('settings', {}).repairRequireSn && !str(b.serialNo, 80)) fail('系统已开启「维修序列号必填」，请填写设备序列号');
   const parts = cleanRepairParts(ctx, b.parts);
   if (parts.length && !ctx.perms.has('inv.out')) fail('领用维修配件需要「开出库单」权限', 403);
   if (parts.length && needApprove('out') && !ctx.perms.has('inv.approve')) fail('已开启出库审核，维修领料还需要审核权限', 403);

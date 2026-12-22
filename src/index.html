@@ -157,8 +157,11 @@ html.printing #printRoot{display:block;position:fixed;inset:0;background:#fff;z-
 .tbtn.danger-text{color:var(--red)}.tbtn.danger-text:hover{background:var(--red-soft)}
 .ops{display:flex;gap:2px;flex-wrap:nowrap;align-items:center}
 
-.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;flex-wrap:wrap}
-.tb-left,.tb-right{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px 12px;padding:14px 18px;flex-wrap:wrap}
+.tb-left,.tb-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tb-left{flex:1 1 360px;min-width:0}
+.tb-right{margin-left:auto;justify-content:flex-end}
+@media (max-width:1180px){.tb-right{margin-left:0;justify-content:flex-start}}
 .search{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:9px;padding:0 12px;height:36px;width:240px;background:var(--panel);color:var(--muted)}
 .search input{border:none;outline:none;background:none;flex:1;min-width:0}
 .search:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
@@ -522,7 +525,7 @@ body.combo-open #scanFab{visibility:hidden}
   .toasts{top:12px;right:12px;left:12px;align-items:center}
   .toast{max-width:100%}
   .toolbar{padding:12px;gap:8px;flex-direction:column;align-items:stretch}
-  .toolbar .tb-left,.toolbar .tb-right{width:100%;flex-wrap:wrap;gap:8px}
+  .toolbar .tb-left,.toolbar .tb-right{flex:none;width:100%;flex-wrap:wrap;gap:8px}
   .toolbar .search{width:100%;height:34px}
   .toolbar .select{flex:1 1 calc(50% - 4px);min-width:0;height:34px;font-size:13px;padding:0 6px}
   .btn{height:34px;padding:0 12px}
@@ -2263,7 +2266,7 @@ const ENT = {
     {n:'mode', l:'配送方式', type:'select', opts:['小工送货', '客户自提', '退货取货', '临时送货']},
     {n:'status', l:'状态', type:'select', opts:['待派送', '配送中', '已完成']},
     {n:'driver', l:'送货小工 / 司机', req:1, type:'combo', opts:() => (db.employees || []).filter(e => e.status !== '离职').map(e => e.name)},
-    {n:'phone', l:'联系电话'}, {n:'party', l:'客户 / 收件人'}, {n:'address', l:'送货 / 取货地址', span:1},
+    {n:'phone', l:'联系电话'}, {n:'plateNo', l:'车牌号（选填）'}, {n:'party', l:'客户 / 收件人'}, {n:'address', l:'送货 / 取货地址', span:1},
     {n:'amount', l:'运费（元，选填）', type:'number', money:1, def:0},
     {n:'paid', l:'付款状态', type:'select', opts:[['', '未付款'], ['1', '已付款']]},
     {n:'note', l:'备注（路线、货物、结算说明）', type:'textarea', span:1}]}
@@ -2451,42 +2454,7 @@ async function editEntity(type, id) {
       <button type="button" class="btn sm" id="pAgriCam">${ic('scan')}扫码</button>
       <button type="button" class="btn sm" id="pAgriBtn">解析填充</button></div>`);
     $('#pAgriCam').onclick = async () => {
-      if (NATIVE) { pendingComboScan = null; lastInput = $('#pAgriQr'); $('#pAgriQr').focus(); NATIVE.scan(); return; }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        return toast('当前网页为非 HTTPS 地址，手机浏览器出于安全限制禁止调用摄像头；请改用 HTTPS 访问或安装 x.erp 安卓客户端，也可扫码后粘贴到左侧输入框', 'error');
-      }
-      if (!('BarcodeDetector' in window)) {
-        return toast('当前浏览器不支持网页识别二维码，请使用 Chrome/Edge 或安装 x.erp 安卓客户端扫码，也可扫码后粘贴到左侧输入框', 'error');
-      }
-      let stream = null, raf = 0, box = null;
-      const stop = () => { if (raf) cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(t => t.stop()); if (box) box.remove(); };
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        box = document.createElement('div');
-        box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px';
-        box.innerHTML = '<video autoplay playsinline muted style="max-width:100%;max-height:70vh;border-radius:12px"></video><div style="color:#fff;font-size:13px">请将农资二维码对准取景框</div><button class="btn" id="camClose">取消</button>';
-        document.body.appendChild(box);
-        const video = box.querySelector('video');
-        video.srcObject = stream;
-        box.querySelector('#camClose').onclick = stop;
-        const det = new BarcodeDetector({ formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39'] });
-        const tick = async () => {
-          if (!stream) return;
-          try {
-            if (video.readyState >= 2) {
-              const res = await det.detect(video);
-              if (res && res[0] && res[0].rawValue) {
-                const raw = res[0].rawValue;
-                stop();
-                if ($('#pAgriQr')) { $('#pAgriQr').value = raw; fillAgri(); }
-                return;
-              }
-            }
-          } catch (e) {}
-          raf = requestAnimationFrame(tick);
-        };
-        raf = requestAnimationFrame(tick);
-      } catch (e) { stop(); toast('无法打开摄像头：' + (e.message || '请检查摄像头权限'), 'error'); }
+      openCameraScan($('#pAgriQr'), raw => { if ($('#pAgriQr')) { $('#pAgriQr').value = raw; fillAgri(); } }, '请将农资二维码对准取景框');
     };
     const fillAgri = () => {
       const qr = parseAgriQr($('#pAgriQr').value);
@@ -11464,26 +11432,44 @@ function deliveryBlock(type, o, canAdd) {
   const rows = (db.deliveries || []).filter(d => d.srcType === type && d.srcId === o.id);
   const canDispatch = canAdd && (can('sales') || can('ship.edit'));
   if (!rows.length && !canDispatch) return '';
-  const btnLabel = type === 'salesReturn' ? '派小工取货 / 客户自送' : '门店派送 / 自提';
+  const btnLabel = type === 'salesReturn' ? '生成退货运输单 / 派工取货' : '门店派送 / 自提';
   const stClr = { '待派送': 'orange', '配送中': 'blue', '已完成': 'green' };
   return `<div class="line-head"><b>${type === 'salesReturn' ? '退货取货 / 门店配送' : '门店配送 / 客户自提'}</b>${canDispatch ? `<button class="btn sm" data-act="deliveryNew" data-id="${type}|${o.id}">${ic('truck')}${btnLabel}</button>` : ''}</div>` + (rows.length ? `<table class="tbl compact"><thead><tr><th>日期</th><th>方式</th><th>送/取货人</th><th>地址</th><th>状态</th><th style="width:1%"></th></tr></thead><tbody>
-    ${rows.map(d => `<tr><td>${esc(d.date || '')}</td><td>${badge(d.mode || '临时送货', 'blue')}</td><td>${esc(d.driver || '-')}${d.phone ? ` <span class="sub-t">${esc(d.phone)}</span>` : ''}</td><td style="white-space:normal">${esc(d.address || '-')}</td><td>${badge(d.status || '已完成', stClr[d.status || '已完成'] || 'gray')}</td><td>${canDispatch && d.status && d.status !== '已完成' ? `<button class="btn sm" data-act="adhocDone" data-id="${esc(d.id)}">标记送达</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '');
+    ${rows.map(d => `<tr><td>${esc(d.date || '')}</td><td>${badge(d.mode || '临时送货', 'blue')}</td><td>${esc(d.driver || '-')}${d.phone ? ` <span class="sub-t">${esc(d.phone)}</span>` : ''}</td><td style="white-space:normal">${esc(d.address || '-')}</td><td>${badge(d.status || '已完成', stClr[d.status || '已完成'] || 'gray')}</td><td>${canDispatch && d.status && d.status !== '已完成' ? `<button class="btn sm" data-act="adhocDone" data-id="${esc(d.id)}">标记送达</button>` : ''}${tbtn('打印', 'adhocPrint', d.id)}</td></tr>`).join('')}</tbody></table>` : '');
+}
+// Transport slip: who carries what from where; no prices (it travels with the driver).
+function deliverySlipHtml(d) {
+  const src = d.srcType && ORD[d.srcType] ? byId(db[ORD[d.srcType].db], d.srcId) : d.srcType === 'out' ? byId(db.stockDocs, d.srcId) : null;
+  const ret = d.srcType === 'salesReturn', cell = (k, x) => x ? `<span>${k}：<b>${esc(x)}</b></span>` : '';
+  const items = src ? src.items || [] : [];
+  return `<div class="slip-wrap"><div class="s-title"><h1>${esc(db.settings.company)}</h1><h2>${ret ? '退货运输单' : '送货运输单'}</h2></div>
+  <div class="s-meta">${cell(ret ? '退货单号' : '来源单号', d.srcNo)}${cell('原销售单', d.saleNo)}${cell('日期', d.date)}${cell('方式', d.mode)}</div>
+  <div class="s-meta">${cell('客户', d.party)}${cell('联系电话', d.phone)}${cell('送/取货人', d.driver)}${cell('车牌号', d.plateNo)}</div>
+  <div class="s-meta">${cell(ret ? '取货地址' : '送货地址', d.address)}</div>
+  ${items.length ? `<table><thead><tr><th style="width:34px">序号</th><th>商品编码</th><th>商品名称</th><th>规格型号</th><th style="width:70px">数量</th><th style="width:50px">单位</th></tr></thead><tbody>${items.map((i, n) => { const p = prodOf(i.productId); return `<tr><td class="c">${n + 1}</td><td>${esc(p.sku || '')}</td><td>${esc(p.name)}</td><td>${esc(p.spec || '')}</td><td class="r">${lineQty(i)}</td><td class="c">${esc(lineUnit(i, p))}</td></tr>`; }).join('')}</tbody></table>` : ''}
+  ${d.note ? `<div class="s-foot">备注：${esc(d.note)}</div>` : ''}
+  <div class="s-sign"><span>客户签字：</span><span>司机签字：</span><span>仓库签收：</span></div></div>`;
 }
 function deliveryDispatchModal(type, id) {
   const isRet = type === 'salesReturn', o = byId(db[ORD[type].db], id); if (!o) return;
   const c = byId(db.customers, o.customerId) || {};
   const emps = (db.employees || []).filter(e => e.status !== '离职');
   const modes = isRet ? ['退货取货', '客户自送'] : ['小工送货', '客户自提'];
-  openModal(`${modalHead(isRet ? `退货取货派单 · ${o.no}` : `门店派送 · ${o.no}`)}<div class="m-body">
+  // #112: a return starts from the delivery that brought the goods out (same driver, plate and address)
+  const from = isRet && o.srcId ? (db.deliveries || []).find(d => d.srcType === 'sales' && d.srcId === o.srcId) : null;
+  const sale = isRet && o.srcId ? byId(db.sales, o.srcId) : null;
+  openModal(`${modalHead(isRet ? `退货运输单 / 取货派单 · ${o.no}` : `门店派送 · ${o.no}`)}<div class="m-body">
+    ${isRet ? `<p class="sub-t" style="margin-bottom:10px">${o.srcNo ? `原销售单 <b>${esc(o.srcNo)}</b>` : '未关联原销售单'}${from ? `，已带出原送货记录（${esc(from.date || '')} · ${esc(from.driver || '')}）` : ''}</p>` : ''}
     <div class="grid g2">
       <label class="field"><span>配送方式</span><select id="ddMode">${modes.map(m => `<option value="${m}">${m}</option>`).join('')}</select></label>
       <label class="field"><span>日期</span><input type="date" id="ddDate" value="${today()}"></label>
       <label class="field"><span>指派小工 / 员工</span><select id="ddEmp"><option value="">手动填写</option>${emps.map(e => `<option value="${e.id}" data-phone="${esc(e.phone || '')}">${esc(e.name)}</option>`).join('')}</select></label>
-      <label class="field"><span>送/取货人姓名</span><input id="ddDriver" placeholder="如：王师傅（自送/自提可留空）"></label>
+      <label class="field"><span>送/取货人姓名</span><input id="ddDriver" value="${esc(from && !String(from.mode || '').includes('客户') ? from.driver || '' : '')}" placeholder="如：王师傅（自送/自提可留空）"></label>
+      <label class="field"><span>车牌号（选填）</span><input id="ddPlate" value="${esc(from ? from.plateNo || '' : '')}"></label>
       <label class="field"><span>联系电话</span><input id="ddPhone" value="${esc(c.phone || '')}"></label>
       <label class="field"><span>补贴 / 运费</span><input type="number" step="0.01" id="ddFee" value="0"></label>
     </div>
-    <label class="field" style="margin-top:8px"><span>${isRet ? '取货' : '送货'}地址</span><input id="ddAddr" value="${esc(o.address || c.address || '')}"></label>
+    <label class="field" style="margin-top:8px"><span>${isRet ? '取货' : '送货'}地址</span><input id="ddAddr" value="${esc(o.address || (from && from.address) || (sale && sale.address) || c.address || '')}"></label>
     <label class="field" style="margin-top:8px"><span>备注</span><input id="ddNote" placeholder="${isRet ? '如：预约下午取货' : '如：送货上门电话联系'}"></label>
   </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="ddSave">确认派单</button></div>`);
   $('#ddEmp').onchange = () => {
@@ -11495,7 +11481,7 @@ function deliveryDispatchModal(type, id) {
     if (!driver) return toast('请填写或选择送/取货人', 'error');
     const body = {
       date: $('#ddDate').value || today(), mode, status: mode.includes('客户') ? '已完成' : '待派送',
-      empId: $('#ddEmp').value || '', driver, phone: $('#ddPhone').value.trim(),
+      empId: $('#ddEmp').value || '', driver, phone: $('#ddPhone').value.trim(), plateNo: $('#ddPlate').value.trim(),
       amount: +$('#ddFee').value || 0, paid: false,
       party: c.name || '', customerId: o.customerId || '', address: $('#ddAddr').value.trim(),
       srcType: type, srcId: o.id, srcNo: o.no, note: $('#ddNote').value.trim()
@@ -11583,7 +11569,7 @@ function pageShipping() {
       {t:'配送状态', r:d => badge(d.status || '已完成', stClr[d.status || '已完成'] || 'gray')},
       {t:'付款', r:d => badge(d.paid ? '已付款' : '未付款', d.paid ? 'green' : 'orange')},
       {t:'备注', r:d => `<span class="sub-t">${esc(d.note || '-')}</span>`},
-      {t:'操作', r:d => `<div class="ops">${canEdit && d.status && d.status !== '已完成' ? `<button class="btn sm primary" data-act="adhocDone" data-id="${d.id}">标记送达</button>` : ''}${canEdit && !d.paid && (+d.amount || 0) > 0 ? `<button class="btn sm" data-act="adhocPay" data-id="${d.id}">标记已付</button>` : ''}${canEdit ? tbtn('编辑', 'edit', 'deliveries|' + d.id) : ''}${canEdit ? tbtn('删除', 'del', 'deliveries|' + d.id, 'danger-text') : ''}</div>`}
+      {t:'操作', r:d => `<div class="ops">${canEdit && d.status && d.status !== '已完成' ? `<button class="btn sm primary" data-act="adhocDone" data-id="${d.id}">标记送达</button>` : ''}${canEdit && !d.paid && (+d.amount || 0) > 0 ? `<button class="btn sm" data-act="adhocPay" data-id="${d.id}">标记已付</button>` : ''}${tbtn('打印', 'adhocPrint', d.id)}${canEdit ? tbtn('编辑', 'edit', 'deliveries|' + d.id) : ''}${canEdit ? tbtn('删除', 'del', 'deliveries|' + d.id, 'danger-text') : ''}</div>`}
     ], bulk:canEdit ? { label:'门店配送', remove:id => '/api/deliveries/' + id, actions:[
       { label:'批量标记送达', run:async ids => {
         for (const id of ids) { const d = byId(db.deliveries, id); if (d && d.status !== '已完成') await api('PUT', '/api/deliveries/' + id, { ...d, status:'已完成' }); }
@@ -14661,10 +14647,11 @@ const repairServicePresets = () => (Array.isArray(db.settings && db.settings.rep
 function openRepairPresetsModal() {
   const chips = [...repairFaultChips()];
   const svcs = repairServicePresets().map(x => ({ ...x }));
-  openModal(`${modalHead('自定义维修故障话术与常用收费项')}<div class="m-body">
+  openModal(`${modalHead('维修设置：故障话术、收费项与必填')}<div class="m-body">
     <div class="field" style="margin-bottom:14px"><span>常用故障现象话术（每行一条，根据自身行业自定义）</span>
       <textarea id="rpCfgChips" rows="4">${esc(chips.join('\n'))}</textarea>
     </div>
+    <label class="chk" style="margin-bottom:14px"><input type="checkbox" id="rpCfgSn" ${db.settings.repairRequireSn ? 'checked' : ''}>新建维修工单时设备序列号必填</label>
     <div class="line-head"><b>常用维修收费项模板（开单/维修时一键插入）</b><button type="button" class="btn sm" id="rpCfgAddSvc">${ic('plus')}加一项</button></div>
     <div id="rpCfgSvcBox"></div>
   </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="rpCfgSave">${ic('check')}保存配置</button></div>`, 'lg');
@@ -14682,7 +14669,7 @@ function openRepairPresetsModal() {
   $('#rpCfgSvcBox').addEventListener('click', e => { const d = e.target.closest('[data-rc-d]'); if (d) { svcs.splice(+d.dataset.rcD, 1); draw(); } });
   $('#rpCfgSave').onclick = () => {
     const nextChips = $('#rpCfgChips').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    mutate('PUT', '/api/settings', { repairFaultChips: nextChips, repairServicePresets: svcs.filter(x => x.name.trim()) }, '维修常用项配置已保存');
+    mutate('PUT', '/api/settings', { repairRequireSn: $('#rpCfgSn').checked, repairFaultChips: nextChips, repairServicePresets: svcs.filter(x => x.name.trim()) }, '维修常用项配置已保存');
   };
 }
 function fmtRepairTime(t) {
@@ -14910,6 +14897,62 @@ function repairView(id) {
   });
   if ($('#rpVoidBtn')) $('#rpVoidBtn').onclick = () => confirmBox('确定作废此维修工单吗？如已领用配件，将自动冲回库存。', () => mutate('POST', `/api/repairs/${o.id}/void`, {}, '维修工单已作废'));
 }
+// Camera scan: the Android app types the code into `input`; a browser needs HTTPS and BarcodeDetector.
+async function openCameraScan(input, onCode, hint = '请将条码或二维码对准取景框') {
+  if (NATIVE) { pendingComboScan = null; lastInput = input; input.focus(); NATIVE.scan(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return toast('当前网页为非 HTTPS 地址，手机浏览器出于安全限制禁止调用摄像头；请改用 HTTPS 访问或安装 x.erp 安卓客户端，也可扫码后粘贴到左侧输入框', 'error');
+  }
+  if (!('BarcodeDetector' in window)) {
+    return toast('当前浏览器不支持网页识别二维码，请使用 Chrome/Edge 或安装 x.erp 安卓客户端扫码，也可扫码后粘贴到左侧输入框', 'error');
+  }
+  let stream = null, raf = 0, box = null;
+  const stop = () => { if (raf) cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(t => t.stop()); if (box) box.remove(); };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px';
+    box.innerHTML = `<video autoplay playsinline muted style="max-width:100%;max-height:70vh;border-radius:12px"></video><div style="color:#fff;font-size:13px">${esc(hint)}</div><button class="btn" id="camClose">取消</button>`;
+    document.body.appendChild(box);
+    const video = box.querySelector('video');
+    video.srcObject = stream;
+    box.querySelector('#camClose').onclick = stop;
+    const det = new BarcodeDetector({ formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39'] });
+    const tick = async () => {
+      if (!stream) return;
+      try {
+        if (video.readyState >= 2) {
+          const res = await det.detect(video);
+          if (res && res[0] && res[0].rawValue) {
+            const raw = res[0].rawValue;
+            stop();
+            onCode(raw);
+            return;
+          }
+        }
+      } catch (e) {}
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  } catch (e) { stop(); toast('无法打开摄像头：' + (e.message || '请检查摄像头权限'), 'error'); }
+}
+function repairStatsModal() {
+  openModal(`${modalHead('维修统计')}<div class="m-body">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><input type="date" class="select" id="rsFrom" value="${today().slice(0, 8)}01"><span class="sub-t">至</span><input type="date" class="select" id="rsTo" value="${today()}"><button class="btn primary" id="rsGo">查询</button><button class="btn" id="rsAll">全部期间</button></div>
+    <div id="rsBox"></div></div><div class="m-foot"><button class="btn" data-act="closeModal">关闭</button></div>`, 'lg');
+  const run = async () => {
+    try {
+      const r = await api('GET', `/api/repairs/stats?from=${$('#rsFrom').value}&to=${$('#rsTo').value}`), m = r.totalAmount != null;
+      if (!$('#rsBox')) return;
+      const sec = (title, arr, none) => `<h4 style="margin:14px 0 6px">${title}</h4><div class="table-wrap"><table class="tbl compact"><thead><tr><th>名称</th><th class="num">台次</th>${m ? '<th class="num">维修金额</th><th class="num">已收</th>' : ''}</tr></thead><tbody>${arr.map(x => `<tr><td>${x.name ? esc(x.name) : `<span class="sub-t">${none}</span>`}</td><td class="num"><b>${x.count}</b></td>${m ? `<td class="num">${money(x.amount)}</td><td class="num">${money(x.paid)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${m ? 4 : 2}" class="sub-t">暂无数据</td></tr>`}</tbody></table></div>`;
+      $('#rsBox').innerHTML = `<div class="grid ${m ? 'g4' : ''}">${kpi('维修台次', r.totalCount, 'check', 'primary')}${m ? kpi('维修总额', money(r.totalAmount), 'coin', 'green') + kpi('已收维修款', money(r.paidAmount), 'check', 'blue') + kpi('待收维修款', money(r.unpaidAmount), 'wallet', 'orange') : ''}</div>`
+        + sec('按状态', r.byStatus, '-') + sec('按设备 / 型号', r.byDevice, '未填写设备') + sec('按故障', r.byFault, '未填写故障') + sec('按维修员', r.byTechnician, '未指派');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  $('#rsGo').onclick = run;
+  $('#rsAll').onclick = () => { $('#rsFrom').value = ''; $('#rsTo').value = ''; run(); };
+  run();
+}
 function serialTraceModal(initialQ = '') {
   openModal(`${modalHead('序列号 / 型号全链路追溯')}<div class="m-body">
     <div style="display:flex;gap:8px;margin-bottom:12px">
@@ -14962,7 +15005,7 @@ function pageRepairs() {
     ${kpi('已完工 / 交付', doneCnt, 'check', 'green')}
     ${kpi('待收维修款', moneyK(totUnpaid), 'wallet', 'blue')}
   </div>
-  <div class="card">${toolbar('repairList', { placeholder: '搜索工单号 / 客户 / 电话 / 设备 / 序列号 / 故障', filters, buttons: `<button class="btn" id="rpTraceBtn">${ic('search')}序列号全链路追溯</button>${isAdmin() ? `<button class="btn" id="rpPresetBtn">自定义故障 / 收费项</button>` : ''}<button class="btn primary" id="rpAddBtn">${ic('plus')}新建维修工单</button>` })}<div id="list-repairList"></div></div>`;
+  <div class="card">${toolbar('repairList', { placeholder: '搜索工单号 / 客户 / 电话 / 设备 / 序列号 / 故障', filters, buttons: `<button class="btn" id="rpStatsBtn">${ic('chart')}维修统计</button><button class="btn" id="rpTraceBtn">${ic('search')}序列号全链路追溯</button>${isAdmin() ? `<button class="btn" id="rpPresetBtn">自定义故障 / 收费项</button>` : ''}<button class="btn primary" id="rpAddBtn">${ic('plus')}新建维修工单</button>` })}<div id="list-repairList"></div></div>`;
   mountList('repairList', {
     rows: () => rows,
     search: r => r.no + (r.customerName || '') + (r.phone || '') + (r.deviceName || '') + (r.serialNo || '') + (r.faultDesc || '') + (r.technician || ''),
@@ -14979,6 +15022,7 @@ function pageRepairs() {
     ]
   });
   if ($('#rpTraceBtn')) $('#rpTraceBtn').onclick = () => serialTraceModal('');
+  if ($('#rpStatsBtn')) $('#rpStatsBtn').onclick = repairStatsModal;
   if ($('#rpPresetBtn')) $('#rpPresetBtn').onclick = openRepairPresetsModal;
   $('#rpAddBtn').onclick = () => {
     const srcItems = [];
@@ -15007,7 +15051,7 @@ function pageRepairs() {
       <label class="field"><span>维修设备 / 商品 <i>*</i></span><input id="rpDev" placeholder="如：激光打印机、电动车控制器"></label>
       <label class="field"><span>型号 / 规格</span><input id="rpMod" placeholder="选填"></label>
       <label class="field"><span>联系电话</span><input id="rpPhone" placeholder="选填"></label>
-      <label class="field"><span>设备序列号</span><div style="display:flex;gap:6px"><input id="rpSn" placeholder="输入序列号自动识别历史送修/销售记录" style="flex:1"><button type="button" class="btn sm" id="rpSnLookup">查历史</button></div></label>
+      <label class="field"><span>设备序列号${db.settings.repairRequireSn ? ' <i>*</i>' : ''}</span><div style="display:flex;gap:6px"><input id="rpSn" placeholder="输入序列号自动识别历史送修/销售记录" style="flex:1"><button type="button" class="btn sm" id="rpSnScan">${ic('scan')}扫码</button><button type="button" class="btn sm" id="rpSnLookup">查历史</button></div></label>
       <div id="rpRepeatBox" class="span2" style="display:none"></div>
       <label class="field span2" id="rpSaveCustWrap"><label class="chk"><input type="checkbox" id="rpSaveCust" checked>手填新客户时同步添加到「客户管理 → 新增客户」</label></label>
       <label class="field"><span>维修员</span><select id="rpTechNew"><option value="">${esc(ME.name)}（当前账号）</option>${(db.repairTechnicians || db.employees || []).filter(e=>e.status!=='离职').map(e=>`<option value="${esc(e.id)}">${esc(e.name)} · ${esc(e.no || e.id)}</option>`).join('')}</select></label>
@@ -15071,6 +15115,7 @@ function pageRepairs() {
         if (seq === snLookupSeq && explicit) toast('查询历史记录失败：' + (err?.message || '请稍后重试'), 'error');
       }
     };
+    if ($('#rpSnScan')) $('#rpSnScan').onclick = () => openCameraScan($('#rpSn'), code => { $('#rpSn').value = code; runSnLookup(true); });
     if ($('#rpSnLookup')) $('#rpSnLookup').onclick = () => runSnLookup(true);
     if ($('#rpSn')) {
       $('#rpSn').onblur = () => runSnLookup(false);
@@ -20006,6 +20051,7 @@ const A = {
   shipView: id => { closeModal(); shipView(id); },
   shipEdit: id => { closeModal(); shipModal({edit:id}); },
   shipVoid: id => { const s = byId(db.shipments, id); confirmBox(`作废运单 ${esc(s.trackNo)}？作废后不参与对账和运费统计。`, () => mutate('POST', `/api/shipments/${id}/void`, {}, '运单已作废')); },
+  adhocPrint: id => { const d = byId(db.deliveries, id); if (d) printFrame(d.srcType === 'salesReturn' ? '退货运输单' : '送货运输单', deliverySlipHtml(d)); },
   adhocPay: id => { const d = byId(db.deliveries, id); if (d) mutate('PUT', '/api/deliveries/' + id, { ...d, paid: true }, '已标记付款'); },
   adhocDone: id => { const d = byId(db.deliveries, id); if (d) mutate('PUT', '/api/deliveries/' + id, { ...d, status: '已完成' }, '已标记送达/完成'); },
   deliveryNew: v => { const [t, id] = split(v); closeModal(); deliveryDispatchModal(t, id); },
