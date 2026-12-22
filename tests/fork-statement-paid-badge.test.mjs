@@ -6,8 +6,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// fork: upstream #72 (repair orders folded into the party statement) is NOT ported, so this fork
-// test drops the repairLines / repair-CSV assertions but keeps all other #82 badge/filter/print/CSV checks.
+// fork: repairs are part of the statement (#72), but only once finished or partly paid (repairBilled).
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
 
 function loadStatementSandbox(db, ui = {}) {
@@ -53,11 +52,12 @@ function loadStatementSandbox(db, ui = {}) {
     exportCSV: (name, headers, rows) => { exported = { name, headers, rows }; },
   };
   vm.createContext(ctx);
-  vm.runInContext(html.slice(s, e), ctx);
+  const rb = html.indexOf('const repairBilled = ');
+  vm.runInContext(html.slice(rb, html.indexOf('\n', rb)) + '\n' + html.slice(s, e), ctx);
   return { ctx, getExported: () => exported, getPrinted: () => printed };
 }
 
-test('#82 Statement paid badge: full/partial/unpaid, cross-period payment, partyPayment alloc, purchase/grain tables (fork: no repair-in-statement), filter, print & CSV export', () => {
+test('#82 Statement paid badge: full/partial/unpaid, cross-period payment, partyPayment alloc, purchase/grain tables and repairs (#72), filter, print & CSV export', () => {
   const db = {
     settings: { company: '顺仁工贸' },
     products: [{ id: 'p1', sku: 'SKU-1', name: '螺杆', spec: 'M18', unit: '个', price: 100 }],
@@ -124,6 +124,8 @@ test('#82 Statement paid badge: full/partial/unpaid, cross-period payment, party
   // 2. Filter = unpaid (hide paid bills to prevent duplicate reconciliation)
   const dUnpaid = ctx.statementData('宏达客户', '2026-11-01', '2026-11-30', 'sale', 'order', 'unpaid');
   assert.deepEqual(dUnpaid.lines.map((l) => l.o.no), ['CK-1102', 'CK-1103'], 'Paid SO-1101/CK-1101 must be hidden');
+  assert.deepEqual(dUnpaid.repairLines.map((r) => r.no), ['WX-1102']);
+  assert.equal(dAll.acc[0].close, 500 + 500 + 300 + 300 + 150 - 300 - 200, 'December cash is not in the November balance; repairs and their payments are');
 
   // 3. Filter = paid (paid only)
   const dPaid = ctx.statementData('宏达客户', '2026-11-01', '2026-11-30', 'sale', 'order', 'paid');
@@ -151,7 +153,7 @@ test('#82 Statement paid badge: full/partial/unpaid, cross-period payment, party
   assert.ok(exp.rows.some((r) => r.includes('SG-1') && r.includes('部分付款')));
 });
 
-test('fork: statement totals follow the configured base currency, show invoice status and both dates, and leave repair orders out of the ledger', () => {
+test('fork: statement totals follow the configured base currency, show invoice status and both dates, and count finished repairs only', () => {
   const db = {
     settings: { company: '測試' }, products: [{ id: 'p1', sku: 'S', name: '品', unit: '个', price: 100 }],
     customers: [{ id: 'c1', name: '宏达客户', openingBalance: 0 }], suppliers: [],
@@ -159,7 +161,8 @@ test('fork: statement totals follow the configured base currency, show invoice s
     salesReturns: [], purchases: [], purchaseReturns: [], finance: [], partyPayments: [],
     stockDocs: [{ id: 'd1', no: 'CK-1', dir: 'out', type: '销售出库', status: '正常', date: '2026-11-08', party: '宏达客户', srcOrderKind: 'sales', srcOrderId: 'so1', srcOrderNo: 'SO-1', items: [{ productId: 'p1', qty: 5, price: 60, sale: 100 }] }],
     invoices: [{ id: 'i1', invNo: 'AB12345678', status: '已开具', date: '2026-11-09', amount: 500, orderKind: 'sales', orderId: 'so1' }],
-    repairOrders: [{ id: 'r1', no: 'WX-1', customerId: 'c1', date: '2026-11-12', status: '已完工', totalAmount: 300, paid: 0 }],
+    repairOrders: [{ id: 'r1', no: 'WX-1', customerId: 'c1', date: '2026-11-12', status: '已完工', totalAmount: 300, paid: 0 },
+      { id: 'r2', no: 'WX-2', customerId: 'c1', date: '2026-11-13', status: '已报价', totalAmount: 900, paid: 0 }],
   };
   const { ctx } = loadStatementSandbox(db);
   Object.assign(ctx, { baseCurrency: () => 'TWD', salesCurrency: () => 'TWD', currencyFor: () => 'TWD', money: (v, c) => `${c}:${Number(v || 0)}` });
@@ -167,5 +170,6 @@ test('fork: statement totals follow the configured base currency, show invoice s
   assert.ok(html.includes('（折合 TWD）') && !html.includes('CNY'), 'no hard-coded CNY');
   assert.ok(html.includes('已开票') && html.includes('AB12345678'));
   assert.ok(html.includes('2026-11-05') && html.includes('2026-11-08'));
-  assert.equal(ctx.statementData('宏达客户', '2026-11-01', '2026-11-30', 'sale').acc[0].close, 500);
+  assert.equal(ctx.statementData('宏达客户', '2026-11-01', '2026-11-30', 'sale').acc[0].close, 800, 'the quoted repair is not owed yet');
+  assert.ok(html.includes('WX-1') && !html.includes('WX-2'));
 });
