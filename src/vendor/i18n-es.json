@@ -14251,5 +14251,15 @@
   "销售关联采购数量": "Cantidad de compra vinculada a la venta",
   "超过当前销售缺口": "supera el faltante actual de la venta",
   "请调整数量或另建独立采购单": "ajústela o cree una orden de compra aparte",
-  "当前累计到货": "recibido hasta ahora"
+  "当前累计到货": "recibido hasta ahora",
+  "入库到岸成本拆解": "Entrada Costo puesto en almacén disassemble unlock",
+  "本行运费": "row Flete",
+  "单件运费": "order(s) item(s) Flete",
+  "已识别按行运费": "Recognized Press row Flete",
+  "计入库存成本": "Entrada stored Cost",
+  "若进价已含运费请将运费留空防重复计": "If Price Already including Flete Please Flete Leave space prevent Repeat",
+  "含维修": "including Reparaciones",
+  "该维修工单已结清": "The Orden de Reparación Paid in full",
+  "运费金额不能为负数": "Flete Importe I can't do that Negative",
+  "原币": "moneda original"
 }

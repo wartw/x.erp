@@ -3404,7 +3404,7 @@ function prepareStockDoc(ctx, dir, b, excludeDocId = null) {
     if (!Number.isFinite(price) || price < 0) fail(`「${p.name}」单价不正确`);
     const lineTax = gap && srcOrder ? gap.taxPortion(srcOrder,source,l.qty,srcKind,excludeDocId,currentTaxQty.get(sourceLine)||0) : null;
     if(lineTax)currentTaxQty.set(sourceLine,round4((currentTaxQty.get(sourceLine)||0)+l.qty));
-    const it = { ...(source ? {sourceLine,sourceLineId:source.lineId} : {}), ...(lineTax ? {tax:lineTax} : {}), productId: p.id, ...l, price: dir === 'in' ? basePrice(round6(price), l) : 0, ...(dir === 'in' && l.rate ? { uprice: round6(price) } : {}), note: str(i.note, 100) };
+    const it = { ...(source ? {sourceLine,sourceLineId:source.lineId} : {}), ...(lineTax ? {tax:lineTax} : {}), productId: p.id, ...l, price: dir === 'in' ? basePrice(round6(price), l) : 0, ...(dir === 'in' && l.rate ? { uprice: round6(price) } : {}), ...(dir === 'in' && Number(i.freight) > 0 ? { freight: round2(Number(i.freight)), freightUnit: round4(Number(i.freight) / (l.uqty || l.qty)), baseCost: round4(Number(i.baseCost ?? price)) } : {}), note: str(i.note, 100) };
     if (lineTax && dir==='in') { it.price=lineTax.inventoryCents/100/l.qty; if(l.rate)it.uprice=it.price*l.rate; }
     // 出库单价（销售价）：有查看销售价权限或关联销售订单发货时允许记录；库存成本照旧按设置的成本口径
     if (dir === 'out' && canOutSale && i.sale !== undefined && i.sale !== '' && i.sale !== null) {
@@ -3605,7 +3605,14 @@ function importStockDocs(ctx) {
     let price = raw.price === '' || raw.price == null ? undefined : Number(raw.price);
     if (price !== undefined && (!Number.isFinite(price) || price < 0)) fail(`第 ${line} 行：单价不正确`);
     if ((dir === 'sales' || dir === 'purchase') && price === undefined) price = round6((dir === 'sales' ? (p.price || 0) : (p.cost || 0)) * perUnit);
-    const item = { note: str(raw.note,500), ...(raw.serials ? {serials:Array.isArray(raw.serials)?raw.serials:String(raw.serials).split(/[;；\r\n]+/).map(x=>x.trim()).filter(Boolean)} : {}), ...(raw.batchNo ? {batchNo:str(raw.batchNo,40),prodDate:raw.prodDate||'',expDate:raw.expDate||''} : {}), ...(raw.taxMode ? {taxMode:raw.taxMode} : {}), ...(raw.taxRate!=='' && raw.taxRate!=null ? {taxRate:raw.taxRate} : {}),deductible:['true','是','1',true].includes(raw.deductible), productId: p.id, unit: String(raw.unit || p.unit).trim() || p.unit, qty, ...(dir === 'out' ? { sale: price } : { price }) };
+    const rawFreight = raw.freight === '' || raw.freight == null ? 0 : Number(raw.freight);
+    const rawUnitFreight = raw.unitFreight === '' || raw.unitFreight == null ? 0 : Number(raw.unitFreight);
+    if (!Number.isFinite(rawFreight) || rawFreight < 0 || !Number.isFinite(rawUnitFreight) || rawUnitFreight < 0) fail(`第 ${line} 行：运费金额不能为负数`);
+    const lineFreight = (dir === 'in' || dir === 'purchase') ? (rawUnitFreight > 0 ? round2(rawUnitFreight * qty) : round2(rawFreight)) : 0;
+    const freightUnit = lineFreight > 0 ? round4(lineFreight / qty) : 0;
+    const baseCostVal = dir === 'in' ? (price !== undefined ? price : round6((p.cost || 0) * perUnit)) : price;
+    const effectivePrice = dir === 'in' && lineFreight > 0 ? round4((baseCostVal || 0) + freightUnit) : price;
+    const item = { note: str(raw.note,500), ...(raw.serials ? {serials:Array.isArray(raw.serials)?raw.serials:String(raw.serials).split(/[;；\r\n]+/).map(x=>x.trim()).filter(Boolean)} : {}), ...(raw.batchNo ? {batchNo:str(raw.batchNo,40),prodDate:raw.prodDate||'',expDate:raw.expDate||''} : {}), ...(raw.taxMode ? {taxMode:raw.taxMode} : {}), ...(raw.taxRate!=='' && raw.taxRate!=null ? {taxRate:raw.taxRate} : {}),deductible:['true','是','1',true].includes(raw.deductible), productId: p.id, unit: String(raw.unit || p.unit).trim() || p.unit, qty, ...(dir === 'out' ? { sale: price } : { price: effectivePrice }), ...(lineFreight > 0 ? { freight: lineFreight, baseCost: baseCostVal } : {}) };
     const partyText = str(raw.party, 100);
     const party = dir === 'sales' ? customers.find(x => x.name === partyText || x.id === partyText) : dir === 'purchase' ? (suppliers.find(x => x.name === partyText || x.id === partyText) || customers.find(x => x.name === partyText || x.id === partyText)) : null;
     if ((dir === 'sales' || dir === 'purchase') && !party) fail(`第 ${line} 行：${dir === 'sales' ? '客户' : '供应商'}「${partyText || '空'}」不存在`);
@@ -14603,6 +14610,8 @@ route('POST', '/api/stockdocs/:id/link-sale', ctx => tx(() => {
 
 /* ---------- #162 维修工单模块（登记 → 检测/报价 → 维修领料 → 完工交付 → 收款/作废） ---------- */
 const REPAIR = { col: 'repairOrders', prefix: 'WX', title: '维修工单' };
+// Owed by the customer once the job is done or a payment has come in (#72; same rule on the page).
+const repairBilled = r => r.status !== '已作废' && (['已完工', '已交付'].includes(r.status) || +r.paid > 0);
 const REPAIR_STATUSES = ['待检测', '已报价', '维修中', '已完工', '已交付'];
 const repairPerm = ctx => (ctx.perms.has('sales') ? 'sales' : ctx.perms.has('inv.out') ? 'inv.out' : 'finance');
 function repairIssues(o) {
@@ -15866,7 +15875,8 @@ function notifyText(conf = notifyConf()) {
     const returns=list('salesReturns').filter(o=>effective(o)&&o.date===tod);
     const amt = round2(sum(sales,orderTotal)-sum(returns,orderTotal));
     const cash = round2(list('finance').filter(f => f.date === tod && f.category === '销售收款').reduce((x, f) => x + f.amount, 0));
-    const receiv = round2(list('sales').filter(effective).reduce((x, o) => x + Math.max(0, orderTotal(o) - (o.received || 0)), 0));
+    const repairReceiv = fxConvert(round2(sum(list('repairOrders').filter(repairBilled), r => Math.max(0, (r.totalAmount || 0) - (r.paid || 0)))), BASE_CUR(), FX.sales(s));
+    const receiv = round2(list('sales').filter(effective).reduce((x, o) => x + Math.max(0, orderTotal(o) - (o.received || 0)), 0) + repairReceiv);
     const lowN = list('products').filter(p => p.safety > 0 && p.stock < p.safety).length;
     const value=o=>sum(o.items||[],i=>(+i.qty||0)*(+i.cost||0));
     const cost = fxConvert(round2(sum(sales,value)-sum(returns,value)),BASE_CUR(),FX.sales(s));

@@ -14254,5 +14254,15 @@
   "销售关联采购数量": "Purchase quantity linked to the sale",
   "超过当前销售缺口": "exceeds the current sales shortage",
   "请调整数量或另建独立采购单": "adjust it or create a separate purchase order",
-  "当前累计到货": "received so far"
+  "当前累计到货": "received so far",
+  "入库到岸成本拆解": "Inbound Landed Cost Breakdown",
+  "本行运费": "Line Freight",
+  "单件运费": "Unit Freight",
+  "已识别按行运费": "Recognized Press row Shipping fee",
+  "计入库存成本": "Stock receipt stored Cost",
+  "若进价已含运费请将运费留空防重复计": "If Price Already including Shipping fee Please Shipping fee Leave space prevent Repeat",
+  "含维修": "Incl. Repair",
+  "该维修工单已结清": "The Repair orders Paid in full",
+  "运费金额不能为负数": "Shipping fee Amount I can't do that Negative",
+  "原币": "original currency"
 }
