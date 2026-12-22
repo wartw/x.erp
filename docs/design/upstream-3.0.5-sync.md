@@ -31,7 +31,7 @@
 | #102 | 商品體積 CBM＋海運依體積/重量分攤運費 | `92b8a24` | 需謹慎（重疊 fork 運雜費） | 待辦（上游新增 volume/volume_weight 分攤法，但與 fork 客製的分幣制 `uxLandedCost`／`gap.priceOrder`／成本權限重疊，屬金額/估值邏輯，需併入而非覆蓋，列入謹慎批次） |
 | #99 | 共用倉庫（門市隔離庫存單/流水/盤點） | `f74c209` | 可移植（大） | 待評估（fork 已有部分 storeScope） |
 | #100 | 採購行級空運/海運拆分、在途彙總 | `61ec4b9` | 可移植 | 待辦 |
-| #103 | 商品色彩/尺寸變體、標籤置中、維修重複/序號追蹤 | `ce7a9c5` | 可移植 | 待辦 |
+| #103 | 商品色彩/尺寸變體、標籤置中、維修重複/序號追蹤 | `ce7a9c5` | 可移植 | **完成**（多色多碼批次建檔 `prodVariantModal`、標籤置中 `is4020`/`centerText`、序號全鏈路追溯 `/api/serials/trace`＋`prodVariantModal` 重複送修識別；剔除同 commit 夾帶的 #109 1688 按鈕；fork 以門市隔離，另補 `userWhScope()→null`，倉庫層不另限制） |
 | #104 | 週期待辦、訂單商品欄加寬、附件範圍/明細 | `e4890f2` | 可移植 | 待辦（附件部分與 fork req12 比對） |
 | #107 | 對帳單雙日期 | — | 可移植 | 待辦 |
 | #108 | 一張發票關聯多張訂單、重號智慧附加 | `66361f5` | 可移植 | **完成**（orderLinks 多單關聯、重號智慧追加/防重複統計、invoiceOrderLinks/invoiceOrderShare；與 #97 invoiceSummary 相容；剔除同 commit 夾帶的 #82 statementPayMeta） |
