@@ -637,7 +637,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.22.1.6</a> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v2.22.1.6</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -9235,11 +9235,11 @@ function importedHeaders(rows) {
   return at < 0 ? rows : rows.map((r, k) => k === at ? r.map(c => map.get(norm(c)) ?? c) : r);
 }
 function loadXLSX() {
-  if (window.XLSX) return Promise.resolve(sheetLang(window.XLSX));
+  if (window.XLSX) return Promise.resolve(typeof sheetLang === 'function' ? sheetLang(window.XLSX) : window.XLSX);
   return new Promise((ok, bad) => {
     const s = document.createElement('script');
     s.src = 'vendor/xlsx.full.min.js';
-    s.onload = () => ok(sheetLang(window.XLSX)); s.onerror = () => { s.remove(); bad(new Error('Excel 组件加载失败，请刷新页面重试，或把表格另存为 CSV 再导入')); };
+    s.onload = () => ok(typeof sheetLang === 'function' ? sheetLang(window.XLSX) : window.XLSX); s.onerror = () => { s.remove(); bad(new Error('Excel 组件加载失败，请刷新页面重试，或把表格另存为 CSV 再导入')); };
     document.head.appendChild(s);
   });
 }
@@ -9255,14 +9255,15 @@ function parseCSV(t) {
   return rows;
 }
 async function readSheet(file) {
+  const heads = rows => typeof importedHeaders === 'function' ? importedHeaders(rows) : rows;
   if (/\.csv$/i.test(file.name)) {
     const buf = await file.arrayBuffer();
     let t = new TextDecoder('utf-8').decode(buf);
     if (t.includes('�')) t = new TextDecoder('gbk').decode(buf);  // Excel 另存的 CSV 常是 GBK
-    return importedHeaders(parseCSV(t.replace(/^﻿/, '')));
+    return heads(parseCSV(t.replace(/^﻿/, '')));
   }
   const X = await loadXLSX(), wb = X.read(await file.arrayBuffer());
-  return importedHeaders(X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, raw:true, defval:''}));
+  return heads(X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, raw:true, defval:''}));
 }
 function sheetToRows(aoa) {
   const norm = s => String(s ?? '').replace(/[\s*＊()（）]/g, '').toLowerCase();
