@@ -5540,6 +5540,14 @@ function visibleData(ctx) {
   data.shipments = data.shipments.filter(s=>!s.lightweight);
   if(any('sales','inv.out')&&data.sales.length){const index=dispatchIndex();data.sales=data.sales.map(o=>({...o,dispatchSummary:salesDispatchSummary(ctx,o,index)}));}
   data.exchanges = P.has('sales') ? listV('exchanges').filter(o=>uxSaleVisible(ctx,get('sales',o.saleId))) : [];
+  // #104: attachment names/counts, only for records this account can see (computed after every filter above).
+  const docFiles = listV('documentFiles');
+  if (docFiles.length) {
+    const seen = new Map();
+    const idsOf = col => { if (!seen.has(col)) seen.set(col, new Set((Array.isArray(data[col]) ? data[col] : []).map(x => x && x.id))); return seen.get(col); };
+    data.documentFiles = docFiles.filter(f => f.col && f.recordId && idsOf(f.col).has(f.recordId))
+      .map(({ id, col, recordId, name, mime, size, createdAt }) => ({ id, col, recordId, name, mime, size, createdAt }));
+  }
   return data;
 }
 
@@ -10933,30 +10941,104 @@ route('DELETE', '/api/schedules/:id', ctx => tx(() => {
   audit(ctx, '删除日程', old.title);
   return { ok: true };
 }));
+function nextRepeatDate(baseDate, repeatType, repeatDays, anchorDay = 0) {
+  const base = isDate(baseDate) ? baseDate : today();
+  const [y, m, d] = base.split('-').map(Number);
+  const targetDay = anchorDay > 0 ? anchorDay : d;
+  const pad2 = n => String(n).padStart(2, '0');
+  if (repeatType === 'weekly') {
+    const dt = new Date(Date.UTC(y, m - 1, d + 7));
+    return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+  }
+  if (repeatType === 'monthly') {
+    const ny = y + Math.floor(m / 12), nm = (m % 12) + 1;
+    const maxD = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+    return `${ny}-${pad2(nm)}-${pad2(Math.min(targetDay, maxD))}`;
+  }
+  if (repeatType === 'yearly') {
+    const ny = y + 1;
+    const maxD = new Date(Date.UTC(ny, m, 0)).getUTCDate();
+    return `${ny}-${pad2(m)}-${pad2(Math.min(targetDay, maxD))}`;
+  }
+  if (repeatType === 'custom') {
+    const step = Math.max(1, Math.min(3650, Math.round(Number(repeatDays) || 1)));
+    const dt = new Date(Date.UTC(y, m - 1, d + step));
+    return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+  }
+  return '';
+}
+function cleanTodoRepeat(b, fallback = {}) {
+  const rawType = 'repeatType' in b ? str(b.repeatType, 20) : (fallback.repeatType || '');
+  const repeatType = ['weekly', 'monthly', 'yearly', 'custom'].includes(rawType) ? rawType : '';
+  const rawDays = 'repeatDays' in b ? Number(b.repeatDays) : Number(fallback.repeatDays || 0);
+  if (repeatType === 'custom' && (!Number.isInteger(rawDays) || rawDays < 1 || rawDays > 3650)) fail('自定义重复天数需为 1～3650 之间的整数');
+  const repeatDays = repeatType === 'custom' ? rawDays : 0;
+  return { repeatType, repeatDays };
+}
+function spawnNextRecurringTodo(src) {
+  if (!src || !src.repeatType || src.nextSpawnedId) return null;
+  const anchorDay = src.repeatAnchorDay || (isDate(src.dueDate) ? Number(src.dueDate.split('-')[2]) : 0);
+  const nextDue = nextRepeatDate(src.dueDate || today(), src.repeatType, src.repeatDays, anchorDay);
+  if (!nextDue) return null;
+  const spawned = {
+    id: uid(), title: src.title, note: src.note || '', dueDate: nextDue,
+    priority: src.priority || 'normal', scope: src.scope || 'personal',
+    repeatType: src.repeatType, ...(src.repeatDays ? { repeatDays: src.repeatDays } : {}),
+    ...(anchorDay ? { repeatAnchorDay: anchorDay } : {}),
+    parentTodoId: src.id, done: false, doneAt: '',
+    creatorId: src.creatorId, creator: src.creator, createdAt: new Date().toISOString(),
+  };
+  src.nextSpawnedId = spawned.id;
+  put('todos', spawned);
+  put('todos', src);
+  return spawned;
+}
 route('POST', '/api/todos', ctx => tx(() => {
   const title = str(ctx.body.title, 160) || fail('请填写待办内容');
   const dueDate = str(ctx.body.dueDate, 20);
   if (dueDate && !isDate(dueDate)) fail('截止日期格式应为 YYYY-MM-DD');
   const priority = ['high', 'normal', 'low'].includes(ctx.body.priority) ? ctx.body.priority : 'normal';
   const scope = ctx.body.scope === 'team' ? 'team' : 'personal';
-  const rec = { id: uid(), title, note: str(ctx.body.note, 500), dueDate, priority, scope, done: !!ctx.body.done, doneAt: ctx.body.done ? new Date().toISOString() : '', creatorId: ctx.user.id, creator: ctx.user.name, createdAt: new Date().toISOString() };
+  const { repeatType, repeatDays } = cleanTodoRepeat(ctx.body);
+  const anchorDay = repeatType && isDate(dueDate) ? Number(dueDate.split('-')[2]) : 0;
+  const rec = { id: uid(), title, note: str(ctx.body.note, 2000), dueDate, priority, scope, ...(repeatType ? { repeatType, ...(repeatDays ? { repeatDays } : {}), ...(anchorDay ? { repeatAnchorDay: anchorDay } : {}) } : {}), done: !!ctx.body.done, doneAt: ctx.body.done ? new Date().toISOString() : '', creatorId: ctx.user.id, creator: ctx.user.name, createdAt: new Date().toISOString() };
   put('todos', rec);
+  const spawnedTodo = rec.done && rec.repeatType ? spawnNextRecurringTodo(rec) : null;
   audit(ctx, '新建待办', title);
-  return rec;
+  return spawnedTodo ? { ...rec, spawnedTodo } : rec;
 }));
 route('PUT', '/api/todos/:id', ctx => tx(() => {
   const old = get('todos', ctx.params.id) || fail('待办不存在', 404);
   if (old.scope !== 'team' && old.creatorId !== ctx.user.id && ctx.user.role !== 'admin') fail('无权修改他人个人待办', 403);
   const next = { ...old };
   if ('title' in ctx.body) next.title = str(ctx.body.title, 160) || fail('请填写待办内容');
-  if ('note' in ctx.body) next.note = str(ctx.body.note, 500);
-  if ('dueDate' in ctx.body) { const d = str(ctx.body.dueDate, 20); if (d && !isDate(d)) fail('截止日期格式应为 YYYY-MM-DD'); next.dueDate = d; }
+  if ('note' in ctx.body) next.note = str(ctx.body.note, 2000);
+  if ('dueDate' in ctx.body) { const d = str(ctx.body.dueDate, 20); if (d && !isDate(d)) fail('截止日期格式应为 YYYY-MM-DD'); next.dueDate = d; if (d) next.repeatAnchorDay = Number(d.split('-')[2]); }
   if ('priority' in ctx.body && ['high', 'normal', 'low'].includes(ctx.body.priority)) next.priority = ctx.body.priority;
   if ('scope' in ctx.body) next.scope = ctx.body.scope === 'team' ? 'team' : 'personal';
+  if ('repeatType' in ctx.body || 'repeatDays' in ctx.body) {
+    const { repeatType, repeatDays } = cleanTodoRepeat(ctx.body, old);
+    if (repeatType) { next.repeatType = repeatType; if (repeatDays) next.repeatDays = repeatDays; else delete next.repeatDays; }
+    else { delete next.repeatType; delete next.repeatDays; delete next.repeatAnchorDay; }
+  }
   if ('done' in ctx.body) { next.done = !!ctx.body.done; next.doneAt = next.done ? new Date().toISOString() : ''; }
   put('todos', next);
-  return next;
+  const spawnedTodo = !old.done && next.done && next.repeatType && !next.nextSpawnedId ? spawnNextRecurringTodo(next) : null;
+  return spawnedTodo ? { ...next, spawnedTodo } : next;
 }));
+// fork: overdue recurring todos roll forward here instead of inside visibleData (reads must not write).
+// Missed periods are not stacked: one new todo is created at the next date that is not overdue.
+function rollRecurringTodos() {
+  const td = today(); let n = 0;
+  for (const t of list('todos')) {
+    if (!t.repeatType || t.nextSpawnedId || !t.dueDate || t.dueDate >= td) continue;
+    const anchor = t.repeatAnchorDay || Number(t.dueDate.split('-')[2]); let due = t.dueDate, last = due;
+    while (due < td) { last = due; due = nextRepeatDate(due, t.repeatType, t.repeatDays, anchor); if (!due || due <= last) break; }
+    if (!due || due < td) continue;
+    tx(() => { const src = { ...get('todos', t.id) }; const keep = src.dueDate; src.repeatAnchorDay = anchor; src.dueDate = last; const sp = spawnNextRecurringTodo(src); if (sp) { put('todos', { ...src, dueDate: keep }); n++; } });
+  }
+  return n;
+}
 route('DELETE', '/api/todos/:id', ctx => tx(() => {
   const old = get('todos', ctx.params.id) || fail('待办不存在', 404);
   if (old.creatorId !== ctx.user.id && ctx.user.role !== 'admin') fail('只能删除自己创建的待办', 403);
@@ -15629,6 +15711,8 @@ server.listen(config.port, listenHost, () => {
   log('访问地址：' + ['127.0.0.1', ...ips].map(ip => `http://${ip}:${config.port}`).join('  '));
   setTimeout(autoBackup, 10e3);
   setInterval(autoBackup, 3600e3);
+  const rollTodos = () => { try { rollRecurringTodos(); } catch (e) { log('重复待办生成失败：' + e.message); } };
+  rollTodos(); setInterval(rollTodos, 10 * 60e3);
   setInterval(notifyTick, 60e3);
   setInterval(trackTick, 5 * 60e3);
 });

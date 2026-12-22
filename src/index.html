@@ -1615,6 +1615,32 @@ function confirmBox(msg, onOk, {title = '确认操作', danger = true, okText = 
   <div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn ${danger ? 'danger' : 'primary'}" id="cOk">${okText}</button></div>`, 'sm');
   $('#cOk').onclick = () => { closeModal(); onOk(); };
 }
+function prodSearchOpts(list, labelFn) {
+  return (list || []).map(p => {
+    const label = labelFn ? labelFn(p) : `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.spec ? ' (' + p.spec + ')' : ''}`;
+    const meta = [p.sku, p.name, p.spec, p.barcode, p.brand, p.category].filter(Boolean).join(' ');
+    return [p.id, label, meta];
+  });
+}
+function filterSearchableOpts(opts, query, limit = 80) {
+  const q = String(query || '').trim().toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const matched = [];
+  for (const o of (opts || [])) {
+    if (!tokens.length) { matched.push(o); continue; }
+    const hay = ((o.l || '') + ' ' + (o.s || '')).toLowerCase();
+    if (tokens.every(t => hay.includes(t))) matched.push(o);
+  }
+  return { items: matched.slice(0, limit), total: matched.length };
+}
+function fselectHtml({ name = '', id = '', value = '', opts = [], ph = '输入编码 / 名称 / 规格搜索…', dis = '', extraAttrs = '', emptyText = '', moreHint = '' } = {}) {
+  const norm = (opts || []).map(o => Array.isArray(o)
+    ? { v: String(o[0] ?? ''), l: String(o[1] ?? o[0] ?? ''), s: String(o[2] ?? o[1] ?? '') }
+    : { v: String(o ?? ''), l: String(o ?? ''), s: String(o ?? '') });
+  const cur = norm.find(o => o.v === String(value ?? '')) || null;
+  const curText = cur && cur.v !== '' ? cur.l : '';
+  return `<div class="pcombo fselect" data-fselect="${esc(name || id)}"${emptyText ? ` data-empty="${esc(emptyText)}"` : ''}${moreHint ? ` data-more="${esc(moreHint)}"` : ''}><input type="hidden"${id ? ` id="${esc(id)}"` : ''}${name ? ` name="${esc(name)}"` : ''} value="${esc(cur ? cur.v : '')}" ${extraAttrs}><input type="text" class="fselect-in" value="${esc(curText)}" placeholder="${esc(ph)}" autocomplete="off" ${dis}>${dis ? '' : '<button type="button" class="pcombo-clr fselect-tog" tabindex="-1" aria-label="展开选项">▾</button>'}<div class="pcombo-drop"></div><span class="fselect-data" hidden>${esc(JSON.stringify(norm))}</span></div>`;
+}
 function fieldHtml(f, d) {
   const defVal = typeof f.def === 'function' ? f.def() : f.def;
   const v = d[f.n] ?? defVal ?? '', dis = f.disabled ? 'disabled' : '';
@@ -1622,18 +1648,16 @@ function fieldHtml(f, d) {
   if (f.type === 'multiselect') {
     const opts=typeof f.opts==='function'?f.opts():f.opts, selected=Array.isArray(v)?v:[];
     input='<div class="multi-choices">'+opts.filter(o=>(Array.isArray(o)?o[0]:o)!=='').map(o=>{const [a,b]=Array.isArray(o)?o:[o,o];return `<label><input type="checkbox" name="${f.n}" value="${esc(a)}" ${selected.includes(a)?'checked':''} ${dis}> ${esc(b)}</label>`;}).join(' ')+'</div>';
+  } else if (f.type === 'search' || f.type === 'searchable' || (f.type === 'select' && f.searchable)) {
+    // req 14 / #101: one searchable select component for every field that can hold many options
+    const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
+    input = fselectHtml({ name: f.n, value: v, opts, ph: f.ph || (f.type === 'search' ? '输入关键字筛选' : '输入编码 / 名称 / 规格搜索…'), dis, ...(f.type === 'search' ? { emptyText: '无匹配项', moreHint: '继续输入缩小范围…' } : {}) });
   } else if (f.type === 'select') {
     const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
     input = `<select name="${f.n}" ${dis}>${opts.map(o => { const [a, b] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(a)}" ${String(a) === String(v) ? 'selected' : ''}>${esc(b)}</option>`; }).join('')}</select>`;
   } else if (f.type === 'combo') {
     const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
     input = `<div class="pcombo fcombo" data-fcombo="${f.n}"><input name="${f.n}" value="${esc(v)}" placeholder="${esc(f.ph || '')}" autocomplete="off" ${dis}>${dis ? '' : '<button type="button" class="pcombo-clr fcombo-tog" tabindex="-1" aria-label="展开选项">▾</button>'}<datalist id="dl-${f.n}">${opts.map(o => `<option value="${esc(o)}">`).join('')}</datalist><div class="pcombo-drop"></div></div>`;
-  } else if (f.type === 'search') {
-    // Fork (req 14): searchable select — type to filter many options (employees, customers, products).
-    // Visible input filters by label; a hidden input holds the chosen value (e.g. id) that readForm reads.
-    const opts = (typeof f.opts === 'function' ? f.opts() : f.opts).map(o => Array.isArray(o) ? o : [o, o]);
-    const cur = opts.find(o => String(o[0]) === String(v));
-    input = `<div class="pcombo fsearch" data-fsearch="${f.n}"><input type="hidden" name="${f.n}" value="${esc(v)}"><input class="fsearch-text" value="${esc(cur ? cur[1] : '')}" placeholder="${esc(f.ph || '输入关键字筛选')}" autocomplete="off" ${dis}>${dis ? '' : '<button type="button" class="pcombo-clr fsearch-tog" tabindex="-1" aria-label="展开选项">▾</button>'}<div class="pcombo-drop fsearch-drop" role="listbox" data-opts="${esc(JSON.stringify(opts))}"></div></div>`;
   } else if (f.type === 'textarea') input = `<textarea name="${f.n}" rows="3" ${dis}>${esc(v)}</textarea>`;
   else input = `<input name="${f.n}" type="${f.type || 'text'}" value="${esc(v)}" ${f.type === 'number' ? 'step="any"' : ''}${f.type === 'password' ? ' maxlength="256" autocomplete="new-password"' : ''} placeholder="${esc(f.ph || '')}" ${dis}>`;
   const tag=f.type==='multiselect'?'div':'label';
@@ -1645,7 +1669,12 @@ function readForm(fields) {
     if (f.disabled) continue;
     const el = document.querySelector(`#mform [name="${f.n}"]`);
     const v = f.type === 'multiselect' ? [...document.querySelectorAll(`#mform [name="${f.n}"]`)].filter(e=>e.checked).map(e=>e.value) : f.type === 'password' ? el.value : el.value.trim();
-    if (f.req && (Array.isArray(v)?!v.length:v === '')) { el.classList.add('err'); el.focus(); toast('请填写' + f.l.replace(/（.*/, ''), 'error'); return null; }
+    if (f.req && (Array.isArray(v)?!v.length:v === '')) {
+      const target = el.type === 'hidden' ? (el.closest('.fselect')?.querySelector('.fselect-in') || el) : el;
+      target.classList.add('err'); target.focus();
+      toast('请' + (el.type === 'hidden' ? '选择' : '填写') + f.l.replace(/（.*/, ''), 'error');
+      return null;
+    }
     out[f.n] = f.type === 'number' ? (+v || 0) : v;
   }
   return out;
@@ -1718,41 +1747,121 @@ function wireFormCombos(root) {
       });
     }
   });
-}
-// Fork (req 14): wire searchable selects — filter the option list as you type, keep value (id) in the hidden input.
-function wireFormSearch(root) {
-  if (!root) return;
-  root.querySelectorAll('.fsearch').forEach((box, bi) => {
-    const hid = box.querySelector('input[type=hidden]'), txt = box.querySelector('.fsearch-text'), drop = box.querySelector('.fsearch-drop'), tog = box.querySelector('.fsearch-tog');
-    if (!hid || !txt || !drop || txt.disabled) return;
-    let opts = []; try { opts = JSON.parse(drop.dataset.opts || '[]'); } catch {}
-    let blurT = 0, active = -1;
+  root.querySelectorAll('.fselect').forEach((box, boxIndex) => {
+    const hid = box.querySelector('input[type="hidden"]'), inp = box.querySelector('.fselect-in'), drop = box.querySelector('.pcombo-drop'), dataEl = box.querySelector('.fselect-data'), tog = box.querySelector('.fselect-tog');
+    if (!hid || !inp || !drop || !dataEl || inp.disabled || box.dataset.fselectWired) return;
+    box.dataset.fselectWired = '1';
+    let opts = [];
+    try { opts = JSON.parse(dataEl.textContent || '[]'); } catch { opts = []; }
+    const byVal = new Map(opts.map(o => [o.v, o]));
+    let blurT = 0, active = -1, rendered = [], committedVal = hid.value;
+    drop.id = drop.id || 'fselect-list-' + boxIndex + '-' + Math.random().toString(36).slice(2, 6);
+    drop.setAttribute('role', 'listbox');
+    inp.setAttribute('role', 'combobox');
+    inp.setAttribute('aria-controls', drop.id);
+    inp.setAttribute('aria-autocomplete', 'list');
+    inp.setAttribute('aria-expanded', 'false');
+    const close = () => { drop.classList.remove('open'); inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); active = -1; };
+    const syncHighlight = () => {
+      const els = [...drop.querySelectorAll('.pcombo-opt[data-val]')];
+      els.forEach((el, i) => { el.classList.toggle('hi', i === active); el.setAttribute('aria-selected', String(i === active)); });
+      if (active >= 0 && els[active]) {
+        inp.setAttribute('aria-activedescendant', els[active].id);
+        if (typeof els[active].scrollIntoView === 'function') els[active].scrollIntoView({ block: 'nearest' });
+      } else inp.removeAttribute('aria-activedescendant');
+    };
+    const emptyMsg = box.dataset.empty || '未找到匹配商品，请换个关键词';
+    const moreMsg = box.dataset.more || '继续输入编码/名称/规格缩小范围…';
     const draw = (showAll = false) => {
-      const kw = showAll ? '' : txt.value.trim().toLowerCase();
-      const list = opts.filter(o => o[0] !== '' && (!kw || String(o[1]).toLowerCase().includes(kw))).slice(0, 50);
-      active = -1;
-      drop.innerHTML = list.length ? list.map((o, i) => `<div class="pcombo-opt" role="option" data-val="${esc(o[0])}" data-i="${i}"><b>${esc(o[1])}</b></div>`).join('') : '<div class="pcombo-opt empty"><b>无匹配项</b></div>';
+      const kw = showAll ? '' : inp.value.trim();
+      const { items, total } = filterSearchableOpts(opts, kw, 80);
+      rendered = items;
+      if (!items.length) {
+        drop.innerHTML = `<div class="pcombo-opt" style="color:var(--muted);cursor:default">${esc(emptyMsg)}</div>`;
+        active = -1;
+      } else {
+        const curV = hid.value;
+        drop.innerHTML = items.map((o, i) => `<div role="option" aria-selected="false" id="${drop.id}-opt-${i}" class="pcombo-opt${o.v === curV ? ' on' : ''}" data-val="${esc(o.v)}"><b>${esc(o.l)}</b></div>`).join('')
+          + (total > items.length ? `<div class="pcombo-opt" style="color:var(--muted);font-size:12px;cursor:default">显示前 ${items.length} / 共 ${total} 项，${esc(moreMsg)}</div>` : '');
+        active = (!showAll && kw) ? 0 : items.findIndex(o => o.v === curV);
+      }
+      inp.setAttribute('aria-expanded', 'true');
       drop.classList.add('open');
-      drop.querySelectorAll('.pcombo-opt[data-val]').forEach(el => {
-        el.onmousedown = e => { e.preventDefault(); pick(el.dataset.val, el.querySelector('b').textContent); };
+      syncHighlight();
+    };
+    const choose = val => {
+      clearTimeout(blurT);
+      const item = byVal.get(String(val ?? ''));
+      const prev = committedVal;
+      hid.value = item ? item.v : '';
+      committedVal = hid.value;
+      inp.value = item && item.v !== '' ? item.l : '';
+      inp.classList.remove('err');
+      close();
+      if (hid.value !== prev) hid.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    inp.addEventListener('keydown', e => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') {
+        if (drop.classList.contains('open')) { e.preventDefault(); e.stopPropagation(); }
+        const cur = byVal.get(hid.value);
+        inp.value = cur && cur.v !== '' ? cur.l : '';
+        close();
+        return;
+      }
+      if (e.key === 'Tab') { close(); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!drop.classList.contains('open')) draw(true);
+        if (!rendered.length) return;
+        active = active < 0 ? (e.key === 'ArrowDown' ? 0 : rendered.length - 1) : (active + (e.key === 'ArrowDown' ? 1 : -1) + rendered.length) % rendered.length;
+        syncHighlight();
+      } else if (e.key === 'Enter' && drop.classList.contains('open')) {
+        const pick = active >= 0 && rendered[active] ? rendered[active] : (rendered.length === 1 ? rendered[0] : null);
+        if (pick) { e.preventDefault(); choose(pick.v); }
+      }
+    });
+    inp.addEventListener('focus', () => { clearTimeout(blurT); draw(true); });
+    inp.addEventListener('click', () => { clearTimeout(blurT); draw(true); });
+    inp.addEventListener('input', () => {
+      const cur = byVal.get(hid.value);
+      if (!cur || inp.value.trim() !== cur.l) hid.value = '';
+      if (!inp.value.trim() && committedVal !== '') {
+        committedVal = '';
+        hid.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      inp.classList.remove('err');
+      draw(false);
+    });
+    inp.addEventListener('blur', () => {
+      blurT = setTimeout(() => {
+        close();
+        if (!inp.value.trim() && committedVal !== '') {
+          hid.value = '';
+          committedVal = '';
+          hid.dispatchEvent(new Event('change', { bubbles: true }));
+          return;
+        }
+        const cur = byVal.get(hid.value);
+        if (cur) inp.value = cur.v !== '' ? cur.l : '';
+      }, 160);
+    });
+    drop.addEventListener('mousedown', e => e.preventDefault());
+    drop.addEventListener('click', e => {
+      const item = e.target.closest('.pcombo-opt[data-val]');
+      if (!item) return;
+      e.preventDefault(); e.stopPropagation();
+      choose(item.dataset.val);
+    });
+    if (tog) {
+      tog.addEventListener('mousedown', e => e.preventDefault());
+      tog.addEventListener('click', e => {
+        e.preventDefault();
+        clearTimeout(blurT);
+        if (drop.classList.contains('open')) close();
+        else { inp.focus(); draw(true); }
       });
-    };
-    const pick = (val, label) => { hid.value = val; txt.value = label; drop.classList.remove('open'); hid.dispatchEvent(new Event('change', { bubbles: true })); };
-    const close = () => drop.classList.remove('open');
-    txt.oninput = () => { hid.value = ''; draw(); };
-    txt.onfocus = () => draw(true);
-    txt.onblur = () => { blurT = setTimeout(close, 150); };
-    if (tog) tog.onmousedown = e => { e.preventDefault(); clearTimeout(blurT); if (drop.classList.contains('open')) close(); else { txt.focus(); draw(true); } };
-    txt.onkeydown = e => {
-      const items = [...drop.querySelectorAll('.pcombo-opt[data-val]')];
-      if (e.key === 'ArrowDown') { e.preventDefault(); if (!drop.classList.contains('open')) return draw(true); active = Math.min(active + 1, items.length - 1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); }
-      else if (e.key === 'Enter') { if (active >= 0 && items[active]) { e.preventDefault(); pick(items[active].dataset.val, items[active].textContent); } return; }
-      else if (e.key === 'Escape') { close(); return; }
-      else return;
-      items.forEach((el, i) => el.classList.toggle('hi', i === active));
-      if (items[active]) items[active].scrollIntoView({ block: 'nearest' });
-    };
+    }
   });
 }
 function prodCbm(p) {
@@ -1766,7 +1875,6 @@ function formModal({title, fields, data = {}, onSubmit, okText = '保存', size 
   openModal(`${modalHead(title)}<form id="mform" class="m-body form-grid" onsubmit="return false">${fields.map(f => fieldHtml(f, data)).join('')}</form>
   <div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="mOk">${okText}</button></div>`, size);
   wireFormCombos($('#mform'));
-  wireFormSearch($('#mform'));
   const szIn = $('#mform [name="size"]'), volIn = $('#mform [name="volume"]');
   if (szIn && volIn) {
     let manualVol = !!(volIn.value && Number(volIn.value) > 0 && Number(volIn.value) !== prodCbm({ size: szIn.value }));
@@ -1782,7 +1890,7 @@ function formModal({title, fields, data = {}, onSubmit, okText = '保存', size 
     const b = $('#mOk'); b.disabled = true;
     try { await onSubmit(v); } catch(e) { toast(e.message,'error'); } finally { b.disabled = false; }
   };
-  const first = $('#mform input:not([disabled]),#mform select'); if (first && !first.closest('.fcombo')) first.focus();
+  const first = $('#mform input:not([disabled]):not([type="hidden"]),#mform select'); if (first && !first.closest('.fcombo') && !first.closest('.fselect')) first.focus();
 }
 function csvCell(value) {
   let text = String(value ?? '');
@@ -1806,7 +1914,7 @@ function toolbar(key, {placeholder = '搜索...', filters = [], buttons = ''} = 
   ${filters.map(f => `<select class="select" data-filter="${key}|${f.key}"><option value="">${f.label}</option>${f.options.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${st.f[f.key] === v ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`).join('')}
   </div><div class="tb-right">${buttons}</div></div>`;
 }
-function mountList(key, cfg) { const col=typeof agFileCollection==='function'?agFileCollection(key):'';if(col&&cfg.columns&&!cfg.columns.some(c=>c.t==='单据附件'))cfg.columns.push({t:'单据附件',r:o=>o.id?`<button class="tbtn" data-act="agFiles" data-id="${col}|${o.id}">附件／拍照</button>`:''});lists[key] = cfg; getState(key); renderList(key); }
+function mountList(key, cfg) { const col=typeof agFileCollection==='function'?agFileCollection(key):'';if(col&&cfg.columns&&!cfg.columns.some(c=>c.t==='单据附件'))cfg.columns.push({t:'单据附件',r:o=>{if(!o.id)return '';const cnt=typeof agDocFilesOf==='function'?agDocFilesOf(col,o.id).length:0;return `<button class="tbtn" data-act="agFiles" data-id="${col}|${o.id}">${cnt?`附件(${cnt})`:'附件／拍照'}</button>`;}});lists[key] = cfg; getState(key); renderList(key); }
 function bindRecordList(key,attribute,rows,open){
   const container=document.getElementById('list-'+key);
   container.onclick=e=>{const button=e.target.closest('['+attribute+']');if(!button||!container.contains(button))return;const record=rows.find(r=>r.id===button.getAttribute(attribute));if(record)open(record);};
@@ -2676,7 +2784,7 @@ function renderOutsourceOrders(tabHtml) {
       data: { date: today(), qty: 1, unitFee: 0, wh: META.defaultWh, supplierId: db.suppliers[0].id, productId: db.products[0].id },
       fields: [
         { n: 'supplierId', l: '外协加工商', type: 'select', req: 1, opts: db.suppliers.map(s => [s.id, s.name]) },
-        { n: 'productId', l: '外协成品（有 BOM 将自动带出原料）', type: 'select', req: 1, opts: db.products.map(p => [p.id, p.sku + ' ' + p.name]) },
+        { n: 'productId', l: '外协成品（有 BOM 将自动带出原料）', type: 'select', searchable: true, req: 1, ph: '输入商品编码 / 名称 / 规格搜索…', opts: prodSearchOpts(db.products) },
         { n: 'qty', l: '加工数量', type: 'number', req: 1 },
         { n: 'unitFee', l: '单位加工费（元）', type: 'number' },
         { n: 'wh', l: '发料 / 收货仓库', type: 'select', opts: whs().map(w => [w.id, w.name]) },
@@ -2703,7 +2811,7 @@ function productionNew(productId) {
   if (!products.length) { toast('请先在商品管理维护成品 BOM', 'error'); return; }
   const idempotencyKey = uid() + uid();
   formModal({title:'从商品 BOM 创建生产订单', okText:'创建订单', data:{productId:productId || products[0].id, qty:1, date:today(), issueWh:META.defaultWh, receiptWh:META.defaultWh}, fields:[
-    {n:'productId', l:'成品（使用现有 BOM）', type:'select', opts:products.map(p => [p.id, p.sku + ' ' + p.name]), req:true, span:1},
+    {n:'productId', l:'成品（使用现有 BOM）', type:'select', searchable:true, ph:'输入商品编码 / 名称 / 规格搜索…', opts:prodSearchOpts(products), req:true, span:1},
     {n:'qty', l:'计划产量（基本单位，整数）', type:'number', req:true}, {n:'date', l:'订单日期', type:'date', req:true},
     {n:'issueWh', l:'领料仓', type:'select', opts:whs().map(w => [w.id, w.name])},
     {n:'receiptWh', l:'完工入库仓', type:'select', opts:whs().map(w => [w.id, w.name])},
@@ -6018,7 +6126,7 @@ function pmProduce(t) {
     '从现有 BOM 创建生产订单',
     'production-orders',
     [
-      { n: 'productId', l: '成品', type: 'select', opts: products.map((p) => [p.id, p.name]) },
+      { n: 'productId', l: '成品', type: 'select', searchable: true, ph: '输入商品编码 / 名称 / 规格搜索…', opts: prodSearchOpts(products) },
       { n: 'qty', l: '数量', type: 'number' },
       { n: 'date', l: '日期', type: 'date' },
       { n: 'issueWh', l: '领料仓', type: 'select', opts: whs().map((w) => [w.id, w.name]) },
@@ -9398,9 +9506,9 @@ function orderModal(kind, id, srcId0, options = {}) {
     ${C.src ? `<label class="field span2"><span>关联原${S0.doc}（含分批已执行订单；按实际已发货 / 已入库的剩余可退数量带出）</span><select id="oSrc">${srcOpts(party0)}</select></label>` : ''}
   </div>
   <div class="form-grid"><label class="field"><span>单价口径</span><select id="oTaxMode"><option value="legacy" ${o&&!o.pricingVersion?'selected':''}>历史口径（不拆税）</option><option value="inclusive" ${!o||o.pricingVersion?'selected':''}>含税录入</option><option value="exclusive">未税录入</option></select></label>${!C.src&&curStep(currencyFor(kind,o||{}))>1?`<label class="field"><span>金额尾数</span><select id="oAmountRound"><option value="half">四舍五入到整数</option><option value="up" ${o?.amountRound==='up'?'selected':''}>无条件进位到整数</option></select></label>`:''}${kind==='sales'?`<label class="field"><span>运费税率 %（未知留空）</span><input id="oFreightRate" type="number" value="${o?.shippingTax?.rateBps!=null?o.shippingTax.rateBps/100:esc(o?.shippingTaxRate??'')}"></label>`:''}</div>
-  <div class="line-head"><b>${C.src ? '退货明细'  : '商品明细'}</b><span class="sub-t" style="margin-left:10px;margin-right:auto">可输入编码 / 条码 / 名称搜索，支持扫码枪录入后回车</span><button type="button" class="btn sm" id="oWideBtn" title="切换宽屏视图，展开更多列">宽屏</button><button class="btn sm" id="oPick">${ic('search')}选择商品</button><button class="btn sm" id="oAdd">${ic('plus')}添加一行</button></div>
+  <div class="line-head"><b>${C.src ? '退货明细'  : '商品明细'}</b><span class="sub-t" style="margin-left:10px;margin-right:auto">可输入编码 / 条码 / 名称搜索，支持扫码枪录入后回车；表头右缘可拖拽调宽并自动保存</span><button type="button" class="btn sm" id="oColCfgBtn" title="勾选显示或隐藏明细列（如税率、类别、备注等）">列设置</button><button type="button" class="btn sm" id="oWideBtn" title="切换宽屏视图，展开更多列">宽屏</button><button class="btn sm" id="oPick">${ic('search')}选择商品</button><button class="btn sm" id="oAdd">${ic('plus')}添加一行</button></div>
 
-  <div class="table-wrap" style="max-width:100%;overflow-x:auto"><table class="tbl items"><thead><tr><th style="min-width:180px">商品</th><th style="width:60px">单位</th><th class="num" style="width:68px">库存</th><th style="width:84px">数量</th><th style="width:108px">${C.src ? '退货单价' : '单价'}</th>${kind === 'sales' && canCost() ? '<th class="num" style="width:88px">参考成本</th>' : ''}<th style="width:84px">行调整</th><th class="num" style="width:104px">小计（可改）</th><th style="min-width:132px">税率 %／类别</th>${kind.startsWith('purchase') ? '<th style="width:72px;text-align:center">进项抵扣</th>' : ''}<th>行备注</th>${C.src ? '<th style="min-width:140px">行退货原因</th>' : ''}<th style="width:40px"></th></tr></thead><tbody id="oItems"></tbody></table></div>
+  <div class="table-wrap" style="max-width:100%;overflow-x:auto"><table class="tbl items" id="oItemTbl"><thead><tr><th data-ocol="product" style="min-width:300px;width:360px">商品</th><th data-ocol="unit" style="width:52px">单位</th><th data-ocol="stock" class="num" style="width:58px">库存</th><th data-ocol="qty" style="width:74px">数量</th><th data-ocol="price" style="width:92px">${C.src ? '退货单价' : '单价'}</th>${kind === 'sales' && canCost() ? '<th data-ocol="cost" class="num" style="width:82px">参考成本</th>' : ''}<th data-ocol="lineDiscount" style="width:72px">行调整</th><th data-ocol="lineAmount" class="num" style="width:92px">小计（可改）</th><th data-ocol="tax" style="min-width:128px">税率 %／类别</th>${kind.startsWith('purchase') ? '<th data-ocol="deductible" style="width:56px;text-align:center">进项抵扣</th>' : ''}<th data-ocol="note">行备注</th>${C.src ? '<th data-ocol="reason" style="min-width:130px">行退货原因</th>' : ''}<th data-ocol="del" style="width:36px"></th></tr></thead><tbody id="oItems"></tbody></table></div>
   <div class="sub-t" style="margin-top:6px">同一商品可以添加多行；赠品行把单价填 0 即可${kind === 'purchase' ? '，采购入库成本会按各行金额加权' : ''}。单价后的 <b style="color:var(--red)">*</b> 表示用的是这个${C.partyLabel}的专属价；灰色 * 表示设了专属价但单价被改过，点一下恢复。</div>
   ${C.src ? `<div class="form-grid"><label class="field"><span>默认退货原因</span><select id="oReason">${reasonOptions(kind,o?.returnReason?.reasonId)}</select></label><label class="field"><span>原因说明</span><input id="oReasonNote" value="${esc(o?.returnReason?.reasonNote || '')}"></label></div>` : ''}
   <label class="field" style="margin-top:16px"><span>备注</span><textarea id="oRemark" rows="2">${esc(o ? o.remark : '')}</textarea></label>
@@ -9479,18 +9587,72 @@ function orderModal(kind, id, srcId0, options = {}) {
       $('#oWideBtn').textContent = isWide ? '标准宽' : '宽屏';
     };
   }
+  const oColWKey = `orderColW:${ME?.id || 'anon'}:${kind}`;
+  const oColHideKey = `orderColHide:${ME?.id || 'anon'}:${kind}`;
+  const oColWidths = Object.assign({}, LS.get(oColWKey, {}));
+  let oColHidden = new Set(LS.get(oColHideKey, []) || []);
+  const applyOrderCols = () => {
+    const tbl = $('#oItemTbl'); if (!tbl) return;
+    tbl.querySelectorAll('thead th[data-ocol]').forEach(th => {
+      const k = th.dataset.ocol;
+      th.style.display = oColHidden.has(k) ? 'none' : '';
+      if (oColWidths[k] >= 48) { th.style.width = oColWidths[k] + 'px'; th.style.minWidth = oColWidths[k] + 'px'; }
+      if (k !== 'del' && !th.querySelector('.o-col-rz')) {
+        th.style.position = 'relative';
+        const rz = document.createElement('span');
+        rz.className = 'o-col-rz';
+        rz.title = '拖拽调整列宽（自动保存）';
+        rz.style.cssText = 'position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;user-select:none';
+        rz.onmousedown = ev => {
+          ev.preventDefault(); ev.stopPropagation();
+          const startX = ev.clientX, startW = th.getBoundingClientRect().width;
+          const onMove = mv => {
+            const w = Math.max(52, Math.min(720, Math.round(startW + mv.clientX - startX)));
+            th.style.width = w + 'px'; th.style.minWidth = w + 'px'; oColWidths[k] = w;
+          };
+          const onUp = () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); LS.set(oColWKey, oColWidths); };
+          document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onUp);
+        };
+        th.appendChild(rz);
+      }
+    });
+    tbl.querySelectorAll('tbody tr').forEach(tr => {
+      tr.querySelectorAll('td[data-ocol]').forEach(td => { td.style.display = oColHidden.has(td.dataset.ocol) ? 'none' : ''; });
+    });
+  };
+  if ($('#oColCfgBtn')) {
+    const toggleable = [
+      ['unit', '单位'], ['stock', '库存'], ...(showSaleCost ? [['cost', '参考成本']] : []),
+      ['lineDiscount', '行调整'], ['tax', '税率 %／类别'], ...(kind.startsWith('purchase') ? [['deductible', '进项抵扣']] : []), ['note', '行备注']
+    ];
+    $('#oColCfgBtn').onclick = () => {
+      const pop = $('#oColCfgPop');
+      if (pop) { pop.remove(); return; }
+      const box = document.createElement('div');
+      box.id = 'oColCfgPop';
+      box.style.cssText = 'margin:6px 0 8px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);display:flex;flex-wrap:wrap;gap:10px;align-items:center';
+      box.innerHTML = `<b style="font-size:12px">显示明细列：</b>` + toggleable.map(([k, l]) => `<label class="chk" style="margin:0"><input type="checkbox" data-oc-k="${k}" ${oColHidden.has(k) ? '' : 'checked'}>${l}</label>`).join('') + `<button type="button" class="btn sm" id="oColReset" style="margin-left:auto">重置列宽与列</button>`;
+      $('#oItemTbl').closest('.table-wrap').before(box);
+      box.querySelectorAll('[data-oc-k]').forEach(cb => cb.onchange = () => {
+        if (cb.checked) oColHidden.delete(cb.dataset.ocK); else oColHidden.add(cb.dataset.ocK);
+        LS.set(oColHideKey, [...oColHidden]); applyOrderCols();
+      });
+      $('#oColReset').onclick = () => { oColHidden = new Set(); Object.keys(oColWidths).forEach(k => delete oColWidths[k]); LS.set(oColHideKey, []); LS.set(oColWKey, {}); box.remove(); $('#oItemTbl').querySelectorAll('thead th[data-ocol]').forEach(th => { th.style.width = ''; th.style.minWidth = th.dataset.ocol === 'product' ? '300px' : ''; }); applyOrderCols(); toast('已恢复默认明细列'); };
+    };
+  }
   const renderItems = focusLast => {
     const s = srcOf(), left = s && leftOf(s);
     tb.innerHTML = draft.items.map((it, i) => { const p = it.productId ? byId(db.products, it.productId) : null; return `<tr>
-      <td><input class="item-in" data-combo="product" autocomplete="off" data-i="${i}" data-k="product" value="${p ? esc(prodLabel(p)) : esc(it.productName || '')}" title="${esc(typeof prodHover === 'function' ? prodHover(p) : '')}" placeholder="编码 / 条码 / 名称">${p && p.spec ? `<div class="sub-t" title="${esc(p.spec)}">${esc(p.spec)}</div>` : ''}${it.autoCreateProduct ? '<span class="badge blue plain">新商品·采购自动建档</span>' : ''}</td>
-      <td>${unitSel(p, it.unit, i)}</td>
-      <td class="num" title="${p ? esc(stockText(p, p.stock)) : ''}">${p ? inUnit(p.stock, p, it.unit) : ''}${p && left ? `<div class="sub-t">可退 ${inUnit(left[p.id] || 0, p, it.unit)}</div>` : ''}</td>
-      <td><input type="number" min="${p && p.dec ? '0.0001' : '1'}" step="${p && p.dec ? 'any' : '1'}" data-i="${i}" data-k="qty" value="${it.qty}"></td>
-      <td><div class="pwrap"><input type="number" min="0" step="any" data-i="${i}" data-k="price" value="${it.price}"><span class="spm">${p ? spMark(p, it) : ''}</span></div></td>
-      ${typeof showSaleCost !== 'undefined' && showSaleCost ? `<td class="num cost-cell">${costWarningHtml(p, it)}</td>` : ''}
-      <td><input type="number" step="0.01" data-i="${i}" data-k="lineDiscount" value="${it.lineDiscount}" placeholder="0.00" title="正数是优惠，负数表示加价"></td>
-      <td><input type="number" min="0" step="0.01" data-i="${i}" data-k="lineAmount" value="${(+sub(it)).toFixed(2)}" title="可直接修改本行小计，系统自动换算行优惠 / 加价"></td>
-      <td><div style="display:flex;gap:4px;align-items:center;min-width:148px"><input type="number" min="0" max="100" data-i="${i}" data-k="taxRate" value="${it.taxRate??''}" placeholder="未知" style="width:62px;min-width:56px;flex:none"><select data-i="${i}" data-k="taxCategory" style="width:82px;min-width:74px;flex:1">${[['normal','正常'],['zero','零税率'],['exempt','免税'],['unknown','未知']].map(([v,l])=>`<option value="${v}" ${it.taxCategory===v?'selected':''}>${l}</option>`).join('')}</select></div></td>${kind.startsWith('purchase')?`<td style="text-align:center"><input type="checkbox" data-i="${i}" data-k="deductible" ${it.deductible?'checked':''}></td>`:''}<td><input data-i="${i}" data-k="note" value="${esc(it.note||'')}" placeholder="本行包装／交付要求"></td>${C.src?`<td><div style="display:flex;gap:4px;align-items:center"><select data-i="${i}" data-k="reasonId" style="min-width:86px">${reasonOptions(kind,it.reasonId,true)}</select><input data-i="${i}" data-k="reasonNote" value="${esc(it.reasonNote||'')}" placeholder="行原因说明" style="min-width:80px"></div></td>`:''}<td style="text-align:center"><button type="button" class="icon-btn sm" data-del="${i}" title="删除" style="margin:0 auto">${ic('trash')}</button></td></tr>`; }).join('');
+      <td data-ocol="product"><input class="item-in" data-combo="product" autocomplete="off" data-i="${i}" data-k="product" value="${p ? esc(prodLabel(p)) : esc(it.productName || '')}" title="${esc(typeof prodHover === 'function' ? prodHover(p) : '')}" placeholder="编码 / 条码 / 名称">${p && p.spec ? `<div class="sub-t" title="${esc(p.spec)}">${esc(p.spec)}</div>` : ''}${it.autoCreateProduct ? '<span class="badge blue plain">新商品·采购自动建档</span>' : ''}</td>
+      <td data-ocol="unit">${unitSel(p, it.unit, i)}</td>
+      <td data-ocol="stock" class="num" title="${p ? esc(stockText(p, p.stock)) : ''}">${p ? inUnit(p.stock, p, it.unit) : ''}${p && left ? `<div class="sub-t">可退 ${inUnit(left[p.id] || 0, p, it.unit)}</div>` : ''}</td>
+      <td data-ocol="qty"><input type="number" min="${p && p.dec ? '0.0001' : '1'}" step="${p && p.dec ? 'any' : '1'}" data-i="${i}" data-k="qty" value="${it.qty}"></td>
+      <td data-ocol="price"><div class="pwrap"><input type="number" min="0" step="any" data-i="${i}" data-k="price" value="${it.price}"><span class="spm">${p ? spMark(p, it) : ''}</span></div></td>
+      ${typeof showSaleCost !== 'undefined' && showSaleCost ? `<td data-ocol="cost" class="num cost-cell">${costWarningHtml(p, it)}</td>` : ''}
+      <td data-ocol="lineDiscount"><input type="number" step="0.01" data-i="${i}" data-k="lineDiscount" value="${it.lineDiscount}" placeholder="0.00" title="正数是优惠，负数表示加价"></td>
+      <td data-ocol="lineAmount"><input type="number" min="0" step="0.01" data-i="${i}" data-k="lineAmount" value="${(+sub(it)).toFixed(2)}" title="可直接修改本行小计，系统自动换算行优惠 / 加价"></td>
+      <td data-ocol="tax"><div style="display:flex;gap:4px;align-items:center;min-width:148px"><input type="number" min="0" max="100" data-i="${i}" data-k="taxRate" value="${it.taxRate??''}" placeholder="未知" style="width:62px;min-width:56px;flex:none"><select data-i="${i}" data-k="taxCategory" style="width:82px;min-width:74px;flex:1">${[['normal','正常'],['zero','零税率'],['exempt','免税'],['unknown','未知']].map(([v,l])=>`<option value="${v}" ${it.taxCategory===v?'selected':''}>${l}</option>`).join('')}</select></div></td>${kind.startsWith('purchase')?`<td data-ocol="deductible" style="text-align:center"><input type="checkbox" data-i="${i}" data-k="deductible" ${it.deductible?'checked':''}></td>`:''}<td data-ocol="note"><input data-i="${i}" data-k="note" value="${esc(it.note||'')}" placeholder="本行包装／交付要求"></td>${C.src?`<td data-ocol="reason"><div style="display:flex;gap:4px;align-items:center"><select data-i="${i}" data-k="reasonId" style="min-width:86px">${reasonOptions(kind,it.reasonId,true)}</select><input data-i="${i}" data-k="reasonNote" value="${esc(it.reasonNote||'')}" placeholder="行原因说明" style="min-width:80px"></div></td>`:''}<td data-ocol="del" style="text-align:center"><button type="button" class="icon-btn sm" data-del="${i}" title="删除" style="margin:0 auto">${ic('trash')}</button></td></tr>`; }).join('');
+    applyOrderCols();
     updTotal();
     if(typeof uxLabelTable==='function')uxLabelTable(tb);
     if (focusLast) focusComboRow(tb);
@@ -10111,10 +10273,12 @@ function assembleModal() {
   const prods = db.products.filter(p => !p.serial);
   if (prods.length < 2) return toast('请先在商品管理中至少准备 2 个非序列号商品', 'error');
   const comps = [{ productId: prods[1].id, qty: 1, price: prods[1].cost || 0 }];
+  const targetOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.spec ? ' (' + p.spec + ')' : ''}（库${p.stock}${p.unit || ''}）`);
+  const compOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.spec ? ' (' + p.spec + ')' : ''}（库${p.stock}）`);
   openModal(`${modalHead('库存组装 / 拆卸（自由组合 A+B→C 自动核算单价）')}<div class="m-body">
     <div class="form-grid">
       <label class="field"><span>操作方式</span><select id="asMode"><option value="assemble">组装（扣减原料 → 入库成品/礼包）</option><option value="disassemble">拆卸（扣减成品 → 还原原料入库）</option></select></label>
-      <label class="field"><span>目标成品 / 礼包商品 <i>*</i></span><select id="asTarget">${prods.map(p => `<option value="${p.id}">${esc(p.sku ? p.sku + ' ' : '')}${esc(p.name)}（库${p.stock}${esc(p.unit)}）</option>`).join('')}</select></label>
+      <label class="field"><span>目标成品 / 礼包商品 <i>*</i></span>${fselectHtml({ id: 'asTarget', value: prods[0].id, opts: targetOpts, ph: '输入商品编码 / 名称 / 规格搜索…' })}</label>
       <label class="field"><span>目标数量 <i>*</i></span><input id="asQty" type="number" min="0.01" step="any" value="1"></label>
       ${multiWh() ? `<label class="field"><span>仓库</span><select id="asWh">${whOpts(META.defaultWh)}</select></label>` : ''}
       <label class="field"><span>日期</span><input id="asDate" type="date" value="${today()}"></label>
@@ -10124,13 +10288,15 @@ function assembleModal() {
     <div id="asList"></div>
     <div class="o-total" style="margin-top:12px">原料合计 <b id="asTot">${globalThis.curSym?.()??'¥'}0.00</b> &nbsp; 组合后成品单价 <b id="asUnit">${globalThis.curSym?.()??'¥'}0.00</b></div>
   </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="asSave">${ic('check')}确认执行</button></div>`, 'lg');
+  wireFormCombos($('.modal'));
   const calc = () => {
     const tq = Math.max(0.0001, +$('#asQty').value || 1);
     const tot = comps.reduce((s, c) => s + (+c.qty || 0) * (+c.price || 0), 0);
     $('#asTot').textContent = money(tot); $('#asUnit').textContent = money(tot / tq);
   };
   const draw = () => {
-    $('#asList').innerHTML = `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>原料/子件商品</th><th style="width:95px">总数量</th><th style="width:110px">成本单价</th><th style="width:36px"></th></tr></thead><tbody>${comps.map((c, i) => `<tr><td><select data-as-p="${i}" class="select">${prods.map(p => `<option value="${p.id}" ${p.id === c.productId ? 'selected' : ''}>${esc(p.sku ? p.sku + ' ' : '')}${esc(p.name)}（库${p.stock}）</option>`).join('')}</select></td><td><input data-as-q="${i}" type="number" min="0.01" step="any" value="${c.qty}"></td><td><input data-as-pr="${i}" type="number" min="0" step="0.0001" value="${c.price}"></td><td><button type="button" class="icon-btn sm" data-as-d="${i}">${ic('trash')}</button></td></tr>`).join('')}</tbody></table></div>`;
+    $('#asList').innerHTML = `<div class="table-wrap" style="overflow:visible"><table class="tbl compact"><thead><tr><th>原料/子件商品</th><th style="width:95px">总数量</th><th style="width:110px">成本单价</th><th style="width:36px"></th></tr></thead><tbody>${comps.map((c, i) => `<tr><td>${fselectHtml({ value: c.productId, opts: compOpts, ph: '输入编码 / 名称 / 规格搜索…', extraAttrs: `data-as-p="${i}"` })}</td><td><input data-as-q="${i}" type="number" min="0.01" step="any" value="${c.qty}"></td><td><input data-as-pr="${i}" type="number" min="0" step="0.0001" value="${c.price}"></td><td><button type="button" class="icon-btn sm" data-as-d="${i}">${ic('trash')}</button></td></tr>`).join('')}</tbody></table></div>`;
+    wireFormCombos($('#asList'));
     calc();
   };
   $('#asAdd').onclick = () => { comps.push({ productId: prods[0].id, qty: 1, price: prods[0].cost || 0 }); draw(); };
@@ -14999,7 +15165,7 @@ async function docAttachInline(container, col, id) {
   let r; try { r = await api('GET', base); } catch (e) { container.innerHTML = '<p class="sub-t">无法读取附件</p>'; return; }
   container.innerHTML = `<div class="form-grid">${(r.files || []).map(f => `<div class="card" style="padding:8px"><b>${esc(f.name)}</b><div class="sub-t">${(f.size / 1024).toFixed(1)} KB</div><button type="button" class="btn sm" data-lv-file="${esc(f.id)}">查看</button>${r.canWrite ? `<button type="button" class="btn sm danger-text" data-lv-fdel="${esc(f.id)}">删除</button>` : ''}</div>`).join('') || '<p class="sub-t">尚无附件</p>'}</div>${r.canWrite ? `<label class="btn sm" style="margin-top:6px">上传附件<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden></label>` : ''}`;
   container.querySelectorAll('[data-lv-file]').forEach(b => b.onclick = () => agAttachmentView((r.files || []).find(f => f.id === b.dataset.lvFile), base + '/' + b.dataset.lvFile, () => {}));
-  container.querySelectorAll('[data-lv-fdel]').forEach(b => b.onclick = () => confirmBox('删除此附件？', async () => { await api('DELETE', base + '/' + b.dataset.lvFdel); docAttachInline(container, col, id); }));
+  container.querySelectorAll('[data-lv-fdel]').forEach(b => b.onclick = () => confirmBox('删除此附件？', async () => { await api('DELETE', base + '/' + b.dataset.lvFdel); if (typeof reload === 'function') reload().catch(() => {}); docAttachInline(container, col, id); }));
   const inp = container.querySelector('input[type=file]');
   if (inp) inp.onchange = async e => {
     const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
@@ -15008,7 +15174,7 @@ async function docAttachInline(container, col, id) {
       const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
       const batch = []; for (const f of files) batch.push({ name: f.name, data: isPdf(f) ? await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.onerror = rej; rd.readAsDataURL(f); }) : await shrinkImage(f, 1600, 500000) });
       await api('POST', base, { files: batch, idempotencyKey: (typeof safeUUID === 'function' ? safeUUID() : crypto.randomUUID()) });
-      toast('已上传附件'); docAttachInline(container, col, id);
+      toast('已上传附件'); if (typeof reload === 'function') reload().catch(() => {}); docAttachInline(container, col, id);
     } catch (err) { toast(err.message, 'error'); }
   };
 }
@@ -16017,7 +16183,7 @@ async function openApiSettingsPage(body) {
     body.querySelectorAll('[data-oa-toggle]').forEach(b => { b.onclick = run(async () => { const a = apps.find(a => a.id === b.dataset.oaToggle); await api('PUT', '/api/integrations/apps/' + a.id, { enabled: !a.enabled }); await openApiSettingsPage(body); }); });
     body.querySelectorAll('[data-oa-replay]').forEach(b => { b.onclick = run(async () => { await api('POST', `/api/integrations/events/${b.dataset.oaReplay}/replay`, {}); toast('已重新入队，请稍后刷新结果'); await openApiSettingsPage(body); }); });
     $('#oaShop').onclick = () => formModal({ title:'建立 CRMEB 店铺', fields:[{n:'name',l:'店铺名称',req:true},{n:'externalShopId',l:'固定店铺 ID',req:true},{n:'customerId',l:'ERP 客户',type:'select',opts:db.customers.map(c => [c.id,c.name]),req:true},{n:'warehouseId',l:'默认仓库',type:'select',opts:db.warehouses.map(w => [w.id,w.name]),req:true}], onSubmit:async v => { try { await api('POST','/api/ecommerce/shops',{...v,platform:'crmeb'}); closeModal(); await openApiSettingsPage(body); } catch(e) { toast(e.message,'error'); } } });
-    $('#oaMapping').onclick = () => formModal({ title:'匹配商城商品规格', fields:[{n:'shopId',l:'店铺',type:'select',opts:shops.filter(s => s.platform === 'crmeb').map(s => [s.id,s.name]),req:true},{n:'externalSkuId',l:'外部规格 ID',req:true},{n:'productId',l:'ERP 商品',type:'select',opts:db.products.map(p => [p.id,p.sku + ' ' + p.name]),req:true},{n:'unit',l:'销售单位（留空使用基本单位）'}], onSubmit:async v => { try { await api('PUT','/api/ecommerce/sku-mappings',v); closeModal(); toast('映射已保存'); } catch(e) { toast(e.message,'error'); } } });
+    $('#oaMapping').onclick = () => formModal({ title:'匹配商城商品规格', fields:[{n:'shopId',l:'店铺',type:'select',opts:shops.filter(s => s.platform === 'crmeb').map(s => [s.id,s.name]),req:true},{n:'externalSkuId',l:'外部规格 ID',req:true},{n:'productId',l:'ERP 商品',type:'select',searchable:true,ph:'输入商品编码 / 名称 / 规格搜索…',opts:prodSearchOpts(db.products),req:true},{n:'unit',l:'销售单位（留空使用基本单位）'}], onSubmit:async v => { try { await api('PUT','/api/ecommerce/sku-mappings',v); closeModal(); toast('映射已保存'); } catch(e) { toast(e.message,'error'); } } });
   } catch (e) { toast(e.message, 'error'); }
 }
 // Fork (req 2): dedicated admin-only 登录安全 tab — third-party login, branding/login page, login
@@ -18009,25 +18175,46 @@ function workbenchModal(tab = 'calendar', ym0) {
     </div></div>`;
   };
   const todoFilter = ui._wbTodoFilter || 'open';
+  const editTodoId = ui._wbTodoEditId || '';
   const renderTodos = () => {
+    const repeatLabel = t => t.repeatType === 'weekly' ? '每周重复' : t.repeatType === 'monthly' ? '每月重复' : t.repeatType === 'yearly' ? '每年重复' : t.repeatType === 'custom' ? `每 ${t.repeatDays || 1} 天` : '';
     const listT = todos.filter(t => todoFilter === 'all' ? true : todoFilter === 'done' ? t.done : !t.done)
       .sort((a, b) => (a.done - b.done) || ({ high: 0, normal: 1, low: 2 }[a.priority] - { high: 0, normal: 1, low: 2 }[b.priority]) || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
-    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
       <input id="wbTdTitle" class="select" style="flex:2;min-width:180px" placeholder="输入待办事项，按回车或点击添加">
-      <input id="wbTdDue" type="date" class="select" style="width:140px" title="截止日期（选填）">
-      <select id="wbTdPrio" class="select" style="width:86px"><option value="normal">中优</option><option value="high">高优</option><option value="low">低优</option></select>
-      <select id="wbTdScope" class="select" style="width:86px"><option value="personal">个人</option><option value="team">团队</option></select>
+      <input id="wbTdDue" type="date" class="select" style="width:136px" title="截止日期（选填）">
+      <select id="wbTdPrio" class="select" style="width:78px"><option value="normal">中优</option><option value="high">高优</option><option value="low">低优</option></select>
+      <select id="wbTdScope" class="select" style="width:78px"><option value="personal">个人</option><option value="team">团队</option></select>
+      <select id="wbTdRepeat" class="select" style="width:96px" title="重复周期"><option value="">不重复</option><option value="weekly">每周</option><option value="monthly">每月</option><option value="yearly">每年</option><option value="custom">每 N 天</option></select>
+      <input id="wbTdRepeatDays" type="number" min="1" max="3650" value="10" class="select" style="width:74px;display:none" title="每 N 天重复一次" placeholder="天数">
       <button type="button" class="btn primary sm" id="wbTdAdd">${ic('plus')}添加待办</button>
     </div>
-    <div style="display:flex;gap:6px;margin-bottom:10px">
+    <div style="margin-bottom:12px"><textarea id="wbTdNote" class="select" rows="2" style="width:100%;height:auto;padding:6px 10px;resize:vertical" placeholder="详细说明 / 备注（选填，支持多行文字）"></textarea></div>
+    <div style="display:flex;gap:6px;margin-bottom:10px;align-items:center">
       ${[['open', '待办 (' + todos.filter(t => !t.done).length + ')'], ['done', '已完成 (' + todos.filter(t => t.done).length + ')'], ['all', '全部 (' + todos.length + ')']].map(([k, l]) => `<button type="button" class="btn sm ${todoFilter === k ? 'primary' : ''}" data-wb-tf="${k}">${l}</button>`).join('')}
+      <span class="sub-t" style="margin-left:auto">点击待办条目可二次编辑内容、重复周期与详细备注</span>
     </div>
-    ${listT.length ? listT.map(t => `<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px">
-      <input type="checkbox" data-wb-td-done="${esc(t.id)}" ${t.done ? 'checked' : ''}>
-      <div style="flex:1;min-width:0;${t.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">
-        <div><b>${esc(t.title)}</b> ${t.priority === 'high' ? badge('高优', 'red plain') : t.priority === 'low' ? badge('低优', 'gray plain') : ''} ${t.scope === 'team' ? badge('团队', 'blue plain') : ''} ${t.dueDate ? badge(t.dueDate, !t.done && t.dueDate < td ? 'red' : !t.done && t.dueDate === td ? 'orange' : 'gray plain') : ''}</div>
-        ${t.note ? `<div class="sub-t">${esc(t.note)}</div>` : ''}
+    ${listT.length ? listT.map(t => editTodoId === t.id ? `<div style="padding:10px 12px;border:1.5px solid var(--primary);border-radius:8px;margin-bottom:8px;background:var(--panel2)">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <input id="wbTdEditTitle" class="select" style="flex:2;min-width:180px" value="${esc(t.title)}" placeholder="待办标题">
+        <input id="wbTdEditDue" type="date" class="select" style="width:136px" value="${esc(t.dueDate || '')}">
+        <select id="wbTdEditPrio" class="select" style="width:78px"><option value="normal" ${t.priority === 'normal' ? 'selected' : ''}>中优</option><option value="high" ${t.priority === 'high' ? 'selected' : ''}>高优</option><option value="low" ${t.priority === 'low' ? 'selected' : ''}>低优</option></select>
+        <select id="wbTdEditScope" class="select" style="width:78px"><option value="personal" ${t.scope !== 'team' ? 'selected' : ''}>个人</option><option value="team" ${t.scope === 'team' ? 'selected' : ''}>团队</option></select>
+        <select id="wbTdEditRepeat" class="select" style="width:96px"><option value="" ${!t.repeatType ? 'selected' : ''}>不重复</option><option value="weekly" ${t.repeatType === 'weekly' ? 'selected' : ''}>每周</option><option value="monthly" ${t.repeatType === 'monthly' ? 'selected' : ''}>每月</option><option value="yearly" ${t.repeatType === 'yearly' ? 'selected' : ''}>每年</option><option value="custom" ${t.repeatType === 'custom' ? 'selected' : ''}>每 N 天</option></select>
+        <input id="wbTdEditRepeatDays" type="number" min="1" max="3650" value="${t.repeatDays || 10}" class="select" style="width:74px;display:${t.repeatType === 'custom' ? '' : 'none'}" placeholder="天数">
       </div>
+      <textarea id="wbTdEditNote" class="select" rows="3" style="width:100%;height:auto;padding:6px 10px;resize:vertical;margin-bottom:8px" placeholder="添加详细文字说明 / 跟进记录 / 备注（支持多行）">${esc(t.note || '')}</textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn sm" id="wbTdEditCancel">取消</button>
+        <button type="button" class="btn primary sm" id="wbTdEditSave" data-id="${esc(t.id)}">保存修改</button>
+      </div>
+    </div>` : `<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px">
+      <input type="checkbox" style="margin-top:3px" data-wb-td-done="${esc(t.id)}" ${t.done ? 'checked' : ''}>
+      <div data-wb-td-edit="${esc(t.id)}" style="flex:1;min-width:0;cursor:pointer;${t.done ? 'text-decoration:line-through;color:var(--muted)' : ''}" title="点击编辑内容与详情">
+        <div><b>${esc(t.title)}</b> ${t.priority === 'high' ? badge('高优', 'red plain') : t.priority === 'low' ? badge('低优', 'gray plain') : ''} ${t.scope === 'team' ? badge('团队', 'blue plain') : ''} ${repeatLabel(t) ? badge(repeatLabel(t), 'purple plain') : ''} ${t.dueDate ? badge(t.dueDate, !t.done && t.dueDate < td ? 'red' : !t.done && t.dueDate === td ? 'orange' : 'gray plain') : ''}</div>
+        ${t.note ? `<div class="sub-t" style="white-space:pre-wrap;margin-top:4px">${esc(t.note)}</div>` : ''}
+      </div>
+      <button type="button" class="tbtn" data-wb-td-edit="${esc(t.id)}">编辑</button>
       <button type="button" class="tbtn danger-text" data-wb-td-del="${esc(t.id)}">删除</button>
     </div>`).join('') : '<div class="empty">暂无待办事项</div>'}`;
   };
@@ -18054,16 +18241,40 @@ function workbenchModal(tab = 'calendar', ym0) {
     $$('[data-wb-sc-del]').forEach(b => b.onclick = async () => { await api('DELETE', '/api/schedules/' + b.dataset.wbScDel); await reload(); workbenchModal('calendar', ym); });
     $$('[data-wb-cust]').forEach(b => b.onclick = () => followupView(b.dataset.wbCust));
   } else {
-    $$('[data-wb-tf]').forEach(b => b.onclick = () => { ui._wbTodoFilter = b.dataset.wbTf; workbenchModal('todo', ym); });
+    $$('[data-wb-tf]').forEach(b => b.onclick = () => { ui._wbTodoFilter = b.dataset.wbTf; ui._wbTodoEditId = ''; workbenchModal('todo', ym); });
+    if ($('#wbTdRepeat')) $('#wbTdRepeat').onchange = e => { if ($('#wbTdRepeatDays')) $('#wbTdRepeatDays').style.display = e.target.value === 'custom' ? '' : 'none'; };
+    if ($('#wbTdEditRepeat')) $('#wbTdEditRepeat').onchange = e => { if ($('#wbTdEditRepeatDays')) $('#wbTdEditRepeatDays').style.display = e.target.value === 'custom' ? '' : 'none'; };
     const addTd = async () => {
       const title = $('#wbTdTitle').value.trim(); if (!title) return toast('请填写待办内容', 'error');
-      await api('POST', '/api/todos', { title, dueDate: $('#wbTdDue').value, priority: $('#wbTdPrio').value, scope: $('#wbTdScope').value });
+      const note = ($('#wbTdNote')?.value || '').trim();
+      const repeatType = $('#wbTdRepeat')?.value || '';
+      const repeatDays = repeatType === 'custom' ? Number($('#wbTdRepeatDays')?.value || 0) : 0;
+      await api('POST', '/api/todos', { title, note, dueDate: $('#wbTdDue').value, priority: $('#wbTdPrio').value, scope: $('#wbTdScope').value, ...(repeatType ? { repeatType, ...(repeatDays ? { repeatDays } : {}) } : {}) });
       await reload(); workbenchModal('todo', ym);
     };
     $('#wbTdAdd').onclick = addTd;
     $('#wbTdTitle').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addTd(); } };
-    $$('[data-wb-td-done]').forEach(cb => cb.onchange = async () => { await api('PUT', '/api/todos/' + cb.dataset.wbTdDone, { done: cb.checked }); await reload(); workbenchModal('todo', ym); });
-    $$('[data-wb-td-del]').forEach(b => b.onclick = async () => { await api('DELETE', '/api/todos/' + b.dataset.wbTdDel); await reload(); workbenchModal('todo', ym); });
+    $$('[data-wb-td-edit]').forEach(el => el.onclick = () => { ui._wbTodoEditId = el.dataset.wbTdEdit; workbenchModal('todo', ym); });
+    if ($('#wbTdEditCancel')) $('#wbTdEditCancel').onclick = () => { ui._wbTodoEditId = ''; workbenchModal('todo', ym); };
+    if ($('#wbTdEditSave')) $('#wbTdEditSave').onclick = async () => {
+      const id = $('#wbTdEditSave').dataset.id;
+      const title = ($('#wbTdEditTitle')?.value || '').trim(); if (!title) return toast('请填写待办内容', 'error');
+      const repeatType = $('#wbTdEditRepeat')?.value || '';
+      const repeatDays = repeatType === 'custom' ? Number($('#wbTdEditRepeatDays')?.value || 0) : 0;
+      await api('PUT', '/api/todos/' + id, {
+        title,
+        note: ($('#wbTdEditNote')?.value || '').trim(),
+        dueDate: $('#wbTdEditDue')?.value || '',
+        priority: $('#wbTdEditPrio')?.value || 'normal',
+        scope: $('#wbTdEditScope')?.value || 'personal',
+        repeatType,
+        repeatDays,
+      });
+      ui._wbTodoEditId = '';
+      await reload(); workbenchModal('todo', ym); toast('待办已更新');
+    };
+    $$('[data-wb-td-done]').forEach(cb => cb.onchange = async () => { const r = await api('PUT', '/api/todos/' + cb.dataset.wbTdDone, { done: cb.checked }); await reload(); workbenchModal('todo', ym); if (r?.spawnedTodo) toast(`已完成，已自动生成下一期提醒（${r.spawnedTodo.dueDate}）`); });
+    $$('[data-wb-td-del]').forEach(b => b.onclick = async () => { if (ui._wbTodoEditId === b.dataset.wbTdDel) ui._wbTodoEditId = ''; await api('DELETE', '/api/todos/' + b.dataset.wbTdDel); await reload(); workbenchModal('todo', ym); });
   }
 }
 function updateBell() {
@@ -18834,7 +19045,9 @@ function agImageInputs(){
  });
  modal.querySelectorAll('img').forEach(img=>{if(img.dataset.agZoomReady||img.onclick||img.closest('[data-act],button')||img.id==='agBigImage')return;img.dataset.agZoomReady='1';img.title='双击放大查看／打印';img.ondblclick=e=>{e.preventDefault();e.stopPropagation();agInlinePhoto(img.getAttribute('src'));};});
 }
-function agDocumentPicker(){const entries=Object.entries(AG_DOCUMENTS).filter(([col])=>Array.isArray(db[col])&&db[col].length);if(!entries.length)return toast('当前账号没有可用单据','info');formModal({title:'选择单据附件',fields:[{n:'col',l:'模块',type:'select',opts:entries.map(([k,n])=>[k,n])},{n:'id',l:'单据',type:'select',opts:[]}],onSubmit:v=>agFiles(v.col,v.id)});const select=$('#mform [name=col]'),ids=$('#mform [name=id]'),draw=()=>{ids.innerHTML=(db[select.value]||[]).map(o=>`<option value="${esc(o.id)}">${esc(o.no||o.name||o.title||o.task||o.date||o.id)} ${esc(o.partyName||o.farmerName||'')}</option>`).join('');};select.onchange=draw;draw();}
+const AG_PAGE_DOCS={sales:['sales','salesReturns','quotations'],purchase:['purchases','purchaseReturns','purchaseRequests'],inventory:['stockDocs','transferDocs','checkDocs'],products:['products'],parties:['customers','suppliers'],finance:['finance','partyPayments','acctTransfers','invoices','expenses','advances','glVouchers'],contracts:['contracts'],agri:['grainDocs','fieldPlots','farmLogs'],eng:['engJobs'],engjobs:['engJobs'],repair:['repairOrders'],repairs:['repairOrders'],shipping:['shipments','shipBills','deliveries'],production:['productionOrders'],hr:['employees','payrolls','attendance','leaves'],projects:['projects']};
+function agDocFilesOf(col,id){return (db.documentFiles||[]).filter(f=>f.col===col&&f.recordId===id);}
+function agDocumentPicker(pageKey){const scoped=pageKey&&AG_PAGE_DOCS[pageKey]?AG_PAGE_DOCS[pageKey]:Object.keys(AG_DOCUMENTS);const entries=scoped.filter(col=>AG_DOCUMENTS[col]&&Array.isArray(db[col])&&db[col].length).map(col=>[col,AG_DOCUMENTS[col]]);if(!entries.length)return toast('当前模块暂无可挂载附件的单据','info');formModal({title:'选择单据附件',fields:[{n:'col',l:'单据类型',type:'select',opts:entries},{n:'id',l:'选择单据',type:'select',opts:[]}],onSubmit:v=>agFiles(v.col,v.id)});const select=$('#mform [name=col]'),ids=$('#mform [name=id]'),draw=()=>{ids.innerHTML=(db[select.value]||[]).map(o=>{const cnt=agDocFilesOf(select.value,o.id).length;return `<option value="${esc(o.id)}">${esc(o.no||o.name||o.title||o.task||o.date||o.id)} ${esc(o.partyName||o.farmerName||'')}${cnt?` [已传${cnt}个]`:''}</option>`;}).join('');};select.onchange=draw;draw();}
 function agAttachmentBatches(files,maxBytes){
  const batches=[];let batch=[],used=0;
  for(const file of files){const encoded=file.data.slice(file.data.indexOf(',')+1),size=Math.floor(encoded.length/4)*3-(encoded.endsWith('==')?2:encoded.endsWith('=')?1:0);if(size>maxBytes)throw Error('附件超过单次上传大小限制');if(batch.length&&used+size>maxBytes){batches.push(batch);batch=[];used=0;}batch.push(file);used+=size;}
@@ -18855,13 +19068,13 @@ async function agFiles(col,id){
     if(batches.length>1)await send(batches.shift());pending=batches[0]||[];
    }
    if(pending.length)await send(pending);
-   await agFiles(col,id);toast('已上传 '+sent+' 个附件');
-  }catch(err){if(sent)await agFiles(col,id).catch(()=>{});toast((sent?'已上传 '+sent+' 个附件，后续操作失败：':'')+err.message,'error');}finally{uploading=false;}
+   if(typeof reload==='function')await reload();if(typeof render==='function')render();await agFiles(col,id);toast('已上传 '+sent+' 个附件');
+  }catch(err){if(sent){if(typeof reload==='function')await reload().catch(()=>{});if(typeof render==='function')render();await agFiles(col,id).catch(()=>{});}toast((sent?'已上传 '+sent+' 个附件，后续操作失败：':'')+err.message,'error');}finally{uploading=false;}
  };
  if(r.canWrite){$('#agFileInput').onchange=upload;$('#agCameraInput').onchange=upload;}
  $$('[data-ag-file]').forEach(b=>b.onclick=()=>agAttachmentView(r.files.find(f=>f.id===b.dataset.agFile),base+'/'+b.dataset.agFile,()=>agFiles(col,id)));
- $$('[data-ag-rename]').forEach(b=>b.onclick=()=>{const cur=r.files.find(f=>f.id===b.dataset.agRename);if(!cur)return;formModal({title:'重命名附件',data:{name:cur.name},fields:[{n:'name',l:'附件名称',req:1,span:1,ph:'输入新的附件名称'}],okText:'保存',onSubmit:async v=>{await api('PUT',base+'/'+cur.id,{name:v.name});toast('附件已重命名');agFiles(col,id);}});});
- $$('[data-ag-delete]').forEach(b=>b.onclick=()=>confirmBox('确定删除此附件？',async()=>{await api('DELETE',base+'/'+b.dataset.agDelete);agFiles(col,id);}));
+ $$('[data-ag-rename]').forEach(b=>b.onclick=()=>{const cur=r.files.find(f=>f.id===b.dataset.agRename);if(!cur)return;formModal({title:'重命名附件',data:{name:cur.name},fields:[{n:'name',l:'附件名称',req:1,span:1,ph:'输入新的附件名称'}],okText:'保存',onSubmit:async v=>{await api('PUT',base+'/'+cur.id,{name:v.name});if(typeof reload==='function')await reload();if(typeof render==='function')render();toast('附件已重命名');agFiles(col,id);}});});
+ $$('[data-ag-delete]').forEach(b=>b.onclick=()=>confirmBox('确定删除此附件？',async()=>{await api('DELETE',base+'/'+b.dataset.agDelete);if(typeof reload==='function')await reload();if(typeof render==='function')render();agFiles(col,id);}));
 }
 async function agAttachmentView(file,url,back){
  const response=await fetch(url,{headers:{Authorization:'Bearer '+LS.get('token')}});if(!response.ok)return toast('无法读取附件','error');const objectURL=URL.createObjectURL(await response.blob()),pdf=file.mime==='application/pdf';let deg=0;openModal(modalHead(file.name)+'<div class="m-body">'+(pdf?`<iframe id="agPdf" title="PDF 在线预览" src="${objectURL}" style="width:100%;height:65vh;border:0"></iframe>`:`<div style="overflow:auto;max-height:65vh;text-align:center"><img id="agBigImage" src="${objectURL}" alt="${esc(file.name)}" style="max-width:100%;transform-origin:center center;transition:transform .2s"></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn sm" id="agImgRotL">向左旋转</button><button type="button" class="btn sm" id="agImgRotR">向右旋转</button><label class="field" style="flex:1;min-width:160px">图片缩放<input id="agImageZoom" type="range" min="50" max="400" step="25" value="100"></label></div>`)+'</div><div class="m-foot"><button class="btn" id="agAttachmentBack">返回附件</button><button class="btn primary" id="agAttachmentPrint">打印</button><button class="btn" data-act="closeModal">关闭</button></div>','xl');if(!pdf){const im=$('#agBigImage');$('#agImageZoom').oninput=e=>{im.style.width=e.target.value+'%';im.style.maxWidth='none';};const rot=d=>{deg=(deg+d+360)%360;im.style.transform=`rotate(${deg}deg)`;};$('#agImgRotL').onclick=()=>rot(-90);$('#agImgRotR').onclick=()=>rot(90);}$('#agAttachmentBack').onclick=()=>{URL.revokeObjectURL(objectURL);back();};$('#agAttachmentPrint').onclick=()=>{if(pdf){try{$('#agPdf').contentWindow.focus();$('#agPdf').contentWindow.print();}catch{window.open(objectURL,'_blank');}}else printFrame(file.name,`<img src="${objectURL}" style="max-width:100%;${deg?`transform:rotate(${deg}deg)`:''}">`,'a4');};
@@ -18869,7 +19082,7 @@ async function agAttachmentView(file,url,back){
 function agApprovalSettings(){const s=db.settings.agriApproval||{farm:true,grain:true};formModal({title:'农业／粮食独立审批',data:{farm:s.farm!==false?'1':'',grain:s.grain!==false?'1':''},fields:[{n:'farm',l:'农事确认',type:'select',opts:[['1','由其他审批人员确认（默认）'],['','直接生效']]},{n:'grain',l:'粮食库存与结算确认',type:'select',opts:[['1','由其他审批人员确认（默认）'],['','直接生效']]}],onSubmit:v=>mutate('PUT','/api/agri-approval',{farm:v.farm==='1',grain:v.grain==='1'},'审批设置已更新')});}
 function agApprovalBoard(){const rows=[...(can('farm.approve')?db.farmLogs||[]:[]).map(o=>({...o,agKind:'farm'})),...(can('grain.approve')?db.grainDocs||[]:[]).map(o=>({...o,agKind:'grain'}))].filter(o=>o.approval?.state==='pending');openModal(modalHead('待确认农事／粮食单据')+'<div class="m-body"><p>制单人与确认人必须为不同人员。粮食确认后才执行库存与预登记结算；农事确认后才同步工资。</p>'+rows.map(o=>`<div class="card" style="padding:12px;margin:8px 0"><b>${esc(o.no||o.task)}</b><p>${esc(o.plotName||o.farmerName||'')} · ${esc(o.date)} · ${o.agKind==='grain'?money(o.totalAmount)+'；折干库存 '+num(o.stockQty)+' '+esc(o.stockUnit):'用工 '+money(o.laborCost||0)}</p><button class="btn" data-ag-review-detail="${o.agKind}|${o.id}">查看原单</button>${o.creatorId!==ME.id?`<button class="btn primary" data-ag-approve="approve|${o.agKind}|${o.id}">确认</button><button class="btn" data-ag-approve="reject|${o.agKind}|${o.id}">驳回</button>`:'<span>待其他审批人员确认</span>'}</div>`).join('')+(!rows.length?'<p>暂无待确认记录</p>':'')+'</div><div class="m-foot"><button class="btn" data-act="closeModal">关闭</button></div>','lg');$$('[data-ag-review-detail]').forEach(b=>b.onclick=()=>{const[k,id]=split(b.dataset.agReviewDetail);if(k==='grain')grainView(id);else agFarmReview(id);});$$('[data-ag-approve]').forEach(b=>b.onclick=()=>{const[action,kind,id]=split(b.dataset.agApprove),o=rows.find(x=>x.id===id);formModal({title:action==='approve'?'独立确认业务':'驳回单据',fields:[{n:'reason',l:'说明',req:action==='reject'}],onSubmit:async v=>{await api('POST',`/api/${kind==='grain'?'graindocs':'farm-logs'}/${id}/approval`,{...v,action,version:o.version||0,idempotencyKey:safeUUID()});await reload();render();agApprovalBoard();}});});}
 function agFarmReview(id){const o=byId(db.farmLogs||[],id);if(!o)return;openModal(modalHead(o.task)+'<div class="m-body"><p>'+esc(o.date)+' · '+esc(o.plotName||'未关联地块')+' · '+esc(o.project||'')+' · '+esc(o.crop||'')+'</p><p>用工：'+num(o.laborCount||0)+' 人 × '+num(o.laborHours||0)+' 工时 × '+money(o.laborRate||0)+'；分摊成本 '+money(o.laborCost||0)+'</p><p>领料单：'+esc(o.stockDocNo||'未关联')+'</p><p>'+esc(o.note||'')+'</p>'+(o.photos||[]).map((src,i)=>'<img data-ag-farm-photo="'+i+'" src="'+esc(src)+'" style="width:90px;cursor:zoom-in">').join('')+'</div><div class="m-foot"><button class="btn" data-act="agFiles" data-id="farmLogs|'+id+'">附件</button><button class="btn" data-act="agApprovalBoard">返回待确认</button><button class="btn" data-act="closeModal">关闭</button></div>','lg');$$('[data-ag-farm-photo]').forEach(b=>b.onclick=()=>agInlinePhoto(o.photos[+b.dataset.agFarmPhoto]));}
-async function agPricingRules(){const rows=await api('GET','/api/price-rules');openModal(modalHead('按成本、利润率和客户等级设置阶梯价格')+'<div class="m-body"><p>毛利率：售价＝成本÷（1－毛利率）；成本加价率：售价＝成本×（1＋加价率）。数量阈值按商品基本单位，优先匹配客户等级，再取已达到的最高数量阶梯。手工修改单价优先。</p><button class="btn primary" id="agRuleAdd">新增价格阶梯</button>'+rows.filter(r=>r.enabled).map(r=>`<p>${esc(prodLabel(prodOf(r.productId)))} · ${esc(r.level||'全部等级')} · 起订 ${r.minQty} · ${r.mode==='margin'?'毛利率':'成本加价率'} ${r.percent}% <button class="tbtn" data-ag-rule="${r.id}">停用</button></p>`).join('')+'</div>','lg');$('#agRuleAdd').onclick=()=>formModal({title:'新增价格阶梯',fields:[{n:'productId',l:'商品',type:'select',opts:db.products.filter(p=>!p.archived).map(p=>[p.id,prodLabel(p)])},{n:'level',l:'客户等级（留空适用全部等级）',ph:[...new Set(db.customers.map(c=>c.level).filter(Boolean))].join('／')},{n:'minQty',l:'最低数量（基本单位）',type:'number',def:0},{n:'mode',l:'定价方式',type:'select',opts:[['margin','销售毛利率'],['markup','成本加价率']]},{n:'percent',l:'比例 %',type:'number',req:1}],onSubmit:async v=>{await api('POST','/api/price-rules',{...v,idempotencyKey:safeUUID()});agPricingRules();}});$$('[data-ag-rule]').forEach(b=>b.onclick=async()=>{await api('DELETE','/api/price-rules/'+b.dataset.agRule);agPricingRules();});}
+async function agPricingRules(){const rows=await api('GET','/api/price-rules');openModal(modalHead('按成本、利润率和客户等级设置阶梯价格')+'<div class="m-body"><p>毛利率：售价＝成本÷（1－毛利率）；成本加价率：售价＝成本×（1＋加价率）。数量阈值按商品基本单位，优先匹配客户等级，再取已达到的最高数量阶梯。手工修改单价优先。</p><button class="btn primary" id="agRuleAdd">新增价格阶梯</button>'+rows.filter(r=>r.enabled).map(r=>`<p>${esc(prodLabel(prodOf(r.productId)))} · ${esc(r.level||'全部等级')} · 起订 ${r.minQty} · ${r.mode==='margin'?'毛利率':'成本加价率'} ${r.percent}% <button class="tbtn" data-ag-rule="${r.id}">停用</button></p>`).join('')+'</div>','lg');$('#agRuleAdd').onclick=()=>formModal({title:'新增价格阶梯',fields:[{n:'productId',l:'商品',type:'select',searchable:true,req:1,ph:'输入商品编码 / 名称 / 规格搜索…',opts:prodSearchOpts(db.products.filter(p=>!p.archived), p=>prodLabel(p))},{n:'level',l:'客户等级（留空适用全部等级）',ph:[...new Set(db.customers.map(c=>c.level).filter(Boolean))].join('／')},{n:'minQty',l:'最低数量（基本单位）',type:'number',def:0},{n:'mode',l:'定价方式',type:'select',opts:[['margin','销售毛利率'],['markup','成本加价率']]},{n:'percent',l:'比例 %',type:'number',req:1}],onSubmit:async v=>{await api('POST','/api/price-rules',{...v,idempotencyKey:safeUUID()});agPricingRules();}});$$('[data-ag-rule]').forEach(b=>b.onclick=async()=>{await api('DELETE','/api/price-rules/'+b.dataset.agRule);agPricingRules();});}
 async function agApplyPrice(kind,it,draw){if(kind!=='sales'||!it.productId||it.priceEdited||!$('#oParty')?.value||!(+it.qty>0))return;const partyInput=$('#oParty'),customerId=partyInput.value,productId=it.productId,qty=it.qty,unit=it.unit,seq=(it.agQuoteSeq||0)+1;it.agQuoteSeq=seq;it.agQuotePending=true;it.agQuoteError='';try{const r=await api('POST','/api/price-quote',{productId:it.productId,customerId,qty,unit});if(it.agQuoteSeq!==seq||it.productId!==productId||it.priceEdited||$('#oParty')!==partyInput||partyInput.value!==customerId||it.qty!==qty||it.unit!==unit)return;if(r.matched){it.price=r.price;it.agAutomaticPrice=r.price;draw();}else if(it.agAutomaticPrice!=null){const p=prodOf(it.productId),sp=specialPrice('customers',customerId,p.id);it.price=sp!=null?+(sp*rateOf(p,it.unit)).toFixed(4):unitSalePrice(p,it.unit)??+((p.price||0)*rateOf(p,it.unit)).toFixed(4);it.agAutomaticPrice=null;draw();}}catch(e){if(it.agQuoteSeq===seq){it.agQuoteError=e.message||'价格计算失败';if($('#oParty')===partyInput)toast(it.agQuoteError,'error');}}finally{if(it.agQuoteSeq===seq)it.agQuotePending=false;}}
 function agPricingReady(items){if(items.some(i=>!i.priceEdited&&i.agQuotePending)){toast('正在计算客户阶梯价，请稍候再保存','info');return false;}if(items.some(i=>!i.priceEdited&&i.agQuoteError)){toast('客户价格计算失败，请重新选择商品／数量重试，或手工确认单价','error');return false;}return true;}
 function agContractKindOptions(){return [['销售合同','sales'],['采购合同','purchase'],['粮食购销合同','grain.contract'],['通用合同','finance']].filter(([,p])=>can(p)||isAdmin()).map(([k])=>k).concat(['通用合同']).filter((x,i,a)=>a.indexOf(x)===i);}
@@ -18919,7 +19132,7 @@ function agVisualTemplate(template){
 async function agKits(){const rows=await api('GET','/api/kits');openModal(modalHead('固定套餐打包出库')+'<div class="m-body"><p>套餐是虚拟组合，不另记成品库存；出库时展开成真实商品，批次、序列号、库存审核沿用原出库流程。</p>'+(can('prod.edit')?'<button class="btn primary" id="agKitNew">新建固定套餐</button>':'')+rows.map(o=>`<div class="card" style="padding:12px;margin:8px 0"><b>${esc(o.name)}</b><p>${o.items.map(i=>esc(prodOf(i.productId).name)+' × '+num(i.uqty??i.qty)+' '+esc(i.unit)).join('；')}</p>${o.enabled?`<button class="btn primary" data-ag-kit-out="${o.id}">按套餐出库</button>`:'已停用'}${can('prod.edit')?`<button class="btn" data-ag-kit-toggle="${o.id}">${o.enabled?'停用':'启用'}</button>`:''}</div>`).join('')+'</div>','lg');if($('#agKitNew'))$('#agKitNew').onclick=()=>{let ids=[];productPicker({onPick:picked=>{ids=picked;formModal({title:'保存固定套餐',fields:[{n:'name',l:'套餐名称',req:1}],onSubmit:async v=>{const items=$$('[data-ag-kit-product]').map(x=>({productId:x.dataset.agKitProduct,qty:x.value,unit:prodOf(x.dataset.agKitProduct).unit}));await api('POST','/api/kits',{...v,items,idempotencyKey:safeUUID()});agKits();}});$('#mform').insertAdjacentHTML('beforeend','<div class="span2">'+ids.map(id=>`<label class="field">${esc(prodLabel(prodOf(id)))}：每套餐数量（${esc(prodOf(id).unit)}）<input type="number" min="0.0001" step="any" value="1" data-ag-kit-product="${id}"></label>`).join('')+'</div>');}});};$$('[data-ag-kit-out]').forEach(b=>b.onclick=()=>agKitDispatch(rows.find(o=>o.id===b.dataset.agKitOut)));$$('[data-ag-kit-toggle]').forEach(b=>b.onclick=async()=>{const o=rows.find(x=>x.id===b.dataset.agKitToggle);await api('PUT','/api/kits/'+o.id,{enabled:!o.enabled,version:o.version,idempotencyKey:safeUUID()});agKits();});}
 function agKitDispatch(kit){formModal({title:'按套餐出库 · '+kit.name,size:'lg',fields:[{n:'count',l:'套餐份数',type:'number',def:1,req:1},{n:'wh',l:'出库仓库',type:'select',opts:whs().map(w=>[w.id,w.name])},{n:'date',l:'日期',type:'date',def:today()},{n:'customerId',l:'客户（选填）',type:'select',opts:[['','不关联'],...db.customers.map(c=>[c.id,c.name])]},{n:'autoCreateSale',l:'同步销售订单',type:'select',opts:[['','只开出库单'],['1','同步建销售订单（需要销售权限）']]}],onSubmit:async v=>{const r=await api('POST',`/api/kits/${kit.id}/dispatch`,{...v,count:Number(v.count),autoCreateSale:v.autoCreateSale==='1',version:kit.version,serials:Object.fromEntries($$('[data-ag-kit-sn]').map(x=>[x.dataset.agKitSn,snList(x.value)])),idempotencyKey:safeUUID()});await reload();render();docView(r.id);}});$('#mform').insertAdjacentHTML('beforeend','<div class="span2">'+kit.items.map((i,k)=>prodOf(i.productId).serial?`<label class="field">${esc(prodOf(i.productId).name)} 本次序列号<textarea data-ag-kit-sn="${k}" placeholder="每行一个，需与套餐份数乘明细数量相符"></textarea></label>`:'').join('')+'</div>');}
 function agActions(){return {agFiles:value=>agFiles(...split(value)),agContractDesk:id=>agContractDesk(id),agApprovalBoard,agKits};}
-function agPageTools(){const bar=$('#view .page-head .tb-right')||$('#view .page-head');if(!bar||bar.dataset.agReady)return;bar.dataset.agReady='1';const add=(text,run)=>{const b=document.createElement('button');b.className='btn';b.textContent=text;b.onclick=run;bar.append(b);};if(Object.keys(AG_DOCUMENTS).some(k=>db[k]?.length))add('单据附件',agDocumentPicker);if(current()==='sales'){if(can('prod.edit')&&canCost())add('价格阶梯',agPricingRules);add('多单生成合同',()=>agContractSourceForm(null,'create',[...getState('sales').sel].map(id=>({kind:'sales',id}))));}if(current()==='inventory'&&can('inv.out'))add('固定套餐出库',agKits);if(current()==='agri'){if(isAdmin())add('农业／粮食审批设置',agApprovalSettings);if(can('grain.approve')||can('farm.approve'))add('待确认单据',agApprovalBoard);if(can('grain.contract'))add('粮食购销合同',()=>{go('contracts');getState('ctList').f.kind='粮食购销合同';render();});}if(current()==='contracts'){add('按单据后补合同',()=>agContractSourceForm());add('可视化合同模板',()=>agVisualTemplate());}}
+function agPageTools(){const bar=$('#view .page-head .tb-right')||$('#view .page-head');if(!bar||bar.dataset.agReady)return;bar.dataset.agReady='1';const add=(text,run)=>{const b=document.createElement('button');b.className='btn';b.textContent=text;b.onclick=run;bar.append(b);};const page=current(),pageCols=AG_PAGE_DOCS[page]||[];if(pageCols.some(k=>db[k]?.length))add('单据附件',()=>agDocumentPicker(page));if(page==='sales'){if(can('prod.edit')&&canCost())add('价格阶梯',agPricingRules);add('多单生成合同',()=>agContractSourceForm(null,'create',[...getState('sales').sel].map(id=>({kind:'sales',id}))));}if(page==='inventory'&&can('inv.out'))add('固定套餐出库',agKits);if(page==='agri'){if(isAdmin())add('农业／粮食审批设置',agApprovalSettings);if(can('grain.approve')||can('farm.approve'))add('待确认单据',agApprovalBoard);if(can('grain.contract'))add('粮食购销合同',()=>{go('contracts');getState('ctList').f.kind='粮食购销合同';render();});}if(page==='contracts'){add('按单据后补合同',()=>agContractSourceForm());add('可视化合同模板',()=>agVisualTemplate());}}
 
 /* ================= 事件分发 ================= */
 const split = v => String(v).split('|');
