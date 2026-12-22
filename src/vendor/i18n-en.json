@@ -14264,5 +14264,19 @@
   "含维修": "Incl. Repair",
   "该维修工单已结清": "The Repair orders Paid in full",
   "运费金额不能为负数": "Shipping fee Amount I can't do that Negative",
-  "原币": "original currency"
+  "原币": "original currency",
+  "自定义排版与多页打印": "Custom layout and multi-page printing",
+  "多页打印每页自动重复抬头": "Repeat the header on every page",
+  "紧凑抬头": "Compact header",
+  "省纵向空间": "saves vertical space",
+  "抬头对齐": "Header alignment",
+  "表头分栏": "Header columns",
+  "自动流式": "Automatic flow",
+  "固定": "Fixed",
+  "栏": "columns",
+  "每页明细行数": "Lines per page",
+  "浏览器自动分页": "browser paginates automatically",
+  "可按固定行数分页并打印页码": "or paginate by a fixed number of lines and print page numbers",
+  "自动分页": "Automatic pagination",
+  "按固定行数分页并印页码": "Paginate by fixed lines with page numbers"
 }

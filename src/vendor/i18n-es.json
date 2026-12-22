@@ -14261,5 +14261,19 @@
   "含维修": "including Reparaciones",
   "该维修工单已结清": "The Orden de Reparación Paid in full",
   "运费金额不能为负数": "Flete Importe I can't do that Negative",
-  "原币": "moneda original"
+  "原币": "moneda original",
+  "自定义排版与多页打印": "Diseño e impresión de varias páginas",
+  "多页打印每页自动重复抬头": "Repetir el encabezado en cada página",
+  "紧凑抬头": "Encabezado compacto",
+  "省纵向空间": "ahorra espacio vertical",
+  "抬头对齐": "Alineación del encabezado",
+  "表头分栏": "Columnas del encabezado",
+  "自动流式": "Flujo automático",
+  "固定": "Fijo",
+  "栏": "columnas",
+  "每页明细行数": "Líneas por página",
+  "浏览器自动分页": "el navegador pagina automáticamente",
+  "可按固定行数分页并打印页码": "o paginar por número fijo de líneas e imprimir números de página",
+  "自动分页": "Paginación automática",
+  "按固定行数分页并印页码": "Paginar por líneas fijas con números de página"
 }
