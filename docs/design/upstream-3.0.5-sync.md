@@ -50,6 +50,13 @@
 4. 較大：#82 對帳單徽章（含 #97 對帳單部分）、#99 共用倉、#100 空海運
 5. 中國平台類：#109 1688 併進 cnOn
 
+> **#109 複查（2026-12-22）**：原以為只需把 1688 行情監控包進 `cnOn()`，但本 fork **完全沒有 #60 的行情監控基礎**（`priceMonitorModal` 頁面與資料模型皆無；fork 現有的 `/api/prices` 專屬價、`/api/price-rules` 階梯價是不同功能）。要讓 #109 可用需連帶移植：
+> - **#60**（`e56a2a8`，與 #73 海外員工在地化**混在同一 commit**，需拆分）：行情監控頁＋資料模型（server +212、index +125 行）。
+> - **#101**（`f631caf`）行情監控的搜尋下拉 combobox（本已列「待調和」，與 fork req14 重疊）。
+> - **#109**（`9d0534d`＋`a105a44` codex-b8 修正）：擴充功能 1688 擷取檔、`/api/plugin/price-monitors`＋`/api/plugin/products`＋`/api/plugin/price-monitors/sync` 三路由（需進 `CN_ROUTES`）、portal 令牌。
+>
+> 即整條中國平台子系統，且發行版（`--data-TW`）預設關閉，對 fork 主力台灣用戶價值為零。**建議：除非使用者確實需要完整 1688 子系統，否則比照 #98 暫緩（非直接移植）。** 目前先剔除夾帶的 1688 按鈕（已於 #116/#103 處理），不引入殘缺的半套。
+
 ## 已移植明細
 ### #97 訂單明細「發票已開具」橫幅（commit 待記）
 - 伺服器 `visibleData`：為 sales/salesReturn/purchase/purchaseReturn 附上 `invoiceSummary`（state/label/count/invNos/latestDate，有金額權限才帶金額）。沿用 fork 既有 maskOrder（只遮 sales/salesReturn），purchases 僅附 summary 不改遮罩；用 `listV` 不用 `list`。保留上游 `saveInvoice`/`deleteInvoice`/`data.invoices` 的 storeScope 強化（fork 已有 storeScope）。
