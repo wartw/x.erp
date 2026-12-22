@@ -2721,7 +2721,7 @@ function deleteOrder(ctx, kind, id) {
     if ((kind === 'sales' || kind === 'salesReturn') && !allParties(ctx) && !isOwnOrder(o, ctx) && !canSeeCustomer(get('customers', o.customerId), ctx)) fail('只能删除自己负责的单据', 403);
     if (o.status !== '已作废') fail('只能删除已作废的单据');
     if(o[C.paidKey]>0)fail('存在收付款，请先完成冲销',409);
-    if(list('invoices').some(x=>x.orderKind===kind&&x.orderId===id)||
+    if(list('invoices').some(x=>invoiceOrderLinks(x).some(l=>l.orderKind===kind&&l.orderId===id))||
        list('contracts').some(x=>x.orderId===id&&x.orderKind===kind||x.sourceLinks?.some(l=>l.id===id&&l.kind===kind))||
        list('documentFiles').some(x=>x.col===C.col&&x.recordId===id))fail('请先核对关联发票、合同或附件，保留来源单据',409);
     del(C.col, id); audit(ctx, '删除' + C.title, o.no);
@@ -5343,9 +5343,13 @@ function visibleData(ctx) {
       return pp.creator === ctx.user.name;
     });
     data.invoices = data.invoices.filter(inv => {
-      if (inv.orderId && inv.orderKind && ORD[inv.orderKind]) {
-        const o = get(ORD[inv.orderKind].col, inv.orderId);
-        if (o) return storeScope.has(o.storeId || o.wh);
+      const links = invoiceOrderLinks(inv);
+      if (links.length) {
+        return links.every(l => {
+          const col = l.orderKind === 'grain' ? 'grainDocs' : (ORD[l.orderKind]?.col);
+          const o = col ? get(col, l.orderId) : null;
+          return o ? storeScope.has(o.storeId || o.wh || DEFAULT_WH) : false;
+        });
       }
       if (inv.storeId) return storeScope.has(inv.storeId);
       return inv.creatorId === ctx.user.id || inv.creator === ctx.user.name;
@@ -5592,6 +5596,21 @@ function deleteFinance(ctx, id) {
 /* ---------- 发票管理（销项 / 进项发票，#131 + #108 多笔订单共用同一张发票） ---------- */
 const INV = { col: 'invoices', prefix: 'FP', title: '发票' };
 const INV_STATUSES = ['待开具', '已开具', '待收票', '已收票', '已作废'];
+function assertInvoiceAccess(ctx, inv, label = '发票') {
+  if (!inv) return;
+  const scope = userStoreScope(ctx);
+  if (!scope) return;
+  const links = invoiceOrderLinks(inv);
+  if (links.length) {
+    for (const l of links) {
+      const col = l.orderKind === 'grain' ? 'grainDocs' : (ORD[l.orderKind]?.col);
+      const ord = col ? get(col, l.orderId) : null;
+      if (ord) assertStoreAllowed(ctx, ord.storeId || ord.wh || DEFAULT_WH, label);
+    }
+    return;
+  }
+  if (inv.storeId) assertStoreAllowed(ctx, inv.storeId, label);
+}
 function invoiceOrderLinks(inv) {
   if (!inv) return [];
   if (Array.isArray(inv.orderLinks) && inv.orderLinks.length) {
@@ -5601,12 +5620,20 @@ function invoiceOrderLinks(inv) {
       const k = `${l.orderKind}|${l.orderId}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ orderKind: String(l.orderKind), orderId: String(l.orderId), orderNo: String(l.orderNo || '') });
+      out.push({
+        orderKind: String(l.orderKind), orderId: String(l.orderId), orderNo: String(l.orderNo || ''),
+        ...(l.allocatedAmount != null && Number.isFinite(Number(l.allocatedAmount)) ? { allocatedAmount: round2(Number(l.allocatedAmount)) } : {}),
+      });
     }
     if (out.length) return out;
   }
   if (inv.orderId && inv.orderKind) return [{ orderKind: String(inv.orderKind), orderId: String(inv.orderId), orderNo: String(inv.orderNo || '') }];
   return [];
+}
+// fork: the base currency is configurable, so an order without its own currency falls back by kind.
+function invoiceLinkCurrency(link, ord) {
+  const o = ord || (link.orderKind === 'grain' ? get('grainDocs', link.orderId) : ORD[link.orderKind] && get(ORD[link.orderKind].col, link.orderId));
+  return o?.currency || (link.orderKind === 'grain' ? BASE_CUR() : FX.kind(fxSettings(), link.orderKind, o || {}));
 }
 function invoiceLinkOrderAmount(link) {
   if (!link || !link.orderId || !link.orderKind) return 0;
@@ -5623,19 +5650,55 @@ function invoiceLinkOrderAmount(link) {
 function invoiceAllocatedAmountForOrder(inv, kind, orderId) {
   const links = invoiceOrderLinks(inv);
   if (!links.length) return 0;
-  const hit = links.find(l => l.orderKind === kind && l.orderId === orderId);
-  if (!hit) return 0;
-  const invAmt = round2(Math.max(0, Number(inv.amount || 0)));
-  if (links.length === 1) return invAmt;
-  const amts = links.map(l => ({ l, a: invoiceLinkOrderAmount(l) }));
-  const totalLinked = round2(sum(amts, x => x.a));
-  if (totalLinked <= 0) return round2(invAmt / links.length);
-  const myAmt = amts.find(x => x.l === hit)?.a || 0;
-  if (invAmt >= totalLinked - 0.005) return myAmt;
-  return round2(invAmt * myAmt / totalLinked);
+  const hitIdx = links.findIndex(l => l.orderKind === kind && l.orderId === orderId);
+  if (hitIdx < 0) return 0;
+  const hit = links[hitIdx];
+  if (hit.allocatedAmount != null) return round2(Math.max(0, hit.allocatedAmount));
+  const invCents = Math.round(Math.max(0, Number(inv.amount || 0)) * 100);
+  if (links.length === 1) return round2(invCents / 100);
+  const weights = links.map(l => Math.max(0, Math.round(invoiceLinkOrderAmount(l) * 100)));
+  const totalW = weights.reduce((s, w) => s + w, 0);
+  if (totalW <= 0) {
+    const base = Math.floor(invCents / links.length);
+    const rem = invCents - base * links.length;
+    return round2((base + (hitIdx === links.length - 1 ? rem : 0)) / 100);
+  }
+  let assigned = 0;
+  for (let i = 0; i < links.length; i++) {
+    const share = i === links.length - 1 ? Math.max(0, invCents - assigned) : Math.floor(invCents * weights[i] / totalW);
+    assigned += share;
+    if (i === hitIdx) return round2(share / 100);
+  }
+  return 0;
+}
+function computeInvoiceLinkAllocations(links, invAmt, excludeInvId = '') {
+  if (!links.length) return [];
+  const invCents = Math.round(Math.max(0, Number(invAmt || 0)) * 100);
+  const activeInvs = list('invoices').filter(i => i.id !== excludeInvId && ['已开具', '已收票'].includes(i.status));
+  const remCentsList = links.map(l => {
+    const ordCents = Math.round(invoiceLinkOrderAmount(l) * 100);
+    const already = Math.round(sum(activeInvs, i => invoiceAllocatedAmountForOrder(i, l.orderKind, l.orderId)) * 100);
+    return Math.max(0, ordCents - already);
+  });
+  const totalRem = remCentsList.reduce((s, c) => s + c, 0);
+  if (links.length > 1 && totalRem > 0 && invCents > totalRem + 1) {
+    fail(`多单合开发票金额（${(invCents / 100).toFixed(2)}）超过所选订单剩余可开票合计（${(totalRem / 100).toFixed(2)}），请核对金额`);
+  }
+  const weights = totalRem > 0 ? remCentsList : links.map(l => Math.max(1, Math.round(invoiceLinkOrderAmount(l) * 100)));
+  const sumW = weights.reduce((s, w) => s + w, 0) || links.length;
+  let assigned = 0;
+  return links.map((l, idx) => {
+    const c = idx === links.length - 1
+      ? Math.max(0, invCents - assigned)
+      : Math.min(weights[idx], Math.floor(invCents * weights[idx] / sumW));
+    assigned += c;
+    return { ...l, allocatedAmount: round2(c / 100) };
+  });
 }
 function refreshInvoiceOrderTaxChecks(links, targetRec) {
   const seen = new Set();
+  const touched = new Set();
+  const rank = { difference: 4, partial: 3, unknown: 2, matched: 1 };
   for (const link of links) {
     if (!link?.orderId || !['sales', 'purchase'].includes(link.orderKind)) continue;
     const key = `${link.orderKind}|${link.orderId}`;
@@ -5652,9 +5715,16 @@ function refreshInvoiceOrderTaxChecks(links, targetRec) {
     const expected = order?.taxSummary;
     const check = { status: !expected || expected.taxCents == null ? 'unknown' : gross * 100 > expected.grossCents + 0.1 || Math.abs(gross * 100 - expected.grossCents) < 0.1 && Math.abs(tax * 100 - expected.taxCents) > 0.1 ? 'difference' : Math.abs(gross * 100 - expected.grossCents) < 0.1 ? 'matched' : 'partial', orderGrossCents: expected?.grossCents ?? null, orderTaxCents: expected?.taxCents ?? null, invoicedCents: Math.round(gross * 100), invoicedTaxCents: Math.round(tax * 100) };
     for (const row of group) {
-      row.orderTaxCheck = check;
-      if (targetRec && row.id === targetRec.id) targetRec.orderTaxCheck = check;
+      row.orderTaxChecks = { ...(row.orderTaxChecks || {}), [key]: check };
+      const allChecks = Object.values(row.orderTaxChecks);
+      const worst = allChecks.reduce((w, c) => (!w || (rank[c.status] || 0) > (rank[w.status] || 0) ? c : w), check);
+      row.orderTaxCheck = worst;
+      if (targetRec && row.id === targetRec.id) {
+        targetRec.orderTaxChecks = row.orderTaxChecks;
+        targetRec.orderTaxCheck = worst;
+      }
       put('invoices', row);
+      touched.add(row.id);
     }
   }
 }
@@ -5662,14 +5732,7 @@ function saveInvoice(ctx, id) {
   return tx(() => {
     const b = ctx.body || {};
     const existing = id ? (get('invoices', id) || fail('发票记录不存在', 404)) : null;
-    if (existing) {
-      for (const l of invoiceOrderLinks(existing)) {
-        if (ORD[l.orderKind]) {
-          const oldOrd = get(ORD[l.orderKind].col, l.orderId);
-          if (oldOrd) assertStoreAllowed(ctx, oldOrd.storeId || oldOrd.wh, '修改发票');
-        }
-      }
-    }
+    if (existing) assertInvoiceAccess(ctx, existing, '修改发票');
     const dir = b.dir === 'in' ? 'in' : b.dir === 'out' ? 'out' : (existing ? existing.dir : fail('请选择发票类型（销项/进项）'));
     const date = isDate(b.date) ? b.date : (existing ? existing.date : today());
     const amount = round2(Number(b.amount));
@@ -5679,15 +5742,20 @@ function saveInvoice(ctx, id) {
     const netAmount = round2(amount / (1 + taxRate / 100));
     const taxAmount = round2(amount - netAmount);
     const partyId = str(b.partyId, 64);
-    let pt = partyId ? get(dir === 'out' ? 'customers' : 'suppliers', partyId) || fail('往来单位不存在或与发票方向不一致') : null;
+    let pt = partyId
+      ? (dir === 'out' ? get('customers', partyId) : (get('suppliers', partyId) || get('customers', partyId))) || fail('往来单位不存在或与发票方向不一致')
+      : null;
     const partyName = str(b.partyName, 100) || (pt ? pt.name : '') || fail('请填写开票 / 收票单位名称');
     const taxId = str(b.taxId || (pt && pt.taxId) || '', 40);
+    const defaultStatus = dir === 'out' ? '待开具' : '待收票';
+    const status = b.status ? (INV_STATUSES.includes(b.status) ? b.status : fail('发票状态不正确')) : (existing ? existing.status : defaultStatus);
+    const isVoiding = !!(existing && status === '已作废');
 
     // 解析并校验关联订单（兼容单单 orderKind/orderId 与多单 orderLinks）
     const rawLinks = Array.isArray(b.orderLinks)
       ? b.orderLinks.filter(l => l && l.orderId && l.orderKind).map(l => ({ orderKind: str(l.orderKind, 30), orderId: str(l.orderId, 64) }))
       : (b.orderId && b.orderKind ? [{ orderKind: str(b.orderKind, 30), orderId: str(b.orderId, 64) }] : []);
-    const seenKeys = new Set(), orderLinks = [];
+    const seenKeys = new Set(), orderLinks = [], linkCurrencies = new Set();
     for (const rl of rawLinks) {
       const k = `${rl.orderKind}|${rl.orderId}`;
       if (seenKeys.has(k)) continue;
@@ -5695,27 +5763,31 @@ function saveInvoice(ctx, id) {
       const col = rl.orderKind === 'grain' ? 'grainDocs' : (ORD[rl.orderKind] && ORD[rl.orderKind].col);
       if (!col) fail('关联单据类型不正确');
       const ord = get(col, rl.orderId) || fail('关联订单不存在', 404);
-      if (ORD[rl.orderKind]) assertStoreAllowed(ctx, ord.storeId || ord.wh, '登记发票');
-      else if (rl.orderKind === 'grain') assertStoreAllowed(ctx, ord.storeId || ord.wh, '登记发票');
+      assertStoreAllowed(ctx, ord.storeId || ord.wh || DEFAULT_WH, '登记发票');
       const validKind = rl.orderKind === 'grain' ? (ord.dir || 'in') === dir : (dir === 'out' ? ['sales', 'salesReturn'] : ['purchase', 'purchaseReturn']).includes(rl.orderKind);
       if (!validKind) fail('发票方向与关联单据不一致');
-      if (ord.status === '已作废') fail('不能关联已作废单据');
+      if (!isVoiding) {
+        if (ord.status === '已作废' || ord.status === '已驳回') fail('不能关联已作废或已驳回单据');
+        if (rl.orderKind === 'purchase' && ord.status === '待审核' && needOrderApprove('purchase')) fail('待审核采购单尚未生效，不能登记已收票');
+        if (rl.orderKind === 'grain' && ord.approval?.state === 'pending') fail('待确认粮食单尚未生效，不能登记发票');
+      }
+      linkCurrencies.add(invoiceLinkCurrency(rl, ord));
       const sourceId = rl.orderKind === 'grain' ? ord.partyId : ord[ORD[rl.orderKind].partyKey];
       if (sourceId && pt && sourceId !== pt.id) fail('多笔关联订单必须属于同一往来单位，且与发票往来单位一致');
       if (sourceId && !pt) {
-        const source = get(dir === 'out' ? 'customers' : 'suppliers', sourceId);
+        const source = dir === 'out' ? get('customers', sourceId) : (get('suppliers', sourceId) || get('customers', sourceId));
         if (!source || ![source.name, source.invoiceTitle].filter(Boolean).includes(partyName)) fail('发票往来单位与关联单据不一致');
         pt = source;
       }
       if (!sourceId && rl.orderKind === 'grain' && ord.farmerName !== partyName) fail('发票单位与粮食单往来单位不一致');
       orderLinks.push({ orderKind: rl.orderKind, orderId: rl.orderId, orderNo: ord.no });
     }
+    if (linkCurrencies.size > 1) fail('不同币种的订单不能合并开具同一张发票，请按币种分别登记');
+    const currency = linkCurrencies.size === 1 ? [...linkCurrencies][0] : (str(b.currency, 8) || existing?.currency || BASE_CUR());
     const orderKind = orderLinks[0]?.orderKind || '';
     const orderId = orderLinks[0]?.orderId || '';
     const orderNo = orderLinks.map(l => l.orderNo).filter(Boolean).join('、');
 
-    const defaultStatus = dir === 'out' ? '待开具' : '待收票';
-    const status = b.status ? (INV_STATUSES.includes(b.status) ? b.status : fail('发票状态不正确')) : (existing ? existing.status : defaultStatus);
     if (dir === 'out' && ['待收票', '已收票'].includes(status) || dir === 'in' && ['待开具', '已开具'].includes(status)) fail('进销项方向与登记状态不一致');
     if (existing?.status === '已作废' && status !== '已作废') fail('作废发票不能恢复，请重新登记');
     const invNo = str(b.invNo ?? existing?.invNo, 60), invCode = str(b.invCode ?? existing?.invCode, 40);
@@ -5737,6 +5809,8 @@ function saveInvoice(ctx, id) {
           || (!dup.partyId && !pt && dup.partyName === partyName);
         if (!sameParty) fail('发票号码已登记在其他往来单位名下，不能重复使用', 409);
         if (!existing && b.appendToExisting === true) {
+          if (b.version != null && b.version !== (dup.version || 0)) fail('已有发票已变化，请刷新后再追加', 409);
+          if ((dup.currency || (dupLinks[0] ? invoiceLinkCurrency(dupLinks[0]) : BASE_CUR())) !== currency) fail('追加订单的币种与已有发票币种不一致，不能合开', 409);
           if (!orderLinks.length) fail('追加关联到已有发票时请至少选择一笔订单');
           const merged = [...dupLinks];
           const existsSet = new Set(dupLinks.map(l => `${l.orderKind}|${l.orderId}`));
@@ -5749,20 +5823,22 @@ function saveInvoice(ctx, id) {
           const nextAmount = b.updateAmount === true && amount > dup.amount ? amount : dup.amount;
           const nextNet = round2(nextAmount / (1 + (dup.taxRate || 0) / 100));
           const nextTax = round2(nextAmount - nextNet);
+          const allocatedMerged = computeInvoiceLinkAllocations(merged, nextAmount, dup.id);
           const updated = {
             ...dup,
-            orderLinks: merged,
-            orderKind: merged[0]?.orderKind || '',
-            orderId: merged[0]?.orderId || '',
-            orderNo: merged.map(l => l.orderNo).filter(Boolean).join('、'),
+            currency,
+            orderLinks: allocatedMerged,
+            orderKind: allocatedMerged[0]?.orderKind || '',
+            orderId: allocatedMerged[0]?.orderId || '',
+            orderNo: allocatedMerged.map(l => l.orderNo).filter(Boolean).join('、'),
             amount: nextAmount, netAmount: nextNet, taxAmount: nextTax,
             version: (dup.version || 0) + 1,
             history: [...(dup.history || []), { at: new Date().toISOString(), by: ctx.user.id, invNo: dup.invNo, taxRate: dup.taxRate, status: dup.status, amount: dup.amount, action: 'appendOrders' }],
             editor: ctx.user.name, editedAt: new Date().toISOString(),
           };
           put('invoices', updated);
-          refreshInvoiceOrderTaxChecks(merged, updated);
-          audit(ctx, '发票追加关联订单', `${updated.no} (${invNo}) 新增 ${added} 笔订单，共 ${merged.length} 笔`);
+          refreshInvoiceOrderTaxChecks(allocatedMerged, updated);
+          audit(ctx, '发票追加关联订单', `${updated.no} (${invNo}) 新增 ${added} 笔订单，共 ${allocatedMerged.length} 笔`);
           return { ...updated, appended: true };
         }
         const err = new Error(`发票号码「${invNo}」已登记（共关联 ${dupLinks.length} 笔订单，金额 ¥${Number(dup.amount || 0).toFixed(2)}），多笔订单共用同一张发票请直接追加关联到已有发票`);
@@ -5772,6 +5848,7 @@ function saveInvoice(ctx, id) {
           existingInvoice: {
             id: dup.id, no: dup.no, invNo: dup.invNo, invCode: dup.invCode || '',
             amount: dup.amount, status: dup.status, partyName: dup.partyName,
+            version: dup.version || 0,
             orderLinks: dupLinks,
           },
         };
@@ -5780,11 +5857,12 @@ function saveInvoice(ctx, id) {
     }
 
     if (existing && b.version != null && b.version !== (existing.version || 0)) fail('发票台账已变化，请刷新', 409);
+    const allocatedLinks = isVoiding ? orderLinks : computeInvoiceLinkAllocations(orderLinks, amount, existing ? existing.id : '');
     const invType = str(b.invType, 30) || (existing && existing.invType) || (DATA_TW ? '二联式统一发票' : '增值税普通发票');
     const rec = {
       id: existing ? existing.id : uid(),
       no: existing ? existing.no : nextNo(INV),
-      dir, invType,
+      dir, invType, currency,
       invNo, invCode, version: (existing?.version || 0) + 1,
       history: [...(existing?.history || []), ...(existing ? [{ at: new Date().toISOString(), by: ctx.user.id, invNo: existing.invNo, taxRate: existing.taxRate, status: existing.status, amount: existing.amount }] : [])],
       date,
@@ -5792,31 +5870,27 @@ function saveInvoice(ctx, id) {
       partyId: pt ? pt.id : '',
       partyName,
       taxId,
-      orderKind, orderId, orderNo, orderLinks,
+      orderKind, orderId, orderNo, orderLinks: allocatedLinks,
       title: str(b.title, 120),
       taxRate, amount, netAmount, taxAmount, status,
       note: str(b.note, 300),
+      ...(existing?.files?.length ? { files: existing.files } : {}),
       creator: existing ? existing.creator : ctx.user.name,
       creatorId: existing ? existing.creatorId : ctx.user.id,
       createdAt: existing ? existing.createdAt : new Date().toISOString(),
       ...(existing ? { editor: ctx.user.name, editedAt: new Date().toISOString() } : {})
     };
     put('invoices', rec);
-    refreshInvoiceOrderTaxChecks([...orderLinks, ...invoiceOrderLinks(existing)], rec);
-    audit(ctx, (existing ? '修改' : '登记') + (dir === 'out' ? '销项发票' : '进项发票'), `${rec.no} ${rec.partyName} ¥${rec.amount.toFixed(2)}${orderLinks.length > 1 ? `（关联 ${orderLinks.length} 笔订单）` : ''}`);
+    refreshInvoiceOrderTaxChecks([...allocatedLinks, ...invoiceOrderLinks(existing)], rec);
+    audit(ctx, (existing ? '修改' : '登记') + (dir === 'out' ? '销项发票' : '进项发票'), `${rec.no} ${rec.partyName} ¥${rec.amount.toFixed(2)}${allocatedLinks.length > 1 ? `（关联 ${allocatedLinks.length} 笔订单）` : ''}`);
     return rec;
   });
 }
 function deleteInvoice(ctx, id) {
   return tx(() => {
     const r = get('invoices', id) || fail('发票记录不存在', 404);
+    assertInvoiceAccess(ctx, r, '删除发票');
     const links = invoiceOrderLinks(r);
-    for (const l of links) {
-      if (ORD[l.orderKind]) {
-        const ord = get(ORD[l.orderKind].col, l.orderId);
-        if (ord) assertStoreAllowed(ctx, ord.storeId || ord.wh, '删除发票');
-      }
-    }
     if (r.status === '已开具' || r.status === '已收票') fail('已生效发票请先改为「已作废」后再删除');
     del('invoices', id);
     refreshInvoiceOrderTaxChecks(links, null);
@@ -6183,7 +6257,7 @@ function deleteGrainDoc(ctx, id) {
     }
     if (list('grainDocs').some(x=>x.id!==id && (x.linkedInDocIds?.includes(id) || x.splits?.some(a=>a.refDocId===id))))
       fail('存在其他过磅单引用，不能删除',409);
-    if (list('invoices').some(x=>x.orderKind==='grain' && x.orderId===id)) fail('已关联发票，不能删除',409);
+    if (list('invoices').some(x=>invoiceOrderLinks(x).some(l=>l.orderKind==='grain' && l.orderId===id))) fail('已关联发票，不能删除',409);
     const sd = o.stockDocId && get('stockDocs',o.stockDocId);
     if (sd && (sd.status!=='已作废' || sd.srcOrderId!==id || sd.srcOrderKind!=='grain'))
       fail('关联库存单状态或来源异常，请先核对',409);
@@ -11378,8 +11452,13 @@ route('POST', '/api/products/variants', ctx => tx(() => {
   const category = categoryName(b.category || '', true);
   const brand = str(b.brand, 40);
   const groupCode = str(b.variantGroup, 40) || baseSku;
-  const cost = seesCost(ctx.perms) && b.cost !== '' && b.cost != null ? round4(Math.max(0, Number(b.cost) || 0)) : 0;
-  const price = seesSalePrice(ctx.perms) && b.price !== '' && b.price != null ? round4(Math.max(0, Number(b.price) || 0)) : 0;
+  const rawCost = b.cost === '' || b.cost == null ? 0 : Number(b.cost);
+  const rawPrice = b.price === '' || b.price == null ? 0 : Number(b.price);
+  if (!Number.isFinite(rawCost) || rawCost < 0) fail('参考进价不能为负数');
+  if (!Number.isFinite(rawPrice) || rawPrice < 0) fail('零售价不能为负数');
+  const cost = seesCost(ctx.perms) ? round4(rawCost) : 0;
+  const price = seesSalePrice(ctx.perms) ? round4(rawPrice) : 0;
+  const customValues = gap ? gap.cleanCustom(ctx, b, null) : undefined;
   const existingSkus = new Set(list('products').map(p => String(p.sku || '').trim().toLowerCase()));
   const created = [], skipped = [];
   for (const color of cList) {
@@ -11390,6 +11469,7 @@ route('POST', '/api/products/variants', ctx => tx(() => {
       const p = {
         id: 'p' + uid(), sku, name: baseName, spec: size || '', color: color || '',
         variantGroup: groupCode, category, brand, unit, cost, price, stock: 0, wh: {},
+        ...(customValues ? { customValues } : {}),
         createdAt: today(),
       };
       put('products', p);
@@ -11432,23 +11512,33 @@ route('POST', '/api/products/images-batch', ctx => {
   return { images };
 }, { perm: ctx => ['inv.view', 'prod.view', 'sales', 'purchase'].find(p => ctx.perms.has(p)) || 'prod.view' });
 route('GET', '/api/products/export-with-images', ctx => {
+  if (ctx.user.role !== 'admin' && !ctx.perms.has('inv.export')) fail('没有权限：导出数据', 403);
   const format = ctx.query.get('format') === 'html' ? 'html' : 'xls';
-  const idsParam = str(ctx.query.get('ids') || '', 4000);
-  const idSet = idsParam ? new Set(idsParam.split(',').map(x => x.trim()).filter(Boolean)) : null;
+  const hasIdsParam = ctx.query.has('ids');
+  const idsParam = str(ctx.query.get('ids') || '', 60000);
+  const idSet = hasIdsParam ? new Set(idsParam.split(',').map(x => x.trim()).filter(Boolean)) : null;
+  if (hasIdsParam && !idSet.size) fail('导出商品列表为空');
   const q = str(ctx.query.get('q') || '', 80).toLowerCase();
-  const scope = userStoreScope(ctx);
+  const whScope = userWhScope(ctx);
   const canC = seesCost(ctx.perms), canP = seesSalePrice(ctx.perms);
   let prods = list('products').filter(p => !p.archived);
-  if (idSet && idSet.size) prods = prods.filter(p => idSet.has(p.id));
+  if (idSet) prods = prods.filter(p => idSet.has(p.id));
   if (q) prods = prods.filter(p => [p.sku, p.name, p.spec, p.color, p.barcode, p.category].some(v => String(v || '').toLowerCase().includes(q)));
+  const totalMatched = prods.length;
   prods = prods.slice(0, 500);
   const company = getMeta('settings', {}).company || 'x.erp';
   const headers = ['#', '产品图片', '商品编码', '商品名称', '规格型号', '颜色', '分类', '单位', '库存', ...(canC ? ['参考进价'] : []), ...(canP ? ['零售价'] : []), '条码', '默认货位', '备注'];
   const rows = prods.map((p, idx) => {
     let stock = round4(p.stock || 0);
-    if (scope) {
+    let bin = p.defaultBin || '';
+    if (whScope) {
       stock = 0;
-      for (const wid of scope) stock = round4(stock + whQty(p, wid));
+      const allowedBins = [];
+      for (const wid of whScope) {
+        stock = round4(stock + whQty(p, wid));
+        if (p.whBins && typeof p.whBins === 'object' && p.whBins[wid]) allowedBins.push(p.whBins[wid]);
+      }
+      bin = whScope.has(DEFAULT_WH) ? (p.defaultBin || '') : (allowedBins[0] || '');
     }
     return [
       { text: idx + 1, num: true },
@@ -11457,12 +11547,12 @@ route('GET', '/api/products/export-with-images', ctx => {
       { text: stock, num: true },
       ...(canC ? [{ text: p.cost != null ? Number(p.cost).toFixed(2) : '', num: true }] : []),
       ...(canP ? [{ text: p.price != null ? Number(p.price).toFixed(2) : '', num: true }] : []),
-      p.barcode || '', p.defaultBin || '', p.remark || '',
+      p.barcode || '', bin, p.remark || '',
     ];
   });
   const html = buildImageExportDoc({
     title: `${company} · 商品目录（带产品图）`,
-    subtitle: `导出日期：${today()}　共 ${rows.length} 个商品`,
+    subtitle: `导出日期：${today()}　共 ${rows.length} 个商品${totalMatched > rows.length ? `（已按单次上限 500 条截取，匹配共 ${totalMatched} 条）` : ''}`,
     headers, rows, format,
   });
   const fname = encodeURIComponent(`商品带图导出-${today()}.${format === 'xls' ? 'xls' : 'html'}`);
@@ -11479,18 +11569,20 @@ route('GET', '/api/orders/purchase/:id/export-with-images', ctx => {
   assertStoreAllowed(ctx, o.storeId || o.wh, '采购单');
   pmBusinessAccess(ctx, o);
   const format = ctx.query.get('format') === 'html' ? 'html' : 'xls';
-  const canC = seesCost(ctx.perms);
+  const canC = seesCost(ctx.perms) && (!o.projectId || ctx.user.role === 'admin' || ctx.perms.has('project.cost'));
   const company = getMeta('settings', {}).company || 'x.erp';
   const sup = get('suppliers', o.supplierId) || get('customers', o.supplierId) || {};
   const headers = ['#', '产品图片', '商品编码', '商品名称', '规格型号', '颜色', '单位', '采购数量', ...(canC ? ['单价', '金额'] : []), '备注'];
-  let totalQty = 0, totalAmt = 0;
+  let totalQty = 0, itemSub = 0;
   const rows = (o.items || []).map((it, idx) => {
     const p = get('products', it.productId) || {};
     const qty = round4(it.uqty ?? it.qty ?? 0);
-    const uPrice = Number(it.uprice ?? it.price ?? 0);
-    const amt = round2((+it.qty || 0) * (+it.price || 0) - (+it.lineDiscount || 0));
+    const uPrice = Number(it.tax?.inputPrice ?? it.uprice ?? it.price ?? 0);
+    const amt = it.tax
+      ? round2((it.tax.grossCents + (it.tax.discountCents || 0) - (it.tax.landedCents || 0)) / 100)
+      : round2((+it.qty || 0) * (+it.price || 0) - (+it.lineDiscount || 0));
     totalQty = round4(totalQty + qty);
-    totalAmt = round2(totalAmt + amt);
+    itemSub = round2(itemSub + amt);
     return [
       { text: idx + 1, num: true },
       { img: readProductImageDataUri(it.productId) },
@@ -11501,6 +11593,15 @@ route('GET', '/api/orders/purchase/:id/export-with-images', ctx => {
       it.note || '',
     ];
   });
+  const officialTotal = orderTotal(o);
+  const footParts = [`合计数量：${totalQty}`];
+  if (canC) {
+    if (o.discount > 0) footParts.push(`明细小计：¥${itemSub.toFixed(2)}`, `整单优惠：-¥${Number(o.discount).toFixed(2)}`);
+    if (o.taxSummary?.taxCents) footParts.push(`税额：¥${(o.taxSummary.taxCents / 100).toFixed(2)}`);
+    if (o.landedCost > 0) footParts.push(`运杂费：¥${Number(o.landedCost).toFixed(2)}`);
+    footParts.push(`合计金额：¥${officialTotal.toFixed(2)}`);
+  }
+  if (o.remark) footParts.push(`备注：${o.remark}`);
   const html = buildImageExportDoc({
     title: `${company} · 采购单（带产品图）`,
     subtitle: `单号：${o.no}　日期：${o.date || ''}　状态：${o.status || ''}`,
@@ -11509,7 +11610,7 @@ route('GET', '/api/orders/purchase/:id/export-with-images', ctx => {
       [`采购员：${o.handler || o.creator || '-'}`, `预计到货日：${o.expectedDate || '未约定'}`],
     ],
     headers, rows,
-    footer: `合计数量：${totalQty}${canC ? `　合计金额：¥${totalAmt.toFixed(2)}` : ''}${o.remark ? `　备注：${o.remark}` : ''}`,
+    footer: footParts.join('　'),
     format,
   });
   const fname = encodeURIComponent(`采购单-${o.no}-带图.${format === 'xls' ? 'xls' : 'html'}`);
@@ -11822,6 +11923,7 @@ route('POST', '/api/invoices/:id/files', ctx => {
   const { buf, mime, name } = parseDocFileUpload(ctx.body);
   return tx(() => {
     const o = get('invoices', ctx.params.id) || fail('发票记录不存在', 404);
+    assertInvoiceAccess(ctx, o, '发票附件');
     const files = Array.isArray(o.files) ? o.files : [];
     if (files.length >= 6) fail('每张发票最多上传 6 个附件');
     const k = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -11833,6 +11935,7 @@ route('POST', '/api/invoices/:id/files', ctx => {
 }, { perm: 'finance' });
 route('DELETE', '/api/invoices/:id/files/:k', ctx => tx(() => {
   const o = get('invoices', ctx.params.id) || fail('发票记录不存在', 404);
+  assertInvoiceAccess(ctx, o, '发票附件');
   const k = str(ctx.params.k, 40);
   if (!(o.files || []).some(f => f.key === k)) fail('附件不存在', 404);
   db.prepare('DELETE FROM images WHERE id = ?').run(`inv_${o.id}_${k}`);
@@ -11842,6 +11945,7 @@ route('DELETE', '/api/invoices/:id/files/:k', ctx => tx(() => {
 }), { perm: 'finance' });
 route('GET', '/api/invoices/:id/files/:k', ctx => {
   const o = get('invoices', ctx.params.id) || fail('发票记录不存在', 404);
+  assertInvoiceAccess(ctx, o, '发票附件');
   const k = str(ctx.params.k, 40);
   if (!(o.files || []).some(f => f.key === k)) fail('附件不存在', 404);
   const row = db.prepare('SELECT mime, data FROM images WHERE id = ?').get(`inv_${o.id}_${k}`) || fail('附件已丢失', 404);
@@ -13528,46 +13632,62 @@ route('GET', '/api/serials/trace', ctx => {
   const ql = q.toLowerCase();
   const scope = userStoreScope(ctx);
   const whScope = userWhScope(ctx);
+  const canRepair = ['sales', 'inv.out', 'finance'].some(p => ctx.perms.has(p));
+  const canParty = ctx.perms.has('sales') || ctx.perms.has('parties') || ctx.perms.has('finance');
+  const canMoney = seesSalePrice(ctx.perms) || ctx.perms.has('finance');
   const matchSn = s => s && String(s).toLowerCase().includes(ql);
+  const exactSn = s => s && String(s).trim().toLowerCase() === ql;
   const matchedSerials = list('serials').filter(s => matchSn(s.sn) && (!whScope || (s.wh && whScope.has(s.wh)))).map(s => {
     const p = get('products', s.productId) || {};
     return { id: s.id, sn: s.sn, productId: s.productId, productName: p.name || '', sku: p.sku || '', spec: p.spec || '', wh: s.wh || '', whName: s.wh ? whName(s.wh) : '', status: s.status || '' };
   });
   const timeline = [];
   const docVisible = o => !scope || scope.has(o.storeId || o.wh);
-  const allDocs = list('stockDocs').filter(d => d.status !== '已作废' && docVisible(d));
+  const allDocs = list('stockDocs').filter(d => d.status === '正常' && docVisible(d));
   for (const d of allDocs) {
     const hits = (d.items || []).filter(i => Array.isArray(i.serials) && i.serials.some(matchSn));
     if (!hits.length) continue;
-    const matchedSns = [...new Set(hits.flatMap(i => (i.serials || []).filter(matchSn)))];
-    const p = get('products', hits[0].productId) || {};
-    let partyName = d.party || '', phone = '', customerId = d.customerId || '';
+    let partyName = canParty ? (d.party || '') : '', phone = '', customerId = canParty ? (d.customerId || '') : '';
     if (d.srcOrderKind === 'sales' && d.srcOrderId) {
       const so = get('sales', d.srcOrderId);
-      if (so) {
+      if (so && canParty) {
         customerId = so.customerId || customerId;
         const c = customerId ? get('customers', customerId) : null;
-        if (c) { partyName = c.name || partyName; phone = c.phone || ''; }
-        if (so.receiver?.phone) phone = so.receiver.phone;
+        if (c && (allParties(ctx) || canSeeCustomer(c, ctx))) { partyName = c.name || partyName; phone = c.phone || ''; }
+        if (so.receiver?.phone && (allParties(ctx) || !c || canSeeCustomer(c, ctx))) phone = so.receiver.phone;
       }
     }
-    timeline.push({
-      stage: d.dir === 'in' ? 'inbound' : 'outbound',
-      stageLabel: d.type || (d.dir === 'in' ? '入库' : '出库'),
-      date: d.date || '', refNo: d.no || '', refId: d.id,
-      productId: p.id || '', productName: p.name || '', sku: p.sku || '', spec: p.spec || '',
-      serials: matchedSns, wh: d.wh || '', whName: d.wh ? whName(d.wh) : '',
-      partyName, customerId, phone, srcOrderNo: d.srcOrderNo || '',
-    });
+    for (const hit of hits) {
+      const matchedSns = [...new Set((hit.serials || []).filter(matchSn))];
+      const p = get('products', hit.productId) || {};
+      timeline.push({
+        stage: d.dir === 'in' ? 'inbound' : 'outbound',
+        stageLabel: d.type || (d.dir === 'in' ? '入库' : '出库'),
+        date: d.date || '', refNo: d.no || '', refId: d.id,
+        productId: p.id || '', productName: p.name || '', sku: p.sku || '', spec: p.spec || '',
+        serials: matchedSns, wh: d.wh || '', whName: d.wh ? whName(d.wh) : '',
+        partyName, customerId, phone, srcOrderNo: d.srcOrderNo || '',
+      });
+    }
   }
-  const allRepairs = list('repairOrders').filter(r => r.status !== '已作废' && (!scope || scope.has(r.storeId || r.wh || DEFAULT_WH)) && (matchSn(r.serialNo) || matchSn(r.deviceModel)));
+  const allRepairs = canRepair
+    ? list('repairOrders').filter(r => {
+        if (r.status === '已作废') return false;
+        if (scope && !scope.has(r.storeId || r.wh || DEFAULT_WH)) return false;
+        if (!allParties(ctx)) {
+          const c = r.customerId ? get('customers', r.customerId) : null;
+          if (!((c && canSeeCustomer(c, ctx)) || actorOwn(ctx, r.creatorId, r.creator))) return false;
+        }
+        return matchSn(r.serialNo) || matchSn(r.deviceModel);
+      })
+    : [];
   allRepairs.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   const repairs = allRepairs.map(r => ({
     id: r.id, no: r.no, date: r.date || '', status: r.status || '',
-    customerId: r.customerId || '', customerName: r.customerName || '', phone: r.phone || '',
+    customerId: canParty ? (r.customerId || '') : '', customerName: canParty ? (r.customerName || '') : '', phone: canParty ? (r.phone || '') : '',
     deviceName: r.deviceName || '', deviceModel: r.deviceModel || '', serialNo: r.serialNo || '',
     faultDesc: r.faultDesc || '', diagnosis: r.diagnosis || '', technician: r.technician || '',
-    totalAmount: r.totalAmount || 0, paid: r.paid || 0,
+    ...(canMoney ? { totalAmount: r.totalAmount || 0, paid: r.paid || 0 } : {}),
     parts: (r.parts || []).map(pt => ({ name: pt.name || '', qty: pt.qty || 0, unit: pt.unit || '' })),
   }));
   for (const r of repairs) {
@@ -13577,27 +13697,33 @@ route('GET', '/api/serials/trace', ctx => {
       productName: r.deviceName, spec: r.deviceModel,
       serials: r.serialNo ? [r.serialNo] : [],
       partyName: r.customerName, customerId: r.customerId, phone: r.phone,
-      faultDesc: r.faultDesc, diagnosis: r.diagnosis, parts: r.parts, totalAmount: r.totalAmount,
+      faultDesc: r.faultDesc, diagnosis: r.diagnosis, parts: r.parts,
+      ...(canMoney ? { totalAmount: r.totalAmount } : {}),
     });
   }
   const stageOrd = { inbound: 1, outbound: 2, repair: 3 };
   timeline.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (stageOrd[a.stage] || 9) - (stageOrd[b.stage] || 9));
-  const latestRepair = repairs[0] || null;
-  const latestOut = [...timeline].reverse().find(x => x.stage === 'outbound') || null;
-  const latestIn = [...timeline].reverse().find(x => x.stage === 'inbound') || null;
+  // H07: 仅精确序列号匹配时才自动推荐客户与设备，模糊命中或多设备命中不自动带出避免覆盖错误设备
+  const exactRepairs = repairs.filter(r => exactSn(r.serialNo));
+  const exactOut = [...timeline].reverse().find(x => x.stage === 'outbound' && (x.serials || []).some(exactSn)) || null;
+  const exactIn = [...timeline].reverse().find(x => x.stage === 'inbound' && (x.serials || []).some(exactSn)) || null;
+  const latestRepair = exactRepairs[0] || null;
   const suggestedCustomer = latestRepair
     ? { source: 'repair', customerId: latestRepair.customerId, customerName: latestRepair.customerName, phone: latestRepair.phone, deviceName: latestRepair.deviceName, deviceModel: latestRepair.deviceModel, serialNo: latestRepair.serialNo }
-    : latestOut
-      ? { source: 'sales', customerId: latestOut.customerId, customerName: latestOut.partyName, phone: latestOut.phone, deviceName: latestOut.productName, deviceModel: latestOut.spec, serialNo: latestOut.serials[0] || q }
-      : latestIn
-        ? { source: 'inbound', customerId: '', customerName: '', phone: '', deviceName: latestIn.productName, deviceModel: latestIn.spec, serialNo: latestIn.serials[0] || q }
+    : exactOut
+      ? { source: 'sales', customerId: exactOut.customerId, customerName: exactOut.partyName, phone: exactOut.phone, deviceName: exactOut.productName, deviceModel: exactOut.spec, serialNo: exactOut.serials.find(exactSn) || q }
+      : exactIn
+        ? { source: 'inbound', customerId: '', customerName: '', phone: '', deviceName: exactIn.productName, deviceModel: exactIn.spec, serialNo: exactIn.serials.find(exactSn) || q }
         : null;
+  const distinctSns = [...new Set([...matchedSerials.map(s => s.sn), ...repairs.map(r => r.serialNo).filter(Boolean)])];
   return {
     query: q,
+    exactMatch: !!suggestedCustomer,
+    ambiguous: !suggestedCustomer && distinctSns.length > 0,
     matchedSerials,
     repairs,
-    repeatRepair: repairs.length > 0,
-    repairCount: repairs.length,
+    repeatRepair: exactRepairs.length > 0,
+    repairCount: exactRepairs.length,
     timeline,
     suggestedCustomer,
   };

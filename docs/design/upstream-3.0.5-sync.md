@@ -23,7 +23,7 @@
 
 | # | 功能 | 主要 commit | 類別 | 狀態 |
 | --- | --- | --- | --- | --- |
-| #97 | 訂單明細發票已開具橫幅＋對帳單已開票狀態 | `8298b3b` | 可移植 | **完成**：訂單明細橫幅已移植；對帳單「收款狀態」欄隨 #82 補上（#97 原始的「已開票」對帳單欄屬發票狀態，與 #82 收款狀態並存，若另需可再補） |
+| #97 | 訂單明細發票已開具橫幅＋對帳單已開票狀態 | `8298b3b` | 可移植 | **完成**：訂單橫幅；對帳單「開票狀態」欄（畫面、列印、CSV）隨 #107 一起補上（先前誤標為已隨 #82 完成） |
 | #98 | GCash 付款方式＋PHP 資金帳戶 | `02bafa7` | 菲律賓專用 | **完成**（GCash 進非台灣 METHODS 集與 METHODS_ALL；台灣 --data-locale zh-TW 不含、不種子；normalizeMethod 大小寫不敏感；非台灣新裝/既有一次性補 GCash 帳戶；前端 METHODS() 分支） |
 | #83 | 儀表板金額眼睛切換 | `7dcbeb2` | 可移植 | **完成**（per-account localStorage 遮罩、權限連動卡片隱藏；保留 fork 日期語系） |
 | #82 | 對帳單已付狀態徽章／跨期日期／篩選／列印／CSV | `baa5694` | 可移植（較大） | **完成**（statementPayMeta/statementPayCell/statementMatchPayFilter；對帳單加「收款狀態」欄＋篩選下拉 all/unpaid/paid＋列印純文字＋CSV 收款欄位；保留 fork baseCurrency 折合；fork 未移植 #72 維修進對帳單，故不含維修列，測試改 fork-statement-paid-badge） |
@@ -33,7 +33,7 @@
 | #100 | 採購行級空運/海運拆分、在途彙總 | `61ec4b9`＋`14e7bc6` | 需基礎（阻擋） | **暫緩（基礎相依）**：經實試 cherry-pick，#100 的在途彙總/行級到貨/空海運儀表板是建立在 fork 從未採用的整套 v3.0.0 **採購到貨收貨子系統**（`receivePurchaseOrder`/`purchaseArrivalSummary`/收貨 UI/`poArrivalStats`/`poShipModeText`）＋**欄位自訂**（`data-ocol`/`applyOrderCols`，約 #110+）＋**到岸成本分攤重構**（`landedAllocWeights`/`LANDED_METHODS`）之上。fork HEAD 這些全無（grep 均為 0）；fork 採不同採購模型（req6 purchase-prefill、直接銷轉採）。單純移植行級欄位會留下引用未定義函式的半套，且 #100 的到岸成本檢視欄與 fork `uxLandedCost` 重疊屬金額估值。需先整套移植採購到貨收貨子系統（大、改動採購工作流）方可，已 abort 回 e6e3f13。 |
 | #103 | 商品色彩/尺寸變體、標籤置中、維修重複/序號追蹤 | `ce7a9c5` | 可移植 | **完成**（多色多碼批次建檔 `prodVariantModal`、標籤置中 `is4020`/`centerText`、序號全鏈路追溯 `/api/serials/trace`＋`prodVariantModal` 重複送修識別；剔除同 commit 夾帶的 #109 1688 按鈕；fork 以門市隔離，另補 `userWhScope()→null`，倉庫層不另限制） |
 | #104 | 週期待辦、訂單商品欄加寬、附件範圍/明細 | `e4890f2` | 可移植 | 待辦（附件部分與 fork req12 比對） |
-| #107 | 對帳單雙日期 | — | 可移植 | 待辦 |
+| #107 | 對帳單雙日期 | `277f104` | 可移植 | **完成**：對帳單整段改以上游 v3.0.6 為底（含 #82 後續修正：跨幣別、同單金額不重複、篩選小計與全量餘額分開），本位幣用 `baseCurrency()`；維修單不併入應收（上游 #72 未移植） |
 | #108 | 一張發票關聯多張訂單、重號智慧附加 | `66361f5` | 可移植 | **完成**（orderLinks 多單關聯、重號智慧追加/防重複統計、invoiceOrderLinks/invoiceOrderShare；與 #97 invoiceSummary 相容；剔除同 commit 夾帶的 #82 statementPayMeta） |
 | #116 | 採購單列印/匯出帶商品圖、商品型錄圖匯出 | `4344875` | 可移植 | **完成**（exportProductsWithImages 帶圖導出、PO 帶圖列印；剔除同 commit 夾帶的 #109 1688 行情監控按鈕） |
 | #118 | 通用分類範本下載、預覽驗證批次匯入、安全批次刪除 | `4abcfda` | 可移植 | **完成**（import/batch-delete 路由與 UI；剔除同 commit 夾帶的 seed-33／migrate-legacy，屬 #121 尚未移植） |
@@ -56,6 +56,12 @@
 > - **#109**（`9d0534d`＋`a105a44` codex-b8 修正）：擴充功能 1688 擷取檔、`/api/plugin/price-monitors`＋`/api/plugin/products`＋`/api/plugin/price-monitors/sync` 三路由（需進 `CN_ROUTES`）、portal 令牌。
 >
 > 即整條中國平台子系統，且發行版（`--data-TW`）預設關閉，對 fork 主力台灣用戶價值為零。**建議：除非使用者確實需要完整 1688 子系統，否則比照 #98 暫緩（非直接移植）。** 目前先剔除夾帶的 1688 按鈕（已於 #116/#103 處理），不引入殘缺的半套。
+
+## 稽核修正吸收紀錄
+- `3beee3c`（b4）：序號追溯權限（客戶、電話、維修金額依權限遮罩）、只有完全相符才帶出客戶。測試 `fork-serial-trace-permission`。
+- `700932e`（b2）：變體建檔負數價格擋下、分類下拉修正。
+- `f060baf`（b6）：帶圖匯出權限（`inv.export`／`project.cost`）、倉庫範圍、分批載圖。
+- `a105a44`（b8）的 #108 部分：發票門市隔離、金額分配 `allocatedAmount`、不同幣別不可合開（預設幣別走 `invoiceLinkCurrency`）；#109 部分隨 #109 移植。
 
 ## 已移植明細
 ### #97 訂單明細「發票已開具」橫幅（commit 待記）

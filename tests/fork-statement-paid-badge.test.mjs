@@ -145,8 +145,27 @@ test('#82 Statement paid badge: full/partial/unpaid, cross-period payment, party
   // 5. CSV export includes status, paid, unpaid, paidDate AND receivables ledger block
   ctx.stExport();
   const exp = getExported();
-  assert.ok(exp.headers.includes('收款状态') && exp.headers.includes('已收/已付') && exp.headers.includes('未结金额') && exp.headers.includes('收款日期'));
-  assert.ok(exp.rows.some((r) => r[1] === 'CK-1101' && r.includes('已收款') && r.includes('2026-12-05')));
+  assert.ok(exp.headers.includes('收款状态') && exp.headers.includes('订单已收/已付') && exp.headers.includes('订单未结金额') && exp.headers.includes('收款日期'));
+  assert.ok(exp.rows.some((r) => r.includes('CK-1101') && r.includes('已收款') && r.includes('2026-12-05')));
   assert.ok(exp.rows.some((r) => String(r[0] || '').includes('应收账款')), 'CSV export must include receivables/payables ledger section');
-  assert.ok(exp.rows.some((r) => r[1] === 'SG-1' && r.includes('部分付款')));
+  assert.ok(exp.rows.some((r) => r.includes('SG-1') && r.includes('部分付款')));
+});
+
+test('fork: statement totals follow the configured base currency, show invoice status and both dates, and leave repair orders out of the ledger', () => {
+  const db = {
+    settings: { company: '測試' }, products: [{ id: 'p1', sku: 'S', name: '品', unit: '个', price: 100 }],
+    customers: [{ id: 'c1', name: '宏达客户', openingBalance: 0 }], suppliers: [],
+    sales: [{ id: 'so1', no: 'SO-1', customerId: 'c1', date: '2026-11-05', status: '已发货', received: 0, items: [{ productId: 'p1', qty: 5, price: 100 }] }],
+    salesReturns: [], purchases: [], purchaseReturns: [], finance: [], partyPayments: [],
+    stockDocs: [{ id: 'd1', no: 'CK-1', dir: 'out', type: '销售出库', status: '正常', date: '2026-11-08', party: '宏达客户', srcOrderKind: 'sales', srcOrderId: 'so1', srcOrderNo: 'SO-1', items: [{ productId: 'p1', qty: 5, price: 60, sale: 100 }] }],
+    invoices: [{ id: 'i1', invNo: 'AB12345678', status: '已开具', date: '2026-11-09', amount: 500, orderKind: 'sales', orderId: 'so1' }],
+    repairOrders: [{ id: 'r1', no: 'WX-1', customerId: 'c1', date: '2026-11-12', status: '已完工', totalAmount: 300, paid: 0 }],
+  };
+  const { ctx } = loadStatementSandbox(db);
+  Object.assign(ctx, { baseCurrency: () => 'TWD', salesCurrency: () => 'TWD', currencyFor: () => 'TWD', money: (v, c) => `${c}:${Number(v || 0)}` });
+  const html = ctx.statementHtml('宏达客户', '2026-11-01', '2026-11-30', true, false);
+  assert.ok(html.includes('（折合 TWD）') && !html.includes('CNY'), 'no hard-coded CNY');
+  assert.ok(html.includes('已开票') && html.includes('AB12345678'));
+  assert.ok(html.includes('2026-11-05') && html.includes('2026-11-08'));
+  assert.equal(ctx.statementData('宏达客户', '2026-11-01', '2026-11-30', 'sale').acc[0].close, 500);
 });
