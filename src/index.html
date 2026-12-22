@@ -970,7 +970,7 @@ function openDocByScan(code) {
   toast('未找到单号为「' + q + '」的单据', 'error');
 }
 const fmtPrice = v => { const r = Math.round((+v || 0) * 1e4) / 1e4; return Math.abs(r * 100 - Math.round(r * 100)) < 1e-6 ? r.toFixed(2) : String(r); };
-const moneyPrice = (v, code = 'CNY') => {
+const moneyPrice = (v, code = (typeof baseCurrency==='function'?baseCurrency():'CNY')) => {
   const c = CURRENCIES[code] || CURRENCIES.CNY, n = Math.round((+v || 0) * 1e4) / 1e4;
   const s = Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? Math.abs(n).toLocaleString(c[2], { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Math.abs(n).toLocaleString(c[2], { minimumFractionDigits: 2, maximumFractionDigits: 4 });
   return (n < 0 ? '-' : '') + c[1] + s;
@@ -10160,17 +10160,17 @@ function orderModal(kind, id, srcId0, options = {}) {
   const showSaleCost = kind === 'sales' && canCost();
   const prodHover = p => {
     if (!p) return '';
-    const parts = [p.name, p.sku ? '编码：' + p.sku : '', p.spec ? '规格：' + p.spec : '', '库存：' + stockText(p, p.stock), '售价：' + moneyPrice(p.price, kind === 'sales' ? salesCurrency() : 'CNY')];
-    if (canCost()) parts.push('成本：' + moneyPrice(p.cost || 0, 'CNY'));
+    const parts = [p.name, p.sku ? '编码：' + p.sku : '', p.spec ? '规格：' + p.spec : '', '库存：' + stockText(p, p.stock), '售价：' + moneyPrice(p.price, kind === 'sales' ? salesCurrency() : (typeof baseCurrency==='function'?baseCurrency():'CNY'))];
+    if (canCost()) parts.push('成本：' + moneyPrice(p.cost || 0));
     return parts.filter(Boolean).join('\n');
   };
   const costWarningHtml = (p, it) => {
     if (!showSaleCost || !p) return '';
     const rate = rateOf(p, it.unit);
     const unitCost = +((+p.cost || 0) * rate).toFixed(4);
-    const costStr = moneyPrice(unitCost, 'CNY');
+    const costStr = moneyPrice(unitCost);
     // Fork (req 9): show the "cost + profit" reference price alongside the cost, as extra info only — it is never written into the line price.
-    const profitHint = (db.settings?.dataTw && profitRate() > 0 && unitCost > 0) ? `<div class="sub-t" title="成本加 ${profitRate()}% 利润的参考价，仅供参考">参考价 ${moneyPrice(profitPrice(unitCost), 'CNY')}</div>` : '';
+    const profitHint = (db.settings?.dataTw && profitRate() > 0 && unitCost > 0) ? `<div class="sub-t" title="成本加 ${profitRate()}% 利润的参考价，仅供参考">参考价 ${moneyPrice(profitPrice(unitCost))}</div>` : '';
     if (it.price === '' || it.price == null || !(unitCost > 0)) return `<span class="sub-t">${costStr}</span>` + profitHint;
     const cur = salesCurrency();
     const fxRate = cur === 'PHP' ? (+db.settings?.currency?.cnyToPhp || 0) : 1;

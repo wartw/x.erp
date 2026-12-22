@@ -213,7 +213,7 @@ test('sales-purchase full linkage: direct PO from net shortage, permission guard
     const d4 = await srv.api('GET', '/api/data');
     const soRow4 = d4.body.data.sales.find((x) => x.id === so.id);
     assert.equal(soRow4.status, '已发货');
-    assert.equal(soRow4.purchaseLinkSummary.status, 'none');
+    assert.equal(soRow4.purchaseLinkSummary?.status || 'none', 'none');
   } finally {
     await srv.close();
   }

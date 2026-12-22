@@ -31,3 +31,10 @@ test('copy a stock document: posted, voided and rejected ones; not those owned b
   ctx.ME = { id: 'u1', allowedStores: ['w2'] };
   assert.equal(ctx.redo(d({})), false);
 });
+
+test('prices without a currency are shown in the base currency, not always in yuan', () => {
+  const ctx = vm.createContext({ CURRENCIES: { CNY: ['', '¥', 'zh-CN'], TWD: ['', 'NT$', 'zh-TW'] }, baseCurrency: () => 'TWD' });
+  vm.runInContext(cut('const moneyPrice =', 'function savePrefs') + ';globalThis.f=moneyPrice', ctx);
+  assert.equal(ctx.f(89), 'NT$89.00'); assert.equal(ctx.f(89, 'CNY'), '¥89.00');
+  assert.doesNotMatch(H, /moneyPrice\([^`\n]{0,60}, 'CNY'\)/);
+});

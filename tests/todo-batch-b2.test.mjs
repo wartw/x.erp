@@ -108,6 +108,6 @@ test('#30 #31 #35 #41 frontend UI features present and wired', () => {
   assert.match(HTML, /img:'商品图片'/);
   const prView = HTML.slice(HTML.indexOf('function purchaseRequestView'), HTML.indexOf('function purchaseRequestView') + 700);
   assert.match(prView, /<th>编码<\/th><th>商品<\/th><th>型号<\/th>/);
-  const prConv = HTML.slice(HTML.indexOf('function purchaseRequestConvert'), HTML.indexOf('function purchaseRequestConvert') + 900);
+  const prConv = HTML.slice(HTML.indexOf('function purchaseRequestConvert'), HTML.indexOf('function purchaseRequestConvert') + 1300);
   assert.match(prConv, /\[p\.sku,p\.name,p\.spec\]/);
 });

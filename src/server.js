@@ -5974,7 +5974,7 @@ function visibleData(ctx) {
     data.sales=data.sales.map(o=>{
       const pls = summarizeSalesPurchase(o, pIdx);
       const nextNotice = o.arrivalNotice ? { ...o.arrivalNotice, readyToShip: pls.status === 'arrived_ready', arrivalPct: pls.orderedQty > 0 ? pls.arrivalPct : o.arrivalNotice.arrivalPct } : o.arrivalNotice;
-      return { ...o, ...(o.arrivalNotice ? { arrivalNotice: nextNotice } : {}), dispatchSummary:salesDispatchSummary(ctx,o,index), purchaseLinkSummary:pls };
+      return { ...o, ...(o.arrivalNotice ? { arrivalNotice: nextNotice } : {}), dispatchSummary:salesDispatchSummary(ctx,o,index), ...(pls.status !== 'none' ? { purchaseLinkSummary:pls } : {}) };  // most orders have no linked purchase: keep them small
     });
   }
   const visSaleMap = new Map(data.sales.map(o => [o.id, o]));
@@ -5984,7 +5984,7 @@ function visibleData(ctx) {
       const sid = t.ref.split(':')[1];
       const sObj = visSaleMap.get(sid);
       if (ctx.user.role !== 'admin' && (!P.has('sales') || !sObj)) return false;
-      if (sObj && sObj.purchaseLinkSummary && sObj.purchaseLinkSummary.status !== 'arrived_ready' && !t.done) return false;
+      if (sObj && (sObj.purchaseLinkSummary?.status || 'none') !== 'arrived_ready' && !t.done) return false;
     }
     return true;
   }).map(t => {
