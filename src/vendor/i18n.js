@@ -74,6 +74,23 @@
     }
     return input.replace(/(\d+)/g,(_,i)=>kept[+i]).trim();
   }
+  // Fork: the reverse of text() for spreadsheet headers — translated wording back to the source wording.
+  let reverse=null,reverseOf=null;
+  function source(value){
+    const s=String(value??''),trim=s.trim();if(language===SOURCE||!dictionary||!trim)return s;
+    if(Object.hasOwn(dictionary,trim))return s;
+    if(reverseOf!==dictionary){reverse=new Map();reverseOf=dictionary;for(const [k,v]of Object.entries(dictionary)){const t=String(v).toLowerCase();if(!Object.hasOwn(dictionary,v)&&!reverse.has(t))reverse.set(t,k);}}
+    const whole=reverse.get(trim.toLowerCase());if(whole!=null)return s.replace(trim,()=>whole);
+    if(active?.punct)return s;
+    return s.replace(/[\u4e00-\u9fff]+/g,word=>{
+      if(Object.hasOwn(dictionary,word))return word;
+      let out='';
+      for(let i=0;i<word.length;){let end=word.length;for(;end>i;end--){const part=word.slice(i,end);if(Object.hasOwn(dictionary,part)||reverse.has(part))break;}
+        if(end>i){const part=word.slice(i,end);out+=Object.hasOwn(dictionary,part)?part:reverse.get(part);i=end;}else out+=word[i++];}
+      return out;
+    });
+  }
+  const known=value=>{const t=String(value??'').trim(),runs=t.match(/[\u4e00-\u9fff]+/g);return !!t&&!!dictionary&&(Object.hasOwn(dictionary,t)||source(t)!==t||!!runs&&runs.every(w=>Object.hasOwn(dictionary,w)));};
   function ignore(el,attr=false){return !!el?.closest?.((attr?'script,style,code,pre,[data-i18n-user],[translate="no"]':'script,style,textarea,input,code,pre,#avatar,.avatar,[data-i18n-user],[translate="no"],[contenteditable="true"]'));}
   function translateNode(node){
     if(ignore(node.parentElement))return;
@@ -172,7 +189,7 @@
     if(!Number.isSafeInteger(cents))throw Error('Amount exceeds the supported range');
     return (n<0?'minus ':'')+words(Math.floor(cents/100))+' yuan'+(cents%100?' and '+words(cents%100)+' cent(s)':' only');
   }
-  return {text,translateRoot,translateHTML,translateChart,amountWords,setLanguage,setBusinessValues,getLanguage:()=>language,
+  return {text,source,known,translateRoot,translateHTML,translateChart,amountWords,setLanguage,setBusinessValues,getLanguage:()=>language,
     languages:()=>({'zh-CN':{label:'简体中文'},...LANGUAGES}),
     async init(){await setLanguage(language,{persist:false});return language;},disconnect(){observer?.disconnect();observer=null;}};
 });

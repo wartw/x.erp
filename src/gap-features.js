@@ -376,7 +376,7 @@ exports.createGapFeatures = function (d) {
     const warehouses=[...new Set(links.map(l=>get('purchaseRequests',l.requestId).salesSource?.wh).filter(Boolean))];
     if(warehouses.length>1)fail('需求仓库不同，请分仓转采购');
     const needDates=links.map(l=>get('purchaseRequests',l.requestId).needDate).filter(Boolean).sort();
-    const po=d.saveOrder({...ctx,body:{partyId:supplier.id,date:d.today(),expectedDate:needDates.length?(needDates[0]<d.today()?d.today():needDates[0]):'',remark:'来源采购申请 '+[...new Set(links.map(l=>get('purchaseRequests',l.requestId).no))].join('、'),items}},'purchase',null,true);
+    const po=d.saveOrder({...ctx,body:{partyId:supplier.id,date:d.today(),expectedDate:needDates.length?(needDates[0]<d.today()?d.today():needDates[0]):'',remark:twD('来源采购申请 ')+[...new Set(links.map(l=>get('purchaseRequests',l.requestId).no))].join('、'),items}},'purchase',null,true);
     const full=get('purchases',po.id);if(warehouses.length)full.demandWh=warehouses[0];
     const duIds=[], duNames=[];
     for(const l of links){
