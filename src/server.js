@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.1.6';
+const VERSION = '3.0.6';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';

@@ -5,7 +5,7 @@
 
 ## 與原作者版本的差異
 
-本儲存庫（wartw/x.erp）是 [Zyc009234/x.erp](https://github.com/Zyc009234/x.erp) 的 fork，會持續同步原作者的更新（同步前先做資安檢查），**目前同步到原作者 v2.22.1**，差異如下。安裝包一律從本儲存庫的 [GitHub Releases](https://github.com/wartw/x.erp/releases) 下載；原作者的官網、線上演示與 FnDepot 應用源分發的是原版，不要混用。
+本儲存庫（wartw/x.erp）是 [Zyc009234/x.erp](https://github.com/Zyc009234/x.erp) 的 fork，會持續同步原作者的更新（同步前先做資安檢查），**目前同步到原作者 v3.0.6**（付費、雲端、AI 助手與遙測除外），差異如下。安裝包一律從本儲存庫的 [GitHub Releases](https://github.com/wartw/x.erp/releases) 下載；原作者的官網、線上演示與 FnDepot 應用源分發的是原版，不要混用。
 
 **語言**
 - 介面預設繁體中文（台灣用語），可切換簡體中文、English、Español；連網址列預覽、頁面載入瞬間也是繁體；README 與文件以繁體撰寫
