@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.0.6",
-  "publishedAt": "2026-12-23T15:25:40+08:00",
+  "publishedAt": "2026-12-23T15:25:56+08:00",
   "notes": [
     "移植原作者 v3.0.6 的功能（不含付費、雲端、AI 助手與遙測）",
     "採購：採購計劃核銷與執行看板、到貨核銷、分段運費、銷售單轉採購與到貨提醒",
@@ -13,6 +13,22 @@
     "升級前請先備份"
   ],
   "packages": {
+    "fnos": {
+      "version": "3.0.6",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6/xerp-3.0.6.fpk",
+      "sha256": "7b14552226c62f914ba734a705e6e2328f12053c9dcb4c86e0634de0ee8e224e",
+      "size": 2358998,
+      "file": "xerp-3.0.6.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "3.0.6",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6/xerp-3.0.6-windows-x64-setup.exe",
+      "sha256": "60bbd25f99b5b14974f726a096a7c4d2532f3fe3be8dc76875a0bedde510a8f9",
+      "size": 24865645,
+      "file": "xerp-3.0.6-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "3.0.6",
       "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6/xerp-3.0.6-android.apk",
@@ -30,6 +46,16 @@
       "file": "xerp-scanner-3.0.6-android.apk",
       "kind": "apk",
       "versionCode": 3000600
+    },
+    "docker": {
+      "version": "3.0.6",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:3.0.6",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v3.0.6/xerp-3.0.6-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v3.0.6/xerp-3.0.6-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
     }
   }
 }
