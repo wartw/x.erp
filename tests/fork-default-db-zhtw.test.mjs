@@ -22,8 +22,8 @@ test('zh-TW demo data: free-text Traditional, enums canonical', async t => {
   assert.equal(p1.unit, '個');
   // Customer c2: 蓝海贸易有限公司 → 藍海貿易有限公司
   assert.equal(byId(d.customers, 'c2').name, '藍海貿易有限公司');
-  // Supplier s1: 鼎盛电子供应链 → 鼎盛電子供應鏈
-  assert.equal(byId(d.suppliers, 's1').name, '鼎盛電子供應鏈');
+  // Supplier s1: 鼎盛电子供应链 → 鼎盛電子股份有限公司
+  assert.equal(byId(d.suppliers, 's1').name, '鼎盛電子股份有限公司');
   // Employee e1: name 林晓→林曉, dept 销售部→銷售部, position 销售总监→銷售總監 ; status enum stays
   const e1 = byId(d.employees, 'e1');
   assert.equal(e1.dept, '銷售部');

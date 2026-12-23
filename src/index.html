@@ -134,10 +134,12 @@ html.printing #printRoot{display:block;position:fixed;inset:0;background:#fff;z-
 .mb{margin-bottom:16px}
 .kpi{padding:18px 20px;display:flex;gap:14px;align-items:flex-start;min-width:0}
 .kpi>div{min-width:0;flex:1}
+.kpi>.kpi-ic{flex:0 0 44px}
 .kpi-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex-shrink:0}
 .kpi-ic svg.i{width:22px;height:22px}
 .kpi label{color:var(--muted);font-size:13px}
-.kpi .v{font-size:22px;font-weight:700;margin:2px 0;letter-spacing:-.01em;overflow-wrap:anywhere;word-break:break-word;line-height:1.25}
+.kpi{container-type:inline-size}
+.kpi .v{font-size:clamp(14px,8.8cqw,22px);font-weight:700;margin:2px 0;letter-spacing:-.01em;overflow-wrap:anywhere;word-break:break-word;line-height:1.25}
 .trend{font-size:12px;font-weight:500}
 .trend.up{color:var(--green)}.trend.down{color:var(--red)}.trend span{color:var(--muted);font-weight:400}
 .c-primary{background:var(--primary-soft);color:var(--primary)}.c-green{background:var(--green-soft);color:var(--green)}
@@ -637,7 +639,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.0.6</a> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.0.6.1</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -2234,7 +2236,7 @@ const ENT = {
     {n:'serial', l:'序列号管理', type:'select', opts:[['', '不启用'], ['1', '启用（一件一个号，出入库逐件登记）']]},
     {n:'isBundle', l:'固定套餐（销售按套餐报价，发货自动展开扣减 BOM 子商品库存）', type:'select', opts:[['', '普通商品'], ['1', '固定套餐（需配置 BOM 子商品）']]},
     {n:'udiDi', l:'UDI 产品标识 DI（选填，用于医疗器械 UDI 扫码入库）', ph:'例如 06901234567892', med:1},
-    {n:'regNo', l:'注册证号 / 备案号（选填，医疗器械等）', ph:'例如 国械注准2026xxxxxxx', span:1, med:1}, {n:'regHolder', l:'注册人 / 备案人（选填）', ph:'例如 某某医疗科技有限公司', med:1},
+    {n:'regNo', l:'注册证号 / 备案号（选填，医疗器械等）', ph:'例如 国械注准2026xxxxxxx', span:1, med:1}, {n:'regHolder', l:'注册人 / 备案人（选填）', ph:'例如 某某医疗器材股份有限公司', med:1},
     {n:'manufacturer', l:'生产厂家（选填）', span:1, med:1}, {n:'prodLicense', l:'生产许可证号（选填）', ph:'例如 苏食药监械生产许xxxx号', med:1}, {n:'regExp', l:'注册证有效期至（选填）', type:'date', med:1},
     {n:'firstStatus', l:'首营品种状态', type:'select', opts:[['', '不标记'], ['待审核', '首营待审核'], ['已通过', '首营已审核']], med:1},
     {n:'weight', l:'重量（kg / 每个基本单位，算运费用）', type:'number'}, {n:'volume', l:'体积（m³ / CBM，每个基本单位，船运分摊用；填包装尺寸可自动算）', type:'number', ph:'例如 0.009'}, {n:'size', l:'包装尺寸（厘米 长×宽×高，选填，算体积重）', ph:'例如 30×20×15', ship:1},
@@ -4044,9 +4046,9 @@ function docModal(dir, productId, type0, src, editDoc) {
     <label class="field"><span>使用部门 / 领用车间（选填）</span><input id="dUseDept" list="dUseDeptList" maxlength="60" placeholder="例如：一车间、维修班、行政部" value="${esc(pre ? (pre.useDept || '') : '')}"><datalist id="dUseDeptList">${[...new Set([...(db.departments || []), ...(db.stockDocs || []).map(x => x.useDept)].filter(Boolean))].map(u => `<option value="${esc(u)}">`).join('')}</datalist></label>
     ${dir === 'in' ? `<label class="field"><span>关联采购计划单号（选填，用于自动核销）</span><input id="dPlanNo" maxlength="64" placeholder="如 PR0001（留空按来源或唯一计划自动匹配）" value="${esc(pre ? (pre.planNo || '') : '')}"></label>` : ''}
     <label class="field"><span>${dir === 'out' ? '经手人 / 领用人' : '经手人'}</span><input id="dHandler" value="${esc(pre ? pre.handler : ME.name)}"></label>
-    <label class="field"><span>项目（选填）</span><input id="dProject" list="dProjList" maxlength="60" placeholder="例如：XX 小区装修、3 号工地，可按项目统计" value="${esc(pre ? pre.project || '' : '')}"><datalist id="dProjList">${projects().map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+    <label class="field"><span>项目（选填）</span><input id="dProject" list="dProjList" maxlength="60" placeholder="例如：XX 社区装修、3 号工地，可按项目统计" value="${esc(pre ? pre.project || '' : '')}"><datalist id="dProjList">${projects().map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
     ${multiWh() ? `<label class="field"><span>${dir === 'in' ? '入库' : '出库'}仓库 <i>*</i></span><select id="dWh">${whOpts(draft.wh)}</select></label>` : ''}
-    ${dir === 'out' ? `<label class="field span2"><span>收货地址${estOn ? '（填了自动估算运费）' : ''}</span><input id="dAddr" value="${esc(pre ? pre.address || '' : '')}" placeholder="省 市 区 详细地址；选了客户会自动带出"></label>` : ''}
+    ${dir === 'out' ? `<label class="field span2"><span>收货地址${estOn ? '（填了自动估算运费）' : ''}</span><input id="dAddr" value="${esc(pre ? pre.address || '' : '')}" placeholder="县市 区 详细地址；选了客户会自动带出"></label>` : ''}
   </div>
   <div class="line-head"><b>商品明细</b><span class="sub-t" style="margin-left:10px;margin-right:auto">可输入编码 / 条码 / 名称搜索，支持扫码枪录入后回车</span>${dir === 'in' ? '<input id="dUdiIn" class="select" style="width:200px" placeholder="扫/粘医疗 UDI 码回车入库">' : ''}<button class="btn sm" id="dPick">${ic('search')}选择商品</button><button class="btn sm" id="dAdd">${ic('plus')}添加一行</button></div>
   ${snCol ? `<div id="dSnBar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
@@ -4101,7 +4103,7 @@ function docModal(dir, productId, type0, src, editDoc) {
   const fillSource = id => {
     const o = id && byId(db[srcKind === 'sales' ? 'sales' : 'purchases'], id); draft.srcOrderId = o ? o.id : ''; draft.srcOrderKind = o ? srcKind : '';
     if (!o) {
-      draft.items.forEach(it => { delete it.sourceLine; delete it.sourceLineId; if (typeof it.note === 'string' && it.note.startsWith('来源订单 ')) it.note = ''; });
+      draft.items.forEach(it => { delete it.sourceLine; delete it.sourceLineId; if (typeof it.note === 'string' && /^(来源订单|\u4f86\u6e90\u8a02\u55ae) /.test(it.note)) it.note = ''; });
       return;
     }
     $('#dParty').value = partyName(srcKind, o);
@@ -5006,6 +5008,7 @@ function openPdfBytes(name, mime, data) {
   return saveFile(safeName, safeMime, data);
 }
 function saveFile(name, mime, data) {
+  name = typeof fileNameLang === 'function' ? fileNameLang(name) : name;
   if (NATIVE) {
     return NATIVE.saveFile(name, mime, bytesToBase64(data));
   }
@@ -7984,7 +7987,7 @@ async function downloadCatTemplate() {
     ['食品饮料', '饮品', '矿泉水', ''],
     ['日用百货', '清洁用品', '', ''],
     ['', '', '', '办公文具/书写工具'],
-  ];
+  ].map(r => r.map(sampleText));
   try {
     const X = await loadXLSX(), ws = X.utils.aoa_to_sheet([head, ...demo]), wb = X.utils.book_new();
     ws['!cols'] = [{ wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 28 }];
@@ -9229,11 +9232,17 @@ const DEMAND_HEADS = ['物料号', '物料编码', '物资编码', '商品编码
   '原需求数量', '原始需求数量', '计划月份', '月份', '需求月份', '需求单位', '申报单位', '计划上报车间', '需求部门', '申请部门', '部门', '车间', '参考供应商', '供应商描述', '供应商', '推荐供应商', '备注', '说明'];
 function importedHeaders(rows) {
   const norm = v => String(v ?? '').replace(/[\s*＊]/g, '').toLowerCase(), map = new Map(), lists = [IMPORT_COLS, DOC_IMPORT_COLS, WH_BIN_IMPORT_COLS].flatMap(L => L.flatMap(c => [c[1], ...(c[2] || [])]));
-  for (const h of [...lists, ...DEMAND_HEADS]) { const t = norm(uiDefault(h)); if (t !== norm(h) && !map.has(t)) map.set(t, h); }
-  if (!map.size) return rows;
-  const at = rows.slice(0, 10).findIndex(r => Array.isArray(r) && r.filter(c => map.has(norm(c))).length > 1);
-  return at < 0 ? rows : rows.map((r, k) => k === at ? r.map(c => map.get(norm(c)) ?? c) : r);
+  const heads = [...lists, ...DEMAND_HEADS], plain = new Set(heads.map(norm)), I = globalThis.XerpI18n;
+  for (const h of heads) { const t = norm(uiDefault(h)); if (t !== norm(h) && !map.has(t)) map.set(t, h); }
+  // Any other template: look the header up in the whole catalog. The header is the first row with two known cells.
+  const back = c => typeof c !== 'string' ? c : map.get(norm(c)) ?? (I?.source ? I.source(c) : c);
+  const seen = c => typeof c === 'string' && c.trim() !== '' && (map.has(norm(c)) || plain.has(norm(c)) || !!I?.known?.(c));
+  const at = rows.slice(0, 10).findIndex(r => Array.isArray(r) && r.filter(seen).length > 1);
+  return at < 0 ? rows : rows.map((r, k) => k === at ? r.map(back) : r);
 }
+// Sample text of the templates in the interface language; sample addresses stay in Traditional Chinese so they can be parsed.
+const sampleText = v => typeof v === 'string' && typeof uiDefault === 'function' ? uiDefault(v) : v;
+const SAMPLE_ADDR = '\u53f0\u5317\u5e02\u4fe1\u7fa9\u5340\u7bc4\u4f8b\u8def 100 \u865f', SAMPLE_ADDR2 = '\u53f0\u4e2d\u5e02\u897f\u5c6f\u5340\u7bc4\u4f8b\u8def 88 \u865f';
 function loadXLSX() {
   if (window.XLSX) return Promise.resolve(typeof sheetLang === 'function' ? sheetLang(window.XLSX) : window.XLSX);
   return new Promise((ok, bad) => {
@@ -9259,7 +9268,7 @@ async function readSheet(file) {
   if (/\.csv$/i.test(file.name)) {
     const buf = await file.arrayBuffer();
     let t = new TextDecoder('utf-8').decode(buf);
-    if (t.includes('�')) t = new TextDecoder('gbk').decode(buf);  // Excel 另存的 CSV 常是 GBK
+    if (t.includes('�')) t = new TextDecoder(db.settings?.dataTw ? 'big5' : 'gbk').decode(buf);  // Excel 另存的 CSV 常是 GBK
     return heads(parseCSV(t.replace(/^﻿/, '')));
   }
   const X = await loadXLSX(), wb = X.read(await file.arrayBuffer());
@@ -9283,7 +9292,7 @@ function sheetToRows(aoa) {
     .filter(([o]) => Object.values(o).some(v => v !== '' && v != null)).map(([o, n]) => ({...o, _row:n}));
 }
 async function downloadTemplate() {
-  const head = [...IMPORT_COLS.map(c => c[1]), ...customDefs().map(f => f.name)], demo = [['A1001', '示例商品一', '500ml', '示例品牌', '食品饮料', '瓶', 3.5, 6, 120, 20, '', '6901234567892', '箱=24/16901234567899', 0.55], ['A1002', '示例商品二', 'M10×30', '', '五金配件', '个', 0.2, 0.5, 1000, 200, '', '', '盒=100', 0.012]];
+  const head = [...IMPORT_COLS.map(c => c[1]), ...customDefs().map(f => f.name)], demo = [['A1001', '示例商品一', '500ml', '示例品牌', '食品饮料', '瓶', 3.5, 6, 120, 20, '', '6901234567892', '箱=24/16901234567899', 0.55], ['A1002', '示例商品二', 'M10×30', '', '五金配件', '个', 0.2, 0.5, 1000, 200, '', '', '盒=100', 0.012]].map(r => r.map(sampleText));
   try {
     const X = await loadXLSX(), ws = X.utils.aoa_to_sheet([head, ...demo]), wb = X.utils.book_new();
     ws['!cols'] = head.map(() => ({wch:12}));
@@ -9361,7 +9370,7 @@ const PARTY_COLS = {
 function partyImport(type) {
   const C = ENT[type], cols = PARTY_COLS[type].filter(([k]) => k !== 'licenseExp' || medOn());
   let rows = [];
-  const demo = cols.map(([k]) => k === 'name' ? (type === 'customers' ? '示例客户' : '示例供应商') : k === 'contact' ? '张三' : k === 'phone' ? '13800000000' : k === 'licenseExp' ? '2027-06-30' : '');
+  const demo = cols.map(([k]) => k === 'name' ? sampleText(type === 'customers' ? '示例客户' : '示例供应商') : k === 'contact' ? sampleText('王小明') : k === 'phone' ? '0912-345-678' : k === 'address' ? SAMPLE_ADDR : k === 'licenseExp' ? '2027-06-30' : '');
   openModal(`${modalHead('批量导入' + C.title)}<div class="m-body">
     <div class="note blue">按「名称 + 电话」查重，已存在的默认跳过，不会覆盖现有资料。许可证有效期请填 2027-06-30 这种格式。</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="piTpl">${ic('download')}下载模板</button><label class="btn primary">${ic('upload')}选择 Excel / CSV<input type="file" id="piFile" accept=".xlsx,.xls,.csv" hidden></label></div>
@@ -9387,7 +9396,7 @@ function partyImport(type) {
       }
     }
     const wb = XLSX.read(raw, { type: 'array', cellDates: true });
-    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+    const aoa = importedHeaders(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }));
     const norm = s => String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, '');
     const hi = aoa.findIndex(r => Array.isArray(r) && r.some(c => cols.some(([, l]) => norm(c) === norm(l))));
     if (hi < 0) { $('#piPrev').innerHTML = '<p class="neg">没找到表头，请用下载的模板格式</p>'; $('#piGo').disabled = true; return; }
@@ -9521,11 +9530,11 @@ async function docImportOpen() {
 async function downloadDocTemplate() {
   const head = DOC_IMPORT_COLS.map(c => c[1]);
   const oldDemo = [
-    ['RK-DEMO-001', today(), '入库', '采购入库', '', '示例供应商', '管理员', '', '', (db.products[0] || {}).sku || 'SKU1001', 10, (db.products[0] || {}).unit || '个', 5, '示例入库第一行'],
-    ['RK-DEMO-001', today(), '入库', '采购入库', '', '示例供应商', '管理员', '', '', (db.products[1] || {}).sku || 'SKU1002', 5, '个', 8, '同一张单第二行'],
-    ['CK-DEMO-001', today(), '出库', '领料出库', '', '生产部', '管理员', '', '', (db.products[0] || {}).sku || 'SKU1001', 2, (db.products[0] || {}).unit || '个', '', '示例出库'],
-    ['XS-DEMO-001', today(), '销售', '销售单', '', (db.customers[0] || {}).name || '示例客户', '管理员', '', '示例收货地址', (db.products[0] || {}).sku || 'SKU1001', 1, (db.products[0] || {}).unit || '个', 10, '示例销售单'],
-    ['CG-DEMO-001', today(), '采购', '采购单', '', (db.suppliers[0] || {}).name || '示例供应商', '管理员', '', '', (db.products[0] || {}).sku || 'SKU1001', 5, (db.products[0] || {}).unit || '个', 4, '示例采购单']
+    ['RK-DEMO-001', today(), '入库', '采购入库', '', sampleText('示例供应商'), sampleText('管理员'), '', '', (db.products[0] || {}).sku || 'SKU1001', 10, (db.products[0] || {}).unit || sampleText('个'), 5, sampleText('示例入库第一行')],
+    ['RK-DEMO-001', today(), '入库', '采购入库', '', sampleText('示例供应商'), sampleText('管理员'), '', '', (db.products[1] || {}).sku || 'SKU1002', 5, (db.products[1] || {}).unit || sampleText('个'), 8, sampleText('同一张单第二行')],
+    ['CK-DEMO-001', today(), '出库', '领料出库', '', sampleText('生产部'), sampleText('管理员'), '', '', (db.products[0] || {}).sku || 'SKU1001', 2, (db.products[0] || {}).unit || sampleText('个'), '', sampleText('示例出库')],
+    ['XS-DEMO-001', today(), '销售', '销售单', '', (db.customers[0] || {}).name || sampleText('示例客户'), sampleText('管理员'), '', SAMPLE_ADDR, (db.products[0] || {}).sku || 'SKU1001', 1, (db.products[0] || {}).unit || sampleText('个'), 10, sampleText('示例销售单')],
+    ['CG-DEMO-001', today(), '采购', '采购单', '', (db.suppliers[0] || {}).name || sampleText('示例供应商'), sampleText('管理员'), '', '', (db.products[0] || {}).sku || 'SKU1001', 5, (db.products[0] || {}).unit || sampleText('个'), 4, sampleText('示例采购单')]
   ];
   const oldKeys=['doc','date','dir','type','wh','party','handler','project','address','sku','qty','unit','price','remark'];
   const demo=oldDemo.map(row=>{const v=Object.fromEntries(oldKeys.map((k,i)=>[k,row[i]]));return DOC_IMPORT_COLS.map(([k])=>v[k]??'');});
@@ -9620,7 +9629,7 @@ async function ecommerceReadSheet(file){
       }
     });
   }
-  return rows;
+  return typeof importedHeaders==='function'?importedHeaders(rows):rows;
 }
 async function ecommerceReadFile(file,platform='taobao',profile){return ecommerceSheetToRows(await ecommerceReadSheet(file),platform,profile);}
 function ecommerceImageHeader(h){
@@ -10560,7 +10569,7 @@ async function purchasePlanBoardModal(){
         <div class="todo" style="cursor:default"><div><small>执行率（已转采购/计划）</small><b>${pct(k.executionRate)}</b><small>已转 ${k.convertedLines}/${k.totalLines} 项</small></div></div>
         <div class="todo" style="cursor:default"><div><small>到货率（采购到货/已转采购）</small><b>${pct(k.poArrivalRate)}</b><small>采购到货 ${num(k.totalPoArrivedQty ?? k.totalArrivedQty)} / 转采 ${num(k.totalAllocatedQty)}</small></div></div>
         <div class="todo" style="cursor:default"><div><small>计划完成率（估算封顶100%）</small><b>${pct(k.planCompletionRate)}</b>${co?`<small>计划 ${money(k.totalPlanAmount||0)} · 实收 ${money(k.totalActualAmount||0)}</small>`:''}</div></div>
-        <div class="todo" style="cursor:default"><div><small>种类率（全额到货SKU/总SKU）</small><b>${pct(k.kindCompletionRate)}</b><small>SKU全到 ${k.fullSkus ?? k.fullArrivedLines}/${k.totalSkus ?? k.totalLines} · 行全到 ${k.fullArrivedLines} · 部分 ${k.partialArrivedLines} · 未到 ${k.unarrivedLines} · 逾期 ${k.overdueLines}</small></div></div>
+        <div class="todo" style="cursor:default"><div><small>种类率（全额到货SKU/总SKU）</small><b>${pct(k.kindCompletionRate)}</b><small style="white-space:normal">SKU全到 ${k.fullSkus ?? k.fullArrivedLines}/${k.totalSkus ?? k.totalLines} · 行全到 ${k.fullArrivedLines} · 部分 ${k.partialArrivedLines} · 未到 ${k.unarrivedLines} · 逾期 ${k.overdueLines}</small></div></div>
       </div>`;
       const mTbl=byMonth.length?`<h4 style="margin:0 0 6px">逐月计划执行与到货矩阵</h4><div class="table-wrap"><table class="tbl compact"><thead><tr><th>计划月份</th><th class="num">计划项</th><th class="num">全到/部分/未到</th><th class="num">执行率</th><th class="num">到货率</th><th class="num">计划完成率</th><th class="num">种类率</th>${co?'<th class="num">计划/实收金额</th>':''}${allRecMonths.map(m=>`<th class="num">${esc(m)}到货</th>`).join('')}</tr></thead><tbody>${byMonth.map(r=>`<tr><td><b>${esc(r.key)}</b></td><td class="num">${r.totalLines}</td><td class="num">${r.fullArrivedLines} / ${r.partialArrivedLines} / ${r.unarrivedLines}</td><td class="num">${pct(r.executionRate)}</td><td class="num">${pct(r.poArrivalRate)}</td><td class="num"><b>${pct(r.planCompletionRate)}</b></td><td class="num">${pct(r.kindCompletionRate)}</td>${co?`<td class="num">${money(r.totalPlanAmount||0)}<div class="sub-t">${money(r.totalActualAmount||0)}</div></td>`:''}${allRecMonths.map(m=>`<td class="num">${r.arrivalMatrix?.[m]?num(r.arrivalMatrix[m]):'-'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="sub-t">当前筛选条件下暂无已批准采购计划</p>';
       const qDuTbl=(byQuarter.length||byDemandUnit.length)?`<div class="grid g2" style="gap:12px;margin-top:12px">
@@ -11965,15 +11974,15 @@ function exportPurchaseDetailCsv() {
   exportCSV('采购订单商品明细_' + today(), ['订单号', '日期', '供应商', '采购员', '商品编码', '商品名称', '规格', '数量', '单位', '单价', '行金额', '订单总额', '已付款', '状态', '备注'], rows);
 }
 function salesBatchImportModal() {
-  openModal(`${modalHead('批量导入销售订单（支持货品编号 / 69码 + 4级地址智能解析）')}<div class="m-body">
-    <p class="sub-t" style="margin:0 0 8px">支持 Excel / CSV 文件或直接从表格粘贴。列顺序或表头支持：<b>订单分组号(选填)、客户(选填)、收货人、电话、收货地址(单格自动解析省市区县)、货品编号或69码、数量、单价(选填)、日期(选填)、备注</b>。</p>
+  openModal(`${modalHead('批量导入销售订单（支持货品编号 / 条码 + 4级地址智能解析）')}<div class="m-body">
+    <p class="sub-t" style="margin:0 0 8px">支持 Excel / CSV 文件或直接从表格粘贴。列顺序或表头支持：<b>订单分组号(选填)、客户(选填)、收货人、电话、收货地址(单格自动解析省市区县)、货品编号或条码、数量、单价(选填)、日期(选填)、备注</b>。</p>
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
       <button class="btn sm" id="soImpTpl">${ic('download')}下载导入模板</button>
       <label class="btn sm primary">${ic('upload')}选择 Excel / CSV 文件<input type="file" id="soImpFile" accept=".xlsx,.xls,.csv" hidden></label>
     </div>
-    <textarea id="soImpText" rows="7" style="width:100%;font-family:monospace;font-size:12px" placeholder="也可直接从 Excel 复制多行粘贴到这里（制表符或逗号分隔），例如：&#10;货品编号,数量,单价,收货人,收货地址&#10;6901234567892,2,,张三 13800138000,广东省深圳市南山区科技园南区100号"></textarea>
+    <textarea id="soImpText" rows="7" style="width:100%;font-family:monospace;font-size:12px" placeholder="也可直接从 Excel 复制多行粘贴到这里（制表符或逗号分隔），例如：&#10;货品编号,数量,单价,收货人,收货地址&#10;4710000000014,2,,王小明,台北市信义区示例路100号"></textarea>
   </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="soImpGo">${ic('check')}开始导入</button></div>`, 'lg');
-  $('#soImpTpl').onclick = () => exportCSV('销售单批量导入模板', ['订单分组号', '客户', '收货人', '电话', '收货地址', '货品编号或69码', '数量', '单价', '日期', '备注'], [['SO-G1', '示例客户', '张三', '13800138000', '广东省深圳市南山区科技园南区100号', (db.products[0] && (db.products[0].barcode || db.products[0].sku)) || 'A1001', 2, '', today(), '代发示例']]);
+  $('#soImpTpl').onclick = () => exportCSV('销售单批量导入模板', ['订单分组号', '客户', '收货人', '电话', '收货地址', '货品编号或条码', '数量', '单价', '日期', '备注'], [['SO-G1', sampleText('示例客户'), sampleText('王小明'), '0912-345-678', SAMPLE_ADDR, (db.products[0] && (db.products[0].barcode || db.products[0].sku)) || 'A1001', 2, '', today(), sampleText('代发示例')]]);
   const parseAoa = aoa => {
     if (!aoa || aoa.length < 2) return [];
     const head = aoa[0].map(x => String(x || '').trim());
@@ -12008,7 +12017,7 @@ function salesBatchImportModal() {
       const lines = $('#soImpText').value.trim().split(/\r?\n/).filter(Boolean);
       if (lines.length < 2) return toast('请先选择文件或粘贴包含表头的订单行', 'error');
       const sep = lines[0].includes('\t') ? '\t' : ',';
-      rows=parseAoa(sep===','?parseCSV($('#soImpText').value.trim()):lines.map(l=>l.split(sep)));
+      rows=parseAoa(importedHeaders(sep===','?parseCSV($('#soImpText').value.trim()):lines.map(l=>l.split(sep))));
     }
     if (!rows.length) return toast('未解析到有效订单行', 'error');
     const btn=$('#soImpGo');if(btn.disabled)return;btn.disabled=true;
@@ -12069,7 +12078,7 @@ function shipBatchImportModal() {
     </div>
     <textarea id="shImpText" rows="6" style="width:100%;font-family:monospace;font-size:12px" placeholder="也可直接粘贴打单表格（含表头）..."></textarea>
   </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="shImpGo">${ic('check')}导入运单</button></div>`, 'lg');
-  $('#shImpTpl').onclick = () => exportCSV('物流运单批量导入模板', ['快递单号', '快递公司', '客户', '收件人', '电话', '收货地址', '重量', '日期', '备注'], [['SF1234567890', (db.carriers[0] && db.carriers[0].name) || '顺丰', '', '李四', '13900139000', '广东省深圳市福田区示例路88号', 1.5, today(), '代发']]);
+  $('#shImpTpl').onclick = () => exportCSV('物流运单批量导入模板', ['快递单号', '快递公司', '客户', '收件人', '电话', '收货地址', '重量', '日期', '备注'], [['TW1234567890', (db.carriers[0] && db.carriers[0].name) || sampleText('黑猫宅急便'), '', sampleText('陈美玲'), '0922-333-444', SAMPLE_ADDR2, 1.5, today(), sampleText('代发')]]);
   const parseAoa = aoa => {
     if (!aoa || aoa.length < 2) return [];
     const head = aoa[0].map(x => String(x || '').trim());
@@ -12095,7 +12104,7 @@ function shipBatchImportModal() {
       const lines = $('#shImpText').value.trim().split(/\r?\n/).filter(Boolean);
       if (lines.length < 2) return toast('请先选择文件或粘贴包含表头的运单行', 'error');
       const sep = lines[0].includes('\t') ? '\t' : ',';
-      rows = parseAoa(lines.map(l => l.split(sep).map(c => c.replace(/^"|"$/g, '').trim())));
+      rows = parseAoa(importedHeaders(lines.map(l => l.split(sep).map(c => c.replace(/^"|"$/g, '').trim()))));
     }
     if (!rows.length) return toast('未解析到有效运单', 'error');
     try { const r = await api('POST', '/api/shipments/import', { rows }); await reload(); closeModal(); render(); toast(`成功导入 ${r.count} 条运单`); }
@@ -12435,26 +12444,26 @@ const shipsOf = (type, id) => db.shipments.filter(s => s.srcType === type && s.s
 const shipText = (type, id) => shipsOf(type, id).map(s => carrierLabel(s.carrierId) + ' ' + s.trackNo).join('，');
 const shipFee = s => s.billFee != null ? s.billFee : s.estFee;  // 对过账的按账单金额，否则按估算
 const diffHtml = d => Math.abs(d) < 0.005 ? '<span class="sub-t">0</span>' : `<span class="${d > 0 ? 'neg' : 'pos'}">${d > 0 ? '+' : ''}${d.toFixed(2)}</span>`;
-const provOpts = (sel, blank = '按地址自动识别') => `<option value="">${blank}</option>` + (META.provinces || []).map(p => `<option ${p === sel ? 'selected' : ''}>${p}</option>`).join('');
+const provOpts = (sel, blank = '按地址自动识别') => `<option value="">${blank}</option>` + [...(sel && !(META.provinces || []).includes(sel) ? [sel] : []), ...(META.provinces || [])].map(p => `<option ${p === sel ? 'selected' : ''}>${p}</option>`).join('');
 // 收货信息智能解析：从粘贴文本中提取姓名、电话、省/市/区县和详细地址
 function parseSmartAddr(raw) {
   let s = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/[，,;；|]+/g, ' ').replace(/\s+/g, ' ').trim();
   const out = { name: '', phone: '', province: '', city: '', district: '', address: '' };
   if (!s) return out;
   // 提取手机号或固话
-  const telM = s.match(/(?:\+?86[- ]?)?(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}[-\s]?\d{7,8}(?:-\d{1,4})?)/);
+  const telM = s.match(/(?:\+?86[- ]?)?(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|09\d{2}[\s-]?\d{3}[\s-]?\d{3}|\(?0\d{1,2}\)?[-\s]?\d{3,4}[-\s]\d{4}(?:#\d{1,5})?|0\d{2,3}[-\s]?\d{7,8}(?:-\d{1,4})?)/);
   if (telM) {
     out.phone = telM[1].replace(/\s+/g, '');
     s = (s.slice(0, telM.index) + ' ' + s.slice(telM.index + telM[0].length)).trim();
   }
   // 清理常见标签前缀
-  s = s.replace(/(?:收件人|收货人|联系人|姓名|电话|手机号|手机|联系方式|收货地址|收件地址|详细地址|地址)\s*[:：]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/(?:收件人|收货人|联系人|姓名|电话|手机号|手机|联系方式|收货地址|收件地址|详细地址|地址|\u6536\u8ca8\u4eba|\u806f\u7d61\u4eba|\u96fb\u8a71|\u624b\u6a5f\u865f\u78bc|\u624b\u6a5f|\u6536\u8ca8\u5730\u5740|\u8a73\u7d30\u5730\u5740)\s*[:：]\s*/g, ' ').replace(/\s+/g, ' ').trim();
   const provs = META.provinces || ['北京','天津','上海','重庆','河北','山西','辽宁','吉林','黑龙江','江苏','浙江','安徽','福建','江西','山东','河南','湖北','湖南','广东','海南','四川','贵州','云南','陕西','甘肃','青海','内蒙古','广西','西藏','宁夏','新疆'];
   const tokens = s.split(' ').filter(Boolean);
   let addrIdx = -1;
   for (let i = 0; i < tokens.length; i++) {
     const tk = tokens[i];
-    if (provs.some(p => tk.startsWith(p)) || /[省市区县镇乡路街道号巷弄村组幢栋楼室]/.test(tk)) { addrIdx = i; break; }
+    if (provs.some(p => tk.startsWith(p)) || /[省市区县镇乡路街道号巷弄村组幢栋楼室\u7e23\u5340\u93ae\u9109\u865f\u6a13]/.test(tk)) { addrIdx = i; break; }
   }
   let nameTokens = [], addrTokens = [];
   if (addrIdx >= 0) {
@@ -12463,7 +12472,7 @@ function parseSmartAddr(raw) {
     // 如果末尾还有一个短中文姓名（地址在前、姓名在后）
     if (!nameTokens.length && addrTokens.length > 1) {
       const last = addrTokens[addrTokens.length - 1];
-      if (/^[\u4e00-\u9fa5]{2,4}$/.test(last) && !/[省市区县镇乡路街道号楼室]/.test(last)) {
+      if (/^[\u4e00-\u9fa5]{2,4}$/.test(last) && !/[省市区县镇乡路街道号楼室\u7e23\u5340\u93ae\u9109\u865f\u6a13]/.test(last)) {
         nameTokens = [addrTokens.pop()];
       }
     }
@@ -12479,7 +12488,7 @@ function parseSmartAddr(raw) {
     for (const p of provs) {
       if (out.address.includes(p)) { out.province = p; break; }
     }
-    const cm = out.address.match(/([\u4e00-\u9fa5]{2,8}(?:市|自治州|地区|盟))/);
+    const cm = out.address.match(/([\u4e00-\u9fa5]{2,8}(?:市|自治州|地区|盟|\u7e23))/);
     if (cm) out.city = cm[1];
     const dm = out.address.match(/([\u4e00-\u9fa5]{2,8}(?:区|县|旗|市辖区))/);
     if (dm && dm[1] !== out.city) out.district = dm[1];
@@ -12733,13 +12742,13 @@ function shipModal(o = {}) {
   openModal(`${modalHead(edit ? '修改运单 · ' + esc(edit.trackNo) : '登记快递运单')}<div class="m-body">
     ${src ? `<p class="sub-t" style="margin-bottom:12px">来源单据 <b>${esc(src.no)}</b>${src.party ? ' · ' + esc(src.party) : ''}${edit ? '' : ' · 没称重时按单据商品的重量估算'}</p>` : ''}
     <div style="display:flex;gap:8px;align-items:center;padding:8px 12px;margin-bottom:12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
-      <input id="sPaste" class="select" style="flex:1" placeholder="粘贴收件人 + 电话 + 省市区详细地址，一键智能识别填充">
+      <input id="sPaste" class="select" style="flex:1" placeholder="粘贴收件人 + 电话 + 县市区详细地址，一键智能识别填充">
       <button type="button" class="btn sm" id="sParse">智能识别</button>
     </div>
     <div class="form-grid">
       <label class="field"><span>关联客户（选填，便于按客户月结对账）</span><select id="sCustId"><option value="">不关联客户</option>${db.customers.map(c => `<option value="${c.id}" ${c.id === initCustId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
       <label class="field"><span>收件省份</span><select id="sProv">${provOpts(edit ? edit.province : o.province || '')}</select></label>
-      <label class="field span2"><span>收件地址</span><input id="sAddr" value="${esc(edit ? edit.address : o.address || (src && src.address) || '')}" placeholder="省 市 区 详细地址（用来识别省份）"></label>
+      <label class="field span2"><span>收件地址</span><input id="sAddr" value="${esc(edit ? edit.address : o.address || (src && src.address) || '')}" placeholder="县市 区 详细地址（用来识别县市）"></label>
       <label class="field"><span>收件人 / 单位</span><input id="sParty" value="${esc(edit ? edit.party || '' : o.party || (src && src.party) || '')}"></label>
       <label class="field"><span>收件电话${eo ? '（电子面单必填）' : ''}</span><input id="sTel" value="${esc(edit ? edit.mobile || '' : o.mobile || (src && src.mobile) || '')}"></label>
       <label class="field"><span>保价金额 ${globalThis.curSym?.()??'¥'}（选填）</span><input id="sDecl" type="number" step="any" min="0" value="${edit && edit.declared ? edit.declared : ''}"></label>
@@ -12867,7 +12876,7 @@ function shipResolve(id) {
 // 运费试算：不登记，只看各家快递的价格
 function shipCalc() {
   openModal(`${modalHead('运费试算')}<div class="m-body"><div class="form-grid">
-    <label class="field span2"><span>收件地址</span><input id="qAddr" placeholder="例如 浙江省杭州市西湖区…，或只写「杭州」"></label>
+    <label class="field span2"><span>收件地址</span><input id="qAddr" placeholder="例如 台北市信义区…，或只写「台北」"></label>
     <label class="field"><span>收件省份</span><select id="qProv">${provOpts('')}</select></label>
     <label class="field"><span>包裹重量 kg</span><input id="qW" type="number" step="any" min="0" value="1"></label>
     <label class="field"><span>保价金额 ${globalThis.curSym?.()??'¥'}（选填）</span><input id="qDecl" type="number" step="any" min="0"></label></div>
@@ -12901,14 +12910,14 @@ const parseBands = t => String(t || '').split(/[\s,，;；]+/).filter(Boolean).m
 const blankZone = (name, provinces = []) => ({name, provinces, first:1, firstFee:'', addStep:1, addFee:'', bands:[], extra:0, min:0});
 function carrierEdit(id) {
   const c = id ? byId(db.carriers, id) : null;
-  const d = c ? JSON.parse(JSON.stringify(c)) : {name:'', code:'', enabled:true, step:0.1, volDiv:8000, pack:0.1, insureRate:0, insureMin:0, tol:0.5, remark:'', zones:[blankZone('江浙沪', ['上海', '江苏', '浙江']), blankZone('其余省份')]};
+  const d = c ? JSON.parse(JSON.stringify(c)) : {name:'', code:'', enabled:true, step:0.1, volDiv:db.settings?.dataTw ? 6000 : 8000, pack:0.1, insureRate:0, insureMin:0, tol:0.5, remark:'', zones:db.settings?.dataTw ? [blankZone(uiDefault('离岛'), (META.regions || {})['\u96e2\u5cf6'] || []), blankZone(uiDefault('其余县市'))] : [blankZone('江浙沪', ['上海', '江苏', '浙江']), blankZone('其余省份')]};
   d.zones.forEach(z => { z.bandsText = z.bands.map(b => b.upTo + '=' + b.fee).join(' '); });
   let open = -1;
   const opt = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${+cur === v ? 'selected' : ''}>${l}</option>`).join('');
   const inp = (idn, label, v, extra = '') => `<label class="field"><span>${label}</span><input id="${idn}" value="${esc(v ?? '')}" ${extra}></label>`;
   openModal(`${modalHead((c ? '编辑' : '新增') + '快递公司 / 报价')}<div class="m-body">
     <div class="form-grid fg4">
-      ${inp('cName', '名称 <i>*</i>', d.name, 'placeholder="如 中通快递"')}${inp('cCode', '快递鸟编码（面单 / 轨迹用）', d.code, 'placeholder="如 ZTO" list="kdnCodes"')}<datalist id="kdnCodes">${KDN_CODES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</datalist>
+      ${inp('cName', '名称 <i>*</i>', d.name, 'placeholder="如 黑猫宅急便"')}${cnOn() ? inp('cCode', '快递鸟编码（面单 / 轨迹用）', d.code, 'placeholder="如 ZTO" list="kdnCodes"') : inp('cCode', '代码（选填）', d.code, 'placeholder="HCT"')}<datalist id="kdnCodes">${KDN_CODES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</datalist>
       <label class="field"><span>计费重量进位</span><select id="cStep">${opt([[0, '不进位'], [0.01, '0.01kg'], [0.1, '0.1kg'], [0.5, '0.5kg'], [1, '1kg（不足 1kg 按 1kg）']], d.step)}</select></label>
       <label class="field"><span>抛比（体积重 = 长×宽×高 ÷ 抛比）</span><select id="cVol">${opt([[0, '不计体积重'], [5000, '5000'], [6000, '6000'], [8000, '8000'], [12000, '12000']], d.volDiv)}</select></label>
       ${inp('cPack', '包材重量 kg（估重时加上）', d.pack, 'type="number" step="any" min="0"')}${inp('cIns', '保价费率 %', d.insureRate, 'type="number" step="any" min="0"')}
@@ -12916,7 +12925,7 @@ function carrierEdit(id) {
       <label class="field sp3"><span>备注</span><input id="cRemark" value="${esc(d.remark || '')}"></label>
       <div class="field"><span>状态</span><label class="chk" style="padding-top:8px"><input type="checkbox" id="cOn" ${d.enabled ? 'checked' : ''}>启用</label></div>
     </div>
-    <details style="margin-top:14px" ${d.eo && d.eo.customerName ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">电子面单账号（快递鸟下单用，找发货网点开通）</summary>
+    <details style="margin-top:14px${cnOn() ? '' : ';display:none'}" ${d.eo && d.eo.customerName ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">电子面单账号（快递鸟下单用，找发货网点开通）</summary>
       <div class="form-grid fg4" style="margin-top:10px">
         ${inp('eoName', '客户号 CustomerName', (d.eo || {}).customerName)}${inp('eoPwd', '密码 CustomerPwd', '', `type="password" autocomplete="new-password" placeholder="${(d.eo || {}).pwdSet ? '已保存，不改请留空' : '网点给的密码'}"`)}
         ${inp('eoMonth', '月结号 MonthCode', (d.eo || {}).monthCode)}${inp('eoSite', '网点编码 SendSite', (d.eo || {}).sendSite)}
@@ -12994,12 +13003,14 @@ function pickSheet(fn) {
 }
 async function rateTemplate() {
   const head = ['省份', '首重重量kg', '首重价格', '续重价格(每kg)', '附加费'];
-  const demo = [['上海、江苏、浙江', 1, 3, 1, ''], ['安徽、福建、江西、山东、河南、湖北、湖南、广东、北京、天津、河北', 1, 4, 2, ''], ['其余', 1, 5, 3, ''], ['新疆、西藏', 1, 15, 12, '']];
+  // Fork: Taiwan sample rates; county names come from the server so they can be read back.
+  const tw = db.settings?.dataTw, R = Object.values(META.regions || {}), rest = tw ? '\u5176\u9918' : '其余', north = (R[0] || []).join('\u3001'), isles = (R[4] || []).join('\u3001');
+  const demo = tw ? [[north, 1, 80, 20, ''], [rest, 1, 100, 25, ''], [isles, 1, 150, 40, '']] : [['上海、江苏、浙江', 1, 3, 1, ''], ['安徽、福建、江西、山东、河南、湖北、湖南、广东、北京、天津、河北', 1, 4, 2, ''], ['其余', 1, 5, 3, ''], ['新疆、西藏', 1, 15, 12, '']];
   try {
     const X = await loadXLSX(), wb = X.utils.book_new(), ws = X.utils.aoa_to_sheet([head, ...demo]);
     ws['!cols'] = [{wch:50}, {wch:12}, {wch:10}, {wch:16}, {wch:10}];
     X.utils.book_append_sheet(wb, ws, '首重续重');
-    const ws2 = X.utils.aoa_to_sheet([['省份', '0.5kg', '1kg', '2kg', '3kg', '续重价格(每kg)'], ['上海、江苏、浙江', 2.8, 3.2, 4, 5, 1], ['其余', 4, 5, 7.5, 10, 3], ['新疆、西藏', 12, 15, 27, 39, 12]]);
+    const ws2 = X.utils.aoa_to_sheet([['省份', '0.5kg', '1kg', '2kg', '3kg', '续重价格(每kg)'], ...(tw ? [[north, 70, 80, 100, 120, 20], [rest, 80, 100, 125, 150, 25], [isles, 130, 150, 190, 230, 40]] : [['上海、江苏、浙江', 2.8, 3.2, 4, 5, 1], ['其余', 4, 5, 7.5, 10, 3], ['新疆、西藏', 12, 15, 27, 39, 12]])]);
     ws2['!cols'] = [{wch:50}, {wch:8}, {wch:8}, {wch:8}, {wch:8}, {wch:16}];
     X.utils.book_append_sheet(wb, ws2, '重量段（任选一种）');
     if (NATIVE) saveFile('快递报价模板.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', X.write(wb, {type:'array', bookType:'xlsx'}));
@@ -13024,13 +13035,13 @@ function parseRateSheet(aoa) {
     else if (nums.length && /kg|公斤|千克|^[\d.\-~≤<＜（(]/i.test(h)) cols.push({i, k:'band', upTo:nums[nums.length - 1]});
   });
   if (!cols.some(c => c.k === 'band' || c.k === 'firstFee')) throw new Error('没认出价格列：需要「首重价格 / 续重价格」或「0.5kg / 1kg / 2kg」这样的重量段列');
-  const val = v => { if (v === '' || v == null) return null; const n = +String(v).replace(/[¥元,，\s]/g, ''); return Number.isFinite(n) ? n : NaN; };
+  const val = v => { if (v === '' || v == null) return null; const n = +String(v).replace(/NT\$|[¥元,，\s]/g, ''); return Number.isFinite(n) ? n : NaN; };
   const groups = new Map(), errs = [];
   aoa.slice(hi + 1).forEach((r, j) => {
     const cell = String(r[pc] ?? '').trim(); if (!cell) return;
     const line = hi + 2 + j, z = {first:1, firstFee:'', addStep:1, addFee:'', bands:[], extra:0, min:0};
-    const rest = /^(其他|其余|其它|全国|默认)/.test(cell);
-    const ps = rest ? [] : cell.split(/[、,，\/\s;；]+/).filter(Boolean).map(x => (META.provinces || []).find(p => x.startsWith(p)) || (errs.push(`第 ${line} 行：认不出省份「${x}」`), null)).filter(Boolean);
+    const rest = /^(其他|其余|其它|全国|默认|\u5176\u9918|\u5168\u570b|\u9810\u8a2d)/.test(cell);
+    const ps = rest ? [] : cell.split(/[、,，\/\s;；]+/).filter(Boolean).map(x => (META.provinces || []).find(p => x.replace(/\u81fa/g, '\u53f0').startsWith(p)) || (errs.push(`第 ${line} 行：认不出省份「${x}」`), null)).filter(Boolean);
     for (const c of cols) {
       const v = val(r[c.i]); if (v == null) continue;
       if (Number.isNaN(v) || v < 0) { errs.push(`第 ${line} 行：「${aoa[hi][c.i]}」不是数字`); continue; }
@@ -13044,7 +13055,7 @@ function parseRateSheet(aoa) {
   });
   if (errs.length) throw new Error(errs.slice(0, 8).join('；'));
   if (!groups.size) throw new Error('表格里没有报价行');
-  return [...groups.values()].map((g, n) => ({name:g.rest ? '其余省份' : g.provinces.length > 3 ? g.provinces.slice(0, 3).join('') + '等' : g.provinces.join('') || '分区' + (n + 1),
+  return [...groups.values()].map((g, n) => ({name:g.rest ? (db.settings?.dataTw ? uiDefault('其余县市') : '其余省份') : g.provinces.length > 3 ? g.provinces.slice(0, 3).join('') + '等' : g.provinces.join('') || '分区' + (n + 1),
     provinces:[...new Set(g.provinces)], first:g.first, firstFee:g.firstFee, addStep:g.addStep, addFee:g.addFee, bands:g.bands, extra:g.extra, min:g.min}));
 }
 
@@ -13317,7 +13328,7 @@ function priceImport(type) {
 }
 async function priceTpl(type) {
   const who = type === 'customers' ? '客户' : '供应商', p = db.products[0], q = db.products[1];
-  const head = [who + '名称', '商品编码', '专属价'], demo = [[(db[type][0] || {}).name || '示例' + who, p ? p.sku : 'A1001', 5.5], [(db[type][0] || {}).name || '示例' + who, q ? q.sku : 'A1002', 12]];
+  const head = [who + '名称', '商品编码', '专属价'], demo = [[(db[type][0] || {}).name || sampleText('示例' + who), p ? p.sku : 'A1001', 5.5], [(db[type][0] || {}).name || sampleText('示例' + who), q ? q.sku : 'A1002', 12]];
   try {
     const X = await loadXLSX(), ws = X.utils.aoa_to_sheet([head, ...demo]), wb = X.utils.book_new();
     ws['!cols'] = [{wch:20}, {wch:16}, {wch:10}];
@@ -13376,7 +13387,7 @@ function partyPaymentView(type, id) {
       <label class="field"><span>金额 <i>*</i></span><input id="ppAmount" type="number" min="0.01" step="0.01" placeholder="0.00"></label>
       <label class="field"><span>资金账户</span><select id="ppAccount">${acctOpts().map(([v,l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label>
       <label class="field span2"><span>关联订单（选填）</span><select id="ppOrder"><option value="">不关联，记未核销往来款</option>${open.map(o => `<option value="${o.id}">${o.no} · ${o.date} · 待${C.payWord} ${money(unpaidOf(kind, o))}</option>`).join('')}</select></label>
-      <label class="field span2"><span>备注</span><input id="ppNote" maxlength="200" placeholder="例如：微信转账、银行回单号"></label>
+      <label class="field span2"><span>备注</span><input id="ppNote" maxlength="200" placeholder="例如：转账后五码、银行回单号"></label>
     </div><div style="margin-top:10px;text-align:right"><button class="btn primary" id="ppAdd">${ic('check')}登记${isC ? '收款' : '付款'}</button></div></div></div>
     ${open.length > 1 ? `<div class="card" style="margin-bottom:14px"><div class="card-head"><h3>合并${isC ? '收款' : '付款'}</h3><span class="sub-t">勾选多张未结清的单，一次${isC ? '收款' : '付款'}自动分摊</span></div><div class="card-body">
       <div style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto" id="ppOpenList">
@@ -15970,7 +15981,7 @@ function repairView(id) {
       url,
       `感谢您的信任与支持，如有疑问欢迎随时联系我们！`
     ].join('\n');
-    try { await navigator.clipboard.writeText(shareText); toast('已复制客户进度文案与链接，可直接发微信给客户'); }
+    try { await navigator.clipboard.writeText(shareText); toast('已复制客户进度文案与链接，可直接发给客户'); }
     catch (e) { prompt('请复制以下内容发送给客户查看维修进度：', shareText); }
   };
   if ($('#rpAddPart')) $('#rpAddPart').onclick = async () => {
@@ -16511,7 +16522,7 @@ function pageEngJobs() {
   $('#engAddBtn').onclick = () => {
     const items = [], labors = [{ name:'施工人工', days:1, rate:300, amount:300 }], miscs = [];
     openModal(`${modalHead('新建工程结算单')}<div class="m-body"><div class="form-grid">
-      <label class="field"><span>工程名称 <i>*</i></span><input id="egName" placeholder="如：XX小区水电改造工程"></label>
+      <label class="field"><span>工程名称 <i>*</i></span><input id="egName" placeholder="如：XX社区水电改造工程"></label>
       <label class="field"><span>客户</span><select id="egCust"><option value="">-- 选择客户（选填） --</option>${db.customers.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
       <label class="field"><span>日期</span><input type="date" id="egDate" value="${today()}"></label>
       ${multiWh() ? `<label class="field"><span>出库仓库</span><select id="egWh">${whOpts(META.defaultWh)}</select></label>` : ''}
@@ -16800,7 +16811,7 @@ const finCats = type => [...new Set([...FIN_CATS[type], ...db.finance.filter(f =
 function acctEdit(id) {
   const a = typeof id === 'string' ? byId(db.accounts, id) : null;
   formModal({title:a ? '编辑资金账户' : '新增资金账户', data:a ? {...a, off:a.off ? '1' : ''} : {kind:'银行转账', opening:0},
-    fields:[{n:'name', l:'账户名称', req:1, ph:'如：工商银行对公户、老板微信'}, {n:'kind', l:'类型', type:'select', opts:METHODS().map(m => [m, m === '银行转账' ? '银行账户' : m])},
+    fields:[{n:'name', l:'账户名称', req:1, ph:'如：台湾银行公司户、零用金'}, {n:'kind', l:'类型', type:'select', opts:METHODS().map(m => [m, m === '银行转账' ? '银行账户' : m])},
       {n:'no', l:'账号 / 卡号', ph:'选填'}, {n:'opening', l:'期初余额（元）', type:'number'},
       ...(a ? [{n:'off', l:'状态', type:'select', opts:[['', '启用'], ['1', '停用']]}] : []), {n:'remark', l:'备注', span:1}],
     onSubmit:v => mutate(a ? 'PUT' : 'POST', '/api/accounts' + (a ? '/' + a.id : ''), v, a ? '账户已更新' : '账户已新增：' + v.name)});
@@ -16809,7 +16820,7 @@ function acctTransfer() {
   const opts = acctOpts();
   if (opts.length < 2) return toast('转账需要至少两个启用的账户', 'error');
   formModal({title:'账户转账', okText:'确认转账', data:{from:opts[0][0], to:opts[1][0], date:today()},
-    fields:[{n:'from', l:'转出账户', type:'select', opts}, {n:'to', l:'转入账户', type:'select', opts}, {n:'amount', l:'金额（元）', type:'number', req:1}, {n:'date', l:'日期', type:'date', req:1}, {n:'note', l:'备注', span:1, ph:'如：取现、微信提现到银行卡'}],
+    fields:[{n:'from', l:'转出账户', type:'select', opts}, {n:'to', l:'转入账户', type:'select', opts}, {n:'amount', l:'金额（元）', type:'number', req:1}, {n:'date', l:'日期', type:'date', req:1}, {n:'note', l:'备注', span:1, ph:'如：提款、存入银行'}],
     onSubmit:v => {
       if (v.from === v.to) return toast('转出和转入账户不能相同', 'error');
       if (v.amount <= 0) return toast('金额必须大于 0', 'error');
@@ -17063,8 +17074,8 @@ function empTpl() {
   loadXLSX().then(X => {
     const head = ['工号', '姓名', '性别', '部门', '职位', '手机号', '身份证号', '月薪', '入职日期', '状态'];
     const demo = [
-      ['E2001', '张三', '男', '销售部', '销售专员', '13800000000', '110101199001011234', '6000', today(), '在职'],
-      ['', '李四', '女', '财务部', '会计', '13900000000', '', '7000', today(), '试用期'],
+      ['E2001', '王小明', '男', '销售部', '销售专员', '0912-345-678', 'A123456789', '36000', today(), '在职'].map(sampleText),
+      ['', '陈美玲', '女', '财务部', '会计', '0922-333-444', '', '42000', today(), '试用期'].map(sampleText),
     ];
     const ws = X.utils.aoa_to_sheet([head, ...demo]), wb = X.utils.book_new();
     X.utils.book_append_sheet(wb, ws, '员工');
@@ -17475,7 +17486,7 @@ function pageEmployees() {
           </div>
           ${repSummary ? `<div style="padding:6px 10px;margin-bottom:8px;border-radius:6px;background:var(--panel2);font-size:12px"><b>临工代表统一领薪汇总：</b>${repSummary}</div>` : ''}
           <div class="table-wrap"><table class="tbl compact"><thead><tr><th>姓名</th><th>证件号</th><th>状态 / 计薪 / 项目</th><th>开户行 / 卡号</th><th class="num">出勤天</th><th class="num">基本薪资</th><th class="num">加班</th><th class="num">奖金</th><th class="num">维修提成</th><th class="num">罚款</th><th class="num">实发工资</th><th>备注（代领/代发）</th></tr></thead><tbody>
-            ${(p.items || []).map(i => { const idc = i.idCard ? maskIdCard(i.idCard) : '未留存'; return `<tr><td><b>${esc(i.empName)}</b></td><td><span class="sub-t">${esc(idc || '-')}</span></td><td>${badge(i.status)}${i.payType === '日薪' ? ' ' + badge('日薪', 'purple plain') : ''}${i.tempRep ? ` <span class="sub-t">代:${esc(i.tempRep)}</span>` : ''}${i.project ? ` <span class="badge blue plain">${esc(i.project)}</span>` : ''}</td><td><span class="sub-t">${esc([i.bankName, i.bankAccount].filter(Boolean).join(' ') || '-')}</span></td><td class="num">${i.days}</td><td class="num">${prMoney(i.basePay, cur)}</td><td class="num">${prMoney(i.overtime, cur)}</td><td class="num pos">${prMoney(i.bonus, cur)}</td><td class="num pos">${prMoney(i.commission || 0, cur)}</td><td class="num neg">${prMoney(i.fine, cur)}</td><td class="num"><b>${prMoney(i.netPay, cur)}</b></td><td><input data-pr-note="${p.id}|${esc(i.empId)}" value="${esc(i.note || '')}" placeholder="如：张三代领" style="min-width:120px;height:26px;padding:0 6px"></td></tr>`; }).join('')}
+            ${(p.items || []).map(i => { const idc = i.idCard ? maskIdCard(i.idCard) : '未留存'; return `<tr><td><b>${esc(i.empName)}</b></td><td><span class="sub-t">${esc(idc || '-')}</span></td><td>${badge(i.status)}${i.payType === '日薪' ? ' ' + badge('日薪', 'purple plain') : ''}${i.tempRep ? ` <span class="sub-t">代:${esc(i.tempRep)}</span>` : ''}${i.project ? ` <span class="badge blue plain">${esc(i.project)}</span>` : ''}</td><td><span class="sub-t">${esc([i.bankName, i.bankAccount].filter(Boolean).join(' ') || '-')}</span></td><td class="num">${i.days}</td><td class="num">${prMoney(i.basePay, cur)}</td><td class="num">${prMoney(i.overtime, cur)}</td><td class="num pos">${prMoney(i.bonus, cur)}</td><td class="num pos">${prMoney(i.commission || 0, cur)}</td><td class="num neg">${prMoney(i.fine, cur)}</td><td class="num"><b>${prMoney(i.netPay, cur)}</b></td><td><input data-pr-note="${p.id}|${esc(i.empId)}" value="${esc(i.note || '')}" placeholder="如：王小明代领" style="min-width:120px;height:26px;padding:0 6px"></td></tr>`; }).join('')}
           </tbody></table></div></div>`;
       }).join('') : '<div class="empty">还没有生成工资表，请在右上角选择周期并点击「生成 / 刷新工资表」</div>'}
     </div></div>`;
@@ -18010,7 +18021,7 @@ async function companiesPage(body) {
   body.innerHTML = `<div class="card"><div class="card-head"><h3>公司管理</h3><span class="sub-t">每家公司独立数据库，顶部可随时切换</span><button class="btn sm" id="coBatchBtn" style="margin-left:auto">${ic('users')}批量分配员工账套权限</button></div><div class="card-body">
     <div id="coList">加载中…</div>
     <h4 style="margin:18px 0 10px">新建公司</h4>
-    <div class="form-grid"><label class="field"><span>公司名称</span><input id="coName" placeholder="例如 广州分公司"></label>
+    <div class="form-grid"><label class="field"><span>公司名称</span><input id="coName" placeholder="例如 台中分公司"></label>
       <label class="field"><span>公司编码（字母 / 数字）</span><input id="coCode" placeholder="例如 gz"></label></div>
     <div style="text-align:right"><button class="btn primary" id="coAdd">${ic('plus')}新建公司</button></div>
     <p class="sub-t" style="margin-top:10px">新建后会生成一套独立数据库和备份目录，当前账号自动成为该公司管理员，商品、客户等数据互不影响。</p></div></div>`;
@@ -18036,7 +18047,7 @@ async function companiesPage(body) {
       formModal({
         title: `修改账套名称（${esc(code)}）`,
         data: { name: oldName },
-        fields: [{ n: 'name', l: '公司 / 账套名称', req: 1, ph: '例如：总公司、某某贸易有限公司' }],
+        fields: [{ n: 'name', l: '公司 / 账套名称', req: 1, ph: '例如：总公司、某某贸易股份有限公司' }],
         onSubmit: async v => {
           const name = String(v.name || '').trim();
           if (!name) return toast('公司名称不能为空', 'error');
@@ -18410,8 +18421,8 @@ function pageSettings() {
 /* ---------- 打印模板设置 ---------- */
 // 预览用最近一张该类单据；还没有单据时用前几个商品拼一张示例
 function sampleDoc(kind) {
-  if(kind==='eng')return (db.engJobs || [])[0] || {no:'GC示例001',name:'示例工程',date:today(),wh:META.defaultWh,partyName:'张三',creator:ME.name,status:'施工中',items:[],labors:[{name:'安装人工',days:2,rate:300,amount:600,note:'现场安装'}],miscs:[{name:'运输费',amount:100}],matTotal:0,laborTotal:600,miscTotal:100,totalAmount:700,discount:20,paid:300,note:'工程结算打印样张'};
-  if(kind==='repair')return (db.repairOrders || [])[0] || {no:'WX示例001',date:today(),status:'维修中',customerName:'张三',phone:'13800000000',deviceName:'激光打印机',deviceModel:'M1005',serialNo:'SN123456',faultDesc:'卡纸/不开机',diagnosis:'更换电源板',technician:ME.name,creator:ME.name,parts:[{name:'电源板',unit:'块',qty:1,price:120,amount:120,warranty:'一年'}],serviceItems:[{name:'上门检测维修',amount:80,warranty:'保修三个月',note:''}],totalAmount:200,paid:0};
+  if(kind==='eng')return (db.engJobs || [])[0] || {no:'GC示例001',name:'示例工程',date:today(),wh:META.defaultWh,partyName:'王小明',creator:ME.name,status:'施工中',items:[],labors:[{name:'安装人工',days:2,rate:300,amount:600,note:'现场安装'}],miscs:[{name:'运输费',amount:100}],matTotal:0,laborTotal:600,miscTotal:100,totalAmount:700,discount:20,paid:300,note:'工程结算打印样张'};
+  if(kind==='repair')return (db.repairOrders || [])[0] || {no:'WX示例001',date:today(),status:'维修中',customerName:'王小明',phone:'0912-345-678',deviceName:'激光打印机',deviceModel:'M1005',serialNo:'SN123456',faultDesc:'卡纸/不开机',diagnosis:'更换电源板',technician:ME.name,creator:ME.name,parts:[{name:'电源板',unit:'块',qty:1,price:120,amount:120,warranty:'一年'}],serviceItems:[{name:'上门检测维修',amount:80,warranty:'保修三个月',note:''}],totalAmount:200,paid:0};
   if (kind === 'expense') {
     return (db.expenses && db.expenses[0]) || { no:'BX示例001', date:today(), applicant:ME.name, dept:ME.dept || '销售部', reason:'出差交通及客户招待', amount:680,
       lines:[{category:'差旅', note:'往返高铁票', amount:420}, {category:'招待费', note:'客户工作餐', amount:260}], status:'已批准', approver:'审批人', payer:'财务' };
@@ -18427,12 +18438,12 @@ function sampleDoc(kind) {
 }
 function printTplPage(body) {
   const kind = SLIP_KINDS[ui.tplKind] ? ui.tplKind : 'out', K = SLIP_KINDS[kind], t = slipTpl(kind), cols = t.cols;
-  // 预览和测试打印共用一个固定样张：客户名张三、示例单号、今天日期，避免每次看到的数据都不一样
+  // 预览和测试打印共用一个固定样张：客户名王小明、示例单号、今天日期，避免每次看到的数据都不一样
   const shortItem = (it, i) => ({ ...it, _p: { ...(it._p || prodOf(it.productId)), sku: 'A00' + (i + 1), name: '商品' + String(i + 1).padStart(2, '0'), spec: '40/2', unit: (it._p || prodOf(it.productId)).unit || '件' } });
   const rawSample = sampleDoc(kind);
   const sample = kind === 'expense' || kind==='eng' || kind==='repair'
     ? { ...rawSample, no: '示例单号', date: today() }
-    : { ...rawSample, no: '示例单号', date: today(), remark: '测试打印样张', party: '张三', _party: { name: '张三', contact: '138 0000 0000', address: '广东省深圳市南山区示例路 1 号' },
+    : { ...rawSample, no: '示例单号', date: today(), remark: '测试打印样张', party: '王小明', _party: { name: '王小明', contact: '0912-345-678', address: typeof SAMPLE_ADDR === 'string' ? SAMPLE_ADDR : '' },
         items: (Array.isArray(rawSample.items) && rawSample.items.length ? rawSample.items : [{ qty: 2, price: 10, cost: 6, note: '' }]).map(shortItem) };
   const saved = db.settings.printTpl || {};
   const tplList = (db.settings.printTplList || {})[kind] || [];
@@ -20198,7 +20209,7 @@ function purchaseBatchModal(detailId = '') {
           { n: 'currency', l: '结算币种', type: 'select', opts: legCurOpts },
           { n: 'shipMode', l: '运输方式', type: 'select', opts: ['陆运', '空运', '船运', '其他'] },
           { n: 'cargoType', l: '货品类型', type: 'select', opts: ['普货', '敏感货', '其他'] },
-          { n: 'carrier', l: '货运公司 / 承运商', ph: '如：顺丰、某国际货代（普货/敏感货可填不同公司）' },
+          { n: 'carrier', l: '货运公司 / 承运商', ph: '如：长荣海运、某国际货代（普货/敏感货可填不同公司）' },
           { n: 'trackingNo', l: '运单号 / 提单号（选填）' },
           { n: 'amount', l: '运费金额（原币）', type: 'number', req: 1 },
           { n: 'exchangeRate', l: '汇率（外币选填，1 单位外币 = ? 本位币，留空取系统汇率）', type: 'number' },
@@ -20808,7 +20819,7 @@ function uxSheetRows(aoa,columns){
 }
 function uxBankImport(){
   let rows=[];formModal({title:'导入银行／支付渠道账单',fields:[{n:'account',l:'对应资金账户',type:'select',opts:acctOpts()},{n:'name',l:'账单名称'}],onSubmit:async v=>{if(!rows.length)throw Error('先选择并预览文件');await mutate('POST','/api/bank-statements',{...v,rows,idempotencyKey:uid()+uid()},'账单已导入，未新增收付款');}});
-  $('#mform').insertAdjacentHTML('beforeend','<div class="span2"><p>账单金额单位：CNY。列名：渠道流水号、日期（YYYY-MM-DD）、方向（收入／支出）、金额、备注。流水号用于防止重复导入。</p><input id="uxBankFile" type="file" accept=".xlsx,.xls,.csv"><div id="uxBankPreview"></div></div>');$('#uxBankFile').onchange=async e=>{try{rows=uxSheetRows(await readSheet(e.target.files[0]),[{key:'externalId',name:'渠道流水号',aliases:['流水号','交易单号'],required:true},{key:'date',name:'日期',required:true},{key:'type',name:'方向',required:true},{key:'amount',name:'金额',required:true},{key:'note',name:'备注'}]).map(r=>({...r,type:r.type==='收入'?'income':r.type==='支出'?'expense':r.type}));$('#uxBankPreview').textContent='已读取 '+rows.length+' 行，前 5 行：'+JSON.stringify(rows.slice(0,5));}catch(err){rows=[];toast(err.message,'error');}};
+  $('#mform').insertAdjacentHTML('beforeend','<div class="span2"><p>账单金额单位：CNY。列名：渠道流水号、日期（YYYY-MM-DD）、方向（收入／支出）、金额、备注。流水号用于防止重复导入。</p><input id="uxBankFile" type="file" accept=".xlsx,.xls,.csv"><div id="uxBankPreview"></div></div>');$('#uxBankFile').onchange=async e=>{try{rows=uxSheetRows(await readSheet(e.target.files[0]),[{key:'externalId',name:'渠道流水号',aliases:['流水号','交易单号'],required:true},{key:'date',name:'日期',required:true},{key:'type',name:'方向',required:true},{key:'amount',name:'金额',required:true},{key:'note',name:'备注'}]).map(r=>({...r,type:['收入',uiDefault('收入')].includes(r.type)?'income':['支出',uiDefault('支出')].includes(r.type)?'expense':r.type}));$('#uxBankPreview').textContent='已读取 '+rows.length+' 行，前 5 行：'+JSON.stringify(rows.slice(0,5));}catch(err){rows=[];toast(err.message,'error');}};
 }
 function uxBankPicker(s,r,id){
  const candidates=new Set((r.candidates||[]).map(f=>f.id)),selected=new Set(r.matches||[]),flows=[...(r.availableFlows||[])].sort((a,b)=>Number(candidates.has(b.id))-Number(candidates.has(a.id))||b.date.localeCompare(a.date));
@@ -21575,14 +21586,14 @@ const A = {
           if (no && exist.has(no)) { skipN++; continue; }
           const body = {
             name,
-            gender: ['男', '女'].includes(o.gender) ? o.gender : '',
+            gender: ['男', '女'].find(g => g === o.gender || uiDefault(g) === o.gender) || '',
             dept: String(o.dept || '').trim(),
             position: String(o.position || '').trim() || '员工',
             phone: String(o.phone || '').trim(),
             idCard: String(o.idCard || '').trim(),
             salary: Number(String(o.salary || '').replace(/[^\d.]/g, '')) || 0,
             joinDate: String(o.joinDate || '').trim() || today(),
-            status: ['在职', '试用期', '离职'].includes(o.status) ? o.status : '在职',
+            status: ['在职', '试用期', '临工', '离职'].find(v => v === o.status || uiDefault(v) === o.status) || '在职',
           };
           if (no) body.no = no;
           try { await api('POST', '/api/employees', body); okN++; if (no) exist.add(no); }

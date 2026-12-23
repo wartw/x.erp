@@ -101,7 +101,7 @@ scope 默认拒绝；实际权限为密钥 scope ∩ 应用 scope ∩ 服务角�
   "discountCents": 500,
   "shippingFeeCents": 800,
   "paidAmountCents": 10300,
-  "receiver": {"name":"收货人","phone":"13800000000","province":"浙江省","city":"杭州市","district":"西湖区","address":"示例路 1 号"}
+  "receiver": {"name":"收货人","phone":"0912345678","province":"台北市","city":"台北市","district":"信義區","address":"範例路 1 號"}
 }
 ```
 

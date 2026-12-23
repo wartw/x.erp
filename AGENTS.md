@@ -95,6 +95,9 @@ This file governs every AI assistant working on this fork. Read it before making
 | 維修應收規則（上游 #72）：`repairBilled`＝已完工／已交付或已收過錢；伺服器與前端各一份，**要一起改**；維修統計的待收也用它 | `tests/fork-repair-receivable-import-freight.test.mjs` |
 | A 組功能中與上游不同、同步時要保留的地方：退貨運輸單用「退貨取貨」派單（不是上游 `/api/deliveries/return-from-order`）、`openCameraScan`、維修序號必填開關、折舊撤銷刪除該月全部流水（`depFinance`）、撤銷重收用 `orderAct`、`PRINT_COLS` 含 `color`／`img`、`companyInfo` 設定（合約我方資料）、工具列在直排時 `flex:none` | `tests/fork-return-transport-repair-stats`、`fork-undo-pay-depreciation-color`、`fork-list-columns-redo`；細節見 `docs/design/upstream-3.0.5-sync.md` |
 | Excel／CSV 匯出入跟著介面語言（欄名、工作表名、檔名），匯入時把翻譯後的欄名對回原文 | `src/index.html` 的 `sheetLang`、`fileNameLang`、`DEMAND_HEADS`、`importedHeaders`；`tests/fork-stock-report-templates-76.test.mjs` |
+| 台灣範例與地址辨識：示範資料、匯入範本、輸入提示用台灣的公司／地址／電話；`--data-locale zh-TW` 時縣市取代省份（`TW_REGIONS`、`SHOWN_PROVINCES`、`parseTwAddr`），舊資料的省份仍有效 | `src/server.js`、`src/index.html` 的 `SAMPLE_ADDR`／`sampleText`／`parseSmartAddr`；`tests/fork-taiwan-samples.test.mjs` |
+| 範本欄名寫出時翻譯、匯入時反查詞庫還原：**新增任何匯入功能都要經過 `readSheet` 或 `importedHeaders`**，否則認不得自己的範本 | `src/vendor/i18n.js` 的 `source`／`known`、`src/index.html` 的 `importedHeaders` |
+| 系統產生的備註用 `twT` 樣板（固定文字跟資料語言，插入值不動）；伺服器端金額符號用 `baseSym()`，不寫死 `¥` | `src/server.js` |
 | 分段運費以本位幣入帳（匯率為「1 外幣 = ? 本位幣」，原幣寫在備註）、工資幣別依匯率表、台灣版國籍預設台灣、到貨核銷可填上架儲位 | `src/server.js` 的 `freight-legs` 路由、`payCurrencies`、`saveEntity` 的員工檢查、`receivePurchaseOrder`；`tests/fork-bins-freight-payroll-twd.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
