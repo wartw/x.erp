@@ -15445,5 +15445,15 @@
   "台东": "Taitung",
   "港澳": "Hong Kong / Macau",
   "示例科技股份有限公司": "Example Technology Co., Ltd.",
-  "请填货品编号或条码": "enter the item no. or barcode"
+  "请填货品编号或条码": "enter the item no. or barcode",
+  "台斤": "Taiwan catty",
+  "请先添加基本单位为公斤": "Add a product measured in kilograms first",
+  "台斤或公吨的粮食品种商品": "Taiwan catties or tonnes",
+  "个水分点每": "moisture point, per",
+  "扣价": "deduction",
+  "每水分点每台斤扣价": "Deduction per moisture point per Taiwan catty",
+  "台湾版不使用": "The Taiwan edition does not use",
+  "请把商品单位改成": "change the product unit to",
+  "粮食商品基本单位须为公斤": "The product unit must be kilograms",
+  "台斤或公吨": "Taiwan catties or tonnes"
 }

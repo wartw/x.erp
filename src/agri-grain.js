@@ -12,10 +12,12 @@ exports.grainTerms=function(b,rawNet,p,fail){
  const kg={kg:1,'公斤':1,'千克':1,'斤':.5,'吨':1000,'\u53f0\u65a4':.6,'\u5678':1000,'\u516c\u5678':1000},weightUnit=b.weightUnit||b.unit||p.unit;if(!kg[weightUnit]||!kg[p.unit])fail('干湿粮须采用公斤、千克、斤或吨单位');
  const moisture=n(b.moisture??0,'实测水分'),standard=n(b.stdMoisture??14,'标准水分'),impurity=n(b.impurity??0,'杂质');if(moisture>=100||standard>=100||impurity>=100)fail('水分与杂质必须小于 100%');
  const settlementWeight=r3(rawNet*(1-impurity/100)-n(b.extraDeduct??0,'扣重')+(b.dir==='out'?Number(b.deviation||0):0));if(!Number.isFinite(settlementWeight)||settlementWeight<=0)fail('结算净重必须大于零');
- const deductionPerJin=n(b.wetDeductionPerJin??.02,'每斤每水分点扣价'),dryPrice=n(b.unitPrice,'干粮基准价'),calculated=r4(dryPrice-Math.max(0,moisture-standard)*deductionPerJin*kg[weightUnit]/.5);
+ // Fork: the deduction is per catty; Taiwan counts 0.6 kg. The weight used is kept on the document so an edit gives the same result.
+ const jinKg=b.wetJinKg===.6?.6:.5;
+ const deductionPerJin=n(b.wetDeductionPerJin??.02,'每斤每水分点扣价'),dryPrice=n(b.unitPrice,'干粮基准价'),calculated=(jinKg===.6?x=>Math.round(x*1e6)/1e6:r4)(dryPrice-Math.max(0,moisture-standard)*deductionPerJin*kg[weightUnit]/jinKg);
  const manual=b.wetUnitPrice!=null&&b.wetUnitPrice!==''?n(b.wetUnitPrice,'湿粮结算价'):null,settlementPrice=b.grainType==='wet'?(manual??calculated):dryPrice;if(settlementPrice<0)fail('湿粮扣价后为负，请核对基准价或手工折算价');
  const stockWeight=b.grainType==='wet'?r3(settlementWeight*(100-moisture)/(100-standard)):settlementWeight;if(stockWeight<=0)fail('折干库存数量必须大于零');
- return {grainType:b.grainType,wetDeductionPerJin:deductionPerJin,wetUnitPrice:manual,settlementWeight,settlementPrice,stockWeight,dryPrice,conversionFormula:b.grainType==='wet'?'结算净重 × (100－实测水分) ÷ (100－标准水分)':'干粮结算净重直接入库'};
+ return {grainType:b.grainType,wetDeductionPerJin:deductionPerJin,...(jinKg===.6?{wetJinKg:.6}:{}),wetUnitPrice:manual,settlementWeight,settlementPrice,stockWeight,dryPrice,conversionFormula:b.grainType==='wet'?'结算净重 × (100－实测水分) ÷ (100－标准水分)':'干粮结算净重直接入库'};
 };
 exports.create=function(d){
  const {route,get,list,put,del,tx,fail,uid,str,today,audit,gap}=d;
