@@ -1,54 +1,35 @@
 {
   "schema": 1,
-  "latest": "2.22.1.6",
-  "publishedAt": "2026-12-21T15:08:34+08:00",
+  "latest": "3.0.6",
+  "publishedAt": "2026-12-23T15:25:40+08:00",
   "notes": [
-    "全面台灣在地化(付款方式/發票類型+營業稅5%/快遞示範/維修話術/合約範本/用語), 請假單升級(起訖時間依工時換算/多層簽核/代理人/附件/進度), 上下班打卡+加班申請多層簽核, 合約線上簽署(對外頁隱藏金額成本/記 IP 時間指紋), 銷售單直接開採購單(帶成本備註), 商品與銷售單顯示成本加利潤參考價(預設11%/只顯示不寫價), 各單據檢視頁內加專屬附件區(銷售/採購/退貨/庫存/調撥/粮食/維修/工程/採購申請/運單/生產/憑證/備用金), 可搜尋員工下拉, 可設定預設銷售稅率, 登入安全設定分頁, 登入記錄保留90天, 修正反向代理/Docker 後取得真實客戶端 IP, 歸檔年份改讀資料庫實際年份, 破壞性操作前強制備份並可備註原因"
+    "移植原作者 v3.0.6 的功能（不含付費、雲端、AI 助手與遙測）",
+    "採購：採購計劃核銷與執行看板、到貨核銷、分段運費、銷售單轉採購與到貨提醒",
+    "倉庫：儲位級庫存與移位（各倉庫自行開啟）、儲位批次產生與 Excel 匯入、部門二級庫、全年盤點表",
+    "銷售：客戶存貨台帳、固定套餐、對帳單收款與開票狀態",
+    "人事行政：海外員工、日薪與週結、工資幣別、用印與公務車管理、批次出勤",
+    "維修：已完工、已交付或收過款的維修單計入應收與對帳單，應收金額可能增加",
+    "Excel 匯出入的欄名與檔名跟著介面語言",
+    "升級前請先備份"
   ],
   "packages": {
-    "fnos": {
-      "version": "2.22.1.6",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.6/xerp-2.22.1.6.fpk",
-      "sha256": "25cd6f83052ed7733b22df0fc7d243561797aad5e3465cfd1b891e769379c523",
-      "size": 2101604,
-      "file": "xerp-2.22.1.6.fpk",
-      "kind": "fpk"
-    },
-    "windows": {
-      "version": "2.22.1.6",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.6/xerp-2.22.1.6-windows-x64-setup.exe",
-      "sha256": "b86aabe4d9aa40b17dfec6331a17f72dbfaf7e8666215841b5fb80f79d9a18b9",
-      "size": 24688582,
-      "file": "xerp-2.22.1.6-windows-x64-setup.exe",
-      "kind": "exe"
-    },
     "android": {
-      "version": "2.22.1.6",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.6/xerp-2.22.1.6-android.apk",
-      "sha256": "87ef4cbdf0dd3dd6e47e12a11c0e2d701906b3492a93f9ba99dba417f92a4852",
+      "version": "3.0.6",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6/xerp-3.0.6-android.apk",
+      "sha256": "7ec9454da855d9ec76effe0a0da208300a4343cacf95bb99eae1287149c2f819",
       "size": 287521,
-      "file": "xerp-2.22.1.6-android.apk",
+      "file": "xerp-3.0.6-android.apk",
       "kind": "apk",
-      "versionCode": 2220106
+      "versionCode": 3000600
     },
     "scanner": {
-      "version": "2.22.1.6",
-      "url": "https://github.com/wartw/x.erp/releases/download/v2.22.1.6/xerp-scanner-2.22.1.6-android.apk",
-      "sha256": "a9168013852e83a9a9ee3591d24b175e816edc79ecf0b7fb17156a757a770228",
+      "version": "3.0.6",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6/xerp-scanner-3.0.6-android.apk",
+      "sha256": "d4fee99098bfc13fd6fe7b93a27f509cd664abcc8951b095d03f38e742d142ae",
       "size": 799592,
-      "file": "xerp-scanner-2.22.1.6-android.apk",
+      "file": "xerp-scanner-3.0.6-android.apk",
       "kind": "apk",
-      "versionCode": 2220106
-    },
-    "docker": {
-      "version": "2.22.1.6",
-      "kind": "docker",
-      "image": "ghcr.io/wartw/xerp:2.22.1.6",
-      "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v2.22.1.6/xerp-2.22.1.6-docker-amd64.tar.gz",
-        "https://github.com/wartw/x.erp/releases/download/v2.22.1.6/xerp-2.22.1.6-docker-arm64.tar.gz"
-      ],
-      "note": "也可以下载离线包 docker load"
+      "versionCode": 3000600
     }
   }
 }
