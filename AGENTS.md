@@ -144,6 +144,7 @@ This file governs every AI assistant working on this fork. Read it before making
 ### 版本號規則（四段）
 
 - 本 fork 的版本號是 `原作者版本.修訂號`，例如以原作者 2.21.5 為基礎的第一個修訂版是 `2.21.5.1`。同步到原作者新版（例如 2.21.6）時，直接用三段的 `2.21.6`；之後 fork 自己再改，就是 `2.21.6.1`、`2.21.6.2`。
+- 例外：`2.23.0` 是使用者指定的版本號，內容是逐項移植到原作者 v3.0.6 的功能，**不是**原作者的 v2.23.0。
 - 版本要同時改：`src/server.js` 的 `VERSION`、`src/index.html` 的 `sideVer`、`fnos/pkg/manifest` 的 `version`、兩個 `AndroidManifest.xml` 的 `versionName`／`versionCode`。發版標籤是 `v<版本>`。
 - Android versionCode 公式：`a*1000000 + b*10000 + c*100 + d`（`android/build-android.ps1`、`android-scanner/build-scanner.ps1`、`tools/updates.mjs` 一致）。版本比較支援四段：`src/server.js` 的 `cmpVer`、`tools/fnpack.mjs`、Android `MainActivity.compareVersion`。**同步 upstream 時不可改回三段公式**，否則手機收不到修訂版更新。
 
