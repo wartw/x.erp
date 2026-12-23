@@ -37,6 +37,19 @@ test('Taiwan mode: receiving bin, freight legs, payroll', async t => {
   assert.equal(d.purchaseBatches.find(x => x.id === batch.id).freightLegTotal, 1100);
   const f = d.finance.find(x => x.amount === 600); assert.equal(f.type, 'expense'); assert.match(f.note, /USD 20 @ 30/);
 
+  assert.equal((await ok('POST', legs, { stage: 'international', currency: 'USD', amount: 20.51 })).leg.baseAmount, 615, '615.3 is booked as whole dollars');
+  await ok('POST', '/api/employees', { name: '日', salary: 30000.6, status: '在职' });
+  // Freight spread over several orders, or typed with decimals, must leave whole-dollar payables.
+  const b2 = row(await ok('POST', '/api/purchase-batches', { name: 'B2' })), ids = [];
+  for (let i = 0; i < 3; i++) ids.push(row(await ok('POST', '/api/orders/purchase', { partyId: s.id, date: '2026-12-20', batchId: b2.id, items: [{ productId: p.id, qty: 1, price: 100 }, { productId: p.id, qty: 2, price: 50 }] })).id);
+  await ok('POST', `/api/purchase-batches/${b2.id}/allocate-freight`, { freight: 620, method: 'amount' });
+  const shares = (await data()).purchases.filter(o => ids.includes(o.id)).map(o => o.landedCost);
+  assert.equal(shares.reduce((x, y) => x + y, 0), 620); assert.ok(shares.length === 3 && shares.every(Number.isInteger), 'shares ' + shares);
+  const typed = row(await ok('POST', '/api/orders/purchase', { partyId: s.id, date: '2026-12-20', landedCost: 100.4, items: [{ productId: p.id, qty: 1, price: 100 }] }));
+  assert.deepEqual([typed.landedCost, typed.taxSummary.grossCents], [100, 20000]);
+  const lined = row(await ok('POST', '/api/orders/purchase', { partyId: s.id, date: '2026-12-20', items: [{ productId: p.id, qty: 1, price: 100, freight: 10.6 }, { productId: p.id, qty: 1, price: 100, freight: 5.2 }] }));
+  assert.equal(lined.taxSummary.grossCents, 21600);
+
   const e = row(await ok('POST', '/api/employees', { name: '王小明', idCard: 'a123456789', salary: 40000, status: '在职' }));
   assert.deepEqual([e.nationality, e.idCard, e.payCurrency], ['台灣', 'A123456789', 'TWD']);
   assert.equal((await raw('POST', '/api/employees', { name: 'Z', salary: 1, nationality: '中國大陸', idCard: 'A123456789' })).status, 400, 'mainland IDs keep their own check');
@@ -44,5 +57,5 @@ test('Taiwan mode: receiving bin, freight legs, payroll', async t => {
   await ok('POST', '/api/employees', { name: 'Y', salary: 1000, payCurrency: 'USD', nationality: '菲律宾' });
   assert.equal((await raw('POST', '/api/payrolls/generate', { month: '2026-12' })).status, 400, 'two currencies need a choice');
   const pay = await ok('POST', '/api/payrolls/generate', { month: '2026-12', currency: 'TWD' });
-  assert.deepEqual([pay.currency, pay.totalPay, pay.items.length], ['TWD', 40000, 1]);
+  assert.deepEqual([pay.currency, pay.totalPay, pay.items.length], ['TWD', 70001, 2]);
 });

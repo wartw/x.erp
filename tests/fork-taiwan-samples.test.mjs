@@ -62,7 +62,15 @@ test('Taiwan mode: demo data, address recognition, notes, whole address kept', a
   for (const [a, want] of [['台北市信義區範例路100號', '台北'], ['臺中市西屯區', '台中'], ['110 台灣台北市信義區', '台北'], ['(880)澎湖縣馬公市', '澎湖'], ['馬祖南竿鄉', '連江'], ['新北市中山路1號', '新北'], ['云林县斗六市', '雲林'], ['王小明 屏東縣恆春鎮', '屏東']]) assert.equal(await quote(a), want, a);
   await ok('POST', '/api/orders/sales/import', { rows: [{ orderNo: 'G1', receiver: '王小明', phone: '0912-345-678', address: '台北市信義區範例路100號', code: p.sku, qty: 1 }] });
   d = await load(); assert.equal(d.sales.find(o => o.importOrderNo === 'G1').address, '台北市信義區範例路100號');
+  // Values typed the way the screen shows them.
+  const imp = await ok('POST', '/api/stockdocs/import', { rows: [{ doc: 'TW-1', date: d.meta.businessDate, dir: '入庫', type: '採購入庫', sku: p.sku, qty: 2, unit: p.unit, price: 5 }, { doc: 'TW-2', date: d.meta.businessDate, dir: '出庫', type: '領料出庫', sku: p.sku, qty: 1, unit: p.unit }] });
+  const types = (await ok('GET', '/api/stockdocs?pageSize=50').catch(() => ({}))).rows?.map(x => x.type) || (await load()).stockDocs.map(x => x.type);
+  assert.ok(types.includes('采购入库') && types.includes('领料出库'), JSON.stringify([imp, types]).slice(0, 400));
   await ok('POST', '/api/employees', { name: '工', salary: 30000, status: '在职' });
   const pay = await ok('POST', '/api/payrolls/generate', { month: d.meta.businessDate.slice(0, 7) }); await ok('POST', `/api/payrolls/${pay.id}/pay`, { account: d.accounts[0].id });
   d = await load(); assert.match(d.finance.find(f => f.ref === pay.no).note, /工資發放（\d+ 人 · TWD）/);
+});
+test('wording: no characters picked from the wrong word', () => {
+  const tw = Object.values(JSON.parse(fs.readFileSync(path.join(root, 'src/vendor/i18n-zh-TW.json'), 'utf8')));
+  assert.deepEqual(tw.filter(v => /髮(放|生)|隻(影響|能|有|採|記|改|剩)|折幹|[溼]|[會待或補核]籤|籤核|簽位元組|衝抵|維修裝置/.test(v)), []);
 });

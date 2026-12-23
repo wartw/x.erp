@@ -9,7 +9,7 @@ exports.approvalEnabled=(settings,kind)=>settings.agriApproval?.[kind]!==false;
 exports.grainTerms=function(b,rawNet,p,fail){
  if(!b.grainType)return null;if(!['dry','wet'].includes(b.grainType))fail('请选择干粮或湿粮');
  const n=(v,label)=>{const x=Number(v);if(!Number.isFinite(x)||x<0)fail(label+'不正确');return x;},r3=x=>Math.round(x*1000)/1000,r4=x=>Math.round(x*10000)/10000;
- const kg={kg:1,'公斤':1,'千克':1,'斤':.5,'吨':1000},weightUnit=b.weightUnit||b.unit||p.unit;if(!kg[weightUnit]||!kg[p.unit])fail('干湿粮须采用公斤、千克、斤或吨单位');
+ const kg={kg:1,'公斤':1,'千克':1,'斤':.5,'吨':1000,'\u53f0\u65a4':.6,'\u5678':1000,'\u516c\u5678':1000},weightUnit=b.weightUnit||b.unit||p.unit;if(!kg[weightUnit]||!kg[p.unit])fail('干湿粮须采用公斤、千克、斤或吨单位');
  const moisture=n(b.moisture??0,'实测水分'),standard=n(b.stdMoisture??14,'标准水分'),impurity=n(b.impurity??0,'杂质');if(moisture>=100||standard>=100||impurity>=100)fail('水分与杂质必须小于 100%');
  const settlementWeight=r3(rawNet*(1-impurity/100)-n(b.extraDeduct??0,'扣重')+(b.dir==='out'?Number(b.deviation||0):0));if(!Number.isFinite(settlementWeight)||settlementWeight<=0)fail('结算净重必须大于零');
  const deductionPerJin=n(b.wetDeductionPerJin??.02,'每斤每水分点扣价'),dryPrice=n(b.unitPrice,'干粮基准价'),calculated=r4(dryPrice-Math.max(0,moisture-standard)*deductionPerJin*kg[weightUnit]/.5);
