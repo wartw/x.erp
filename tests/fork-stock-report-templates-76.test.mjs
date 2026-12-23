@@ -22,13 +22,28 @@ test('material summary: year to date, age at the end date, latest stocktake of e
   assert.equal(r.avgAgeDays, 302, 'all remaining stock dates from 1 February');
   assert.equal(c.buildMaterialDetailSummary('2026-11-01', '2026-11-30', 'w2')[0].endQ, 20);
 });
-test('demand sheet: Traditional headers, unit check, ambiguous and mismatched products refused', () => {
-  const db = { products: [{ id: 'a', sku: 'A1', name: '螺絲', unit: '個', units: [{ name: '箱' }] }, { id: 'b', sku: 'B1', name: '螺帽', unit: '個' }, { id: 'c', sku: 'C1', name: '螺帽', unit: '個' }, { id: 'd', sku: 'D1', name: '舊品', archived: true }] };
-  const tw = { 物料号: '物料號', 需求数量: '需求數量', 单位: '單位', 供应商: '供應商' };
-  const ctx = ctxWith(db, [], { partyPool: () => [{ id: 's', name: '大同' }], uiDefault: v => tw[v] || v });
-  const i = HTML.indexOf('const DEMAND_COLS = '); vm.runInContext(HTML.slice(i, HTML.indexOf('\n}\n', HTML.indexOf('function parseDemandRows', i)) + 2), ctx);
-  const R = ctx.parseDemandRows([['物料號', '物料描述', '單位', '需求數量', '供應商'], ['a1', '', '箱', 2, '大同'], ['', '螺帽', '', 1, ''], ['A1', '螺帽', '', 1, ''], ['A1', '', '包', 1, ''], ['A1', '', '', 0, 'X'], ['D1', '', '', 1, ''], ['', '', '', '', '']]);
-  assert.equal(R.length, 6); assert.deepEqual({ ...R[0].item }, { productId: 'a', unit: '箱', qty: 2, estimatedPrice: null, supplierId: 's', note: '' });
-  assert.ok(R.slice(1).every(r => !r.item && r.errs.length)); assert.equal(R[4].errs.length, 2);
-  assert.throws(() => ctx.parseDemandRows([['foo'], ['x']]));
+test('demand sheet: Traditional headers, unit check, ambiguous, mismatched and archived products refused', async () => {
+  const db = { demandUnits: [], products: [{ id: 'a', sku: 'A1', name: '螺絲', unit: '個', units: [{ name: '箱' }] }, { id: 'b', sku: 'B1', name: '螺帽', unit: '個' }, { id: 'c', sku: 'C1', name: '螺帽', unit: '個' }, { id: 'd', sku: 'D1', name: '舊品', archived: true }] };
+  const tw = { 物料号: '物料號', 物料描述: '物料描述', 需求数量: '需求數量', 单位: '單位', 供应商: '供應商' }, els = {}, posts = [], msgs = [];
+  const $ = q => els[q] ||= { value: '', dataset: {}, style: {} };
+  let sheet;
+  const ctx = ctxWith(db, ['importDemandModal'], { $, partyPool: () => [{ id: 's', name: '大同' }], uiDefault: v => tw[v] || v, can: () => true, openModal() {}, closeModal() {}, modalHead: x => x, esc: x => String(x ?? ''), ic: () => '', safeUUID: () => 'k', toast: m => msgs.push(m), mutate: async (m, u, b) => posts.push(b), readSheet: async () => ctx.importedHeaders(sheet), IMPORT_COLS: [], DOC_IMPORT_COLS: [], WH_BIN_IMPORT_COLS: [] });
+  const j = HTML.indexOf('const DEMAND_HEADS = '); vm.runInContext(HTML.slice(j, HTML.indexOf('\n}\n', j) + 2), ctx);
+  ctx.importDemandModal();
+  $('#dmSplitByUnit').checked = false;
+  const load = async rows => { sheet = rows; await $('#dmFile').onchange({ target: { files: [{}], value: '' } }); };
+  await load([['物料號', '物料描述', '單位', '需求數量', '供應商'], ['a1', '', '箱', 2, '大同'], ['', '螺帽', '', 1, ''], ['A1', '螺帽', '', 1, ''], ['A1', '', '包', 1, ''], ['A1', '', '', 0, 'X'], ['D1', '', '', 1, ''], ['', '', '', '', '']]);
+  assert.match($('#dmPreview').innerHTML, /共解析 6 行，有效 <b>1<\/b> 行，异常 <b>5<\/b> 行/);
+  $('#dmPurpose').value = 'x'; await $('#dmOk').onclick();
+  assert.equal(posts[0].items.length, 1);
+  const it = posts[0].items[0]; assert.deepEqual([it.productId, it.unit, it.qty, it.supplierId], ['a', '箱', 2, 's']);
+  await load([['foo'], ['x']]); assert.match(msgs.at(-1), /未识别到/);
+});
+test('workbooks follow the interface language', () => {
+  const tw = { 编码: '編碼', 名称: '名稱', 库存: '庫存' }, calls = [], X = { utils: { aoa_to_sheet: r => (calls.push(r), {}), book_append_sheet: (w, s, n) => calls.push(n) }, writeFile: (w, n) => calls.push(n) };
+  const ctx = { uiDefault: v => tw[v] || v }; vm.createContext(ctx);
+  const j = HTML.indexOf('function sheetLang('); vm.runInContext(HTML.slice(j, HTML.indexOf('const DEMAND_HEADS', j)), ctx);
+  ctx.sheetLang(X); ctx.sheetLang(X);
+  X.utils.aoa_to_sheet([['编码', '名称'], ['编码', 1]]); X.utils.book_append_sheet({}, {}, '库存'); X.writeFile({}, '库存_2026-12-20.xlsx');
+  assert.equal(JSON.stringify(calls), JSON.stringify([[['編碼', '名稱'], ['编码', 1]], '庫存', '庫存_2026-12-20.xlsx']), 'only the header row is translated');
 });
