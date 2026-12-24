@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '3.0.6.1';
+const VERSION = '3.0.6.2';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
@@ -3863,12 +3863,14 @@ function deleteStockDoc(ctx, id) {
     return { ok: true };
   });
 }
+// Fork: a spreadsheet filled in by hand may use the wording shown on screen; map it back to the stored value.
+const canonWord = (list, v) => { const x = String(v ?? '').trim(); return list.includes(x) ? x : list.find(w => zhTwText(w) === x) || x; };
 function importStockDocs(ctx) {
   const rows = Array.isArray(ctx.body.rows) ? ctx.body.rows : fail('没有可导入的单据数据');
   if (rows.length > 5000) fail('一次最多导入 5000 行');
   const groups = new Map(), products = list('products'), warehouses = list('warehouses'), customers = list('customers'), suppliers = list('suppliers');
   const dirOf = v => {
-    const x = String(v || '').trim().toLowerCase();
+    const x = canonWord(['入库', '入库单', '出库', '出库单', '销售', '销售单', '采购', '采购单'], v).toLowerCase();
     if (['in', '入库', '入库单'].includes(x)) return 'in';
     if (['out', '出库', '出库单'].includes(x)) return 'out';
     if (['sales', '销售', '销售单'].includes(x)) return 'sales';
@@ -3901,7 +3903,7 @@ function importStockDocs(ctx) {
     const dir = dirOf(raw.dir), date = String(raw.date || '').trim().replace(/\//g, '-') || today();
     if (!isDate(date)) fail(`第 ${line} 行：日期格式应为 YYYY-MM-DD`);
     if (date > today()) fail(`第 ${line} 行：单据日期不能晚于今天`);
-    const rawType = String(raw.type || '').trim();
+    const rawType = canonWord([...DOC_TYPES.in, ...DOC_TYPES.out], raw.type);
     const type = dir === 'in' || dir === 'out' ? (DOC_TYPES[dir].includes(rawType) ? rawType : (dir === 'in' ? '其他入库' : '其他出库')) : (dir === 'sales' ? '销售单' : '采购单');
     const whText = String(raw.wh || '').trim();
     const wh = whText ? (warehouses.find(w => w.name === whText || w.id === whText) || fail(`第 ${line} 行：仓库「${whText}」不存在`)).id : DEFAULT_WH;
@@ -6873,10 +6875,13 @@ function deleteInvoice(ctx, id) {
 /* ---------- 农业 / 粮食购销过磅（#135 + #141/#147/#148/#155） ---------- */
 const GRAIN = { col: 'grainDocs', prefix: 'SL', title: '收粮单' };
 const GRAIN_OUT = { col: 'grainDocs', prefix: 'GL', title: '售粮单' };
-const grainKg = unit => ({kg:1,'公斤':1,'千克':1,'斤':0.5,'吨':1000}[unit]);
+// Fork: tonnes in Traditional wording, and the Taiwan catty (0.6 kg) as a unit of its own.
+const grainKg = unit => ({kg:1,'公斤':1,'千克':1,'斤':0.5,'吨':1000,'\u53f0\u65a4':0.6,'\u5678':1000,'\u516c\u5678':1000}[unit]);
 function grainQuantity(p, weight, unit, explicit = false) {
   const from = grainKg(unit), to = grainKg(p.unit);
-  if (explicit && (!from || !to)) fail('粮食商品基本单位须为 kg、公斤、千克、斤或吨');
+  // Taiwan weighs in kilograms and Taiwan catties; the bare mainland catty (0.5 kg) is not taken for new documents.
+  if (explicit && DATA_TW && (unit === '斤' || p.unit === '斤')) fail('台湾版不使用「斤」，请把商品单位改成「台斤」或「公斤」');
+  if (explicit && (!from || !to)) fail(DATA_TW ? '粮食商品基本单位须为公斤、台斤或公吨' : '粮食商品基本单位须为 kg、公斤、千克、斤或吨');
   const qty = round4(weight * (from && to ? from / to : 1));
   if (!Number.isFinite(qty) || qty <= 0) fail('换算后的粮食库存数量过小或不正确');
   return qty;
@@ -6964,12 +6969,13 @@ function createGrainDoc(ctx, noTx) {
       netWeight = round3(rawNet - deductWeight + deviation);
     }
     if (!(netWeight > 0)) fail('结算净重必须大于 0');
-    const baseUnitPrice = round4(Number(b.unitPrice));
+    // A price per Taiwan catty does not divide evenly into kilograms: keep more digits so 20 x 1000 stays 20000.
+    const baseUnitPrice = (b.priceUnit === '元/台斤' ? round6 : round4)(Number(b.unitPrice));
     if (!Number.isFinite(baseUnitPrice) || baseUnitPrice < 0) fail('请填写单价');
     let unitPrice = calcMode === 'price'
       ? round4(Math.max(0, baseUnitPrice - moistureDiff * moisturePricePerPt - impurity * impurityPricePerPt))
       : baseUnitPrice;
-    const terms=AGRI.grainTerms(b,rawNet,p,fail);if(terms){netWeight=terms.settlementWeight;unitPrice=terms.settlementPrice;deductWeight=round3(Math.max(0,rawNet-netWeight));}
+    const terms=AGRI.grainTerms({...b,wetJinKg:DATA_TW?0.6:0.5},rawNet,p,fail);if(terms){netWeight=terms.settlementWeight;unitPrice=terms.settlementPrice;deductWeight=round3(Math.max(0,rawNet-netWeight));}
     const freightFee = round2(Math.max(0, Number(b.freightFee || 0)));
     const freightPayer = ['公司垫付', '客户自付', '公司支付', '无需运费', 'self', 'customer'].includes(b.freightPayer) ? b.freightPayer : '';
     const grossAmount = round2(netWeight * unitPrice);
@@ -7058,7 +7064,7 @@ function createGrainDoc(ctx, noTx) {
       });
     }
 
-    const priceUnit = ['元/kg', '元/吨', '元/斤'].includes(b.priceUnit) ? b.priceUnit : ('元/' + weightUnit);
+    const priceUnit = ['元/kg', '元/吨', '元/斤', '元/台斤'].includes(b.priceUnit) ? b.priceUnit : ('元/' + weightUnit);
     const sigArr = b.signature ? cleanPhotos([b.signature]) : [];
     const linkedInDocIds = dir === 'out' && Array.isArray(b.linkedInDocIds)
       ? [...new Set(b.linkedInDocIds.map(x => str(x, 64)).filter(Boolean))].filter(x => get('grainDocs', x))
@@ -14716,7 +14722,7 @@ route('PUT', '/api/graindocs/:id', ctx => tx(() => {
   const stdMoisture = 'stdMoisture' in b ? round2(Math.max(0, Math.min(99.99, Number(b.stdMoisture ?? 14)))) : (o.stdMoisture ?? 14);
   const impurity = 'impurity' in b ? round2(Math.max(0, Math.min(99.99, Number(b.impurity || 0)))) : o.impurity;
   const extraDeduct = 'extraDeduct' in b ? round3(Math.max(0, Number(b.extraDeduct || 0))) : (o.extraDeduct || 0);
-  const baseUnitPrice = 'unitPrice' in b ? round4(Math.max(0,Number(b.unitPrice))) : (o.baseUnitPrice ?? o.unitPrice);
+  const baseUnitPrice = 'unitPrice' in b ? (o.priceUnit === '元/台斤' ? round6 : round4)(Math.max(0,Number(b.unitPrice))) : (o.baseUnitPrice ?? o.unitPrice);
   let unitPrice = o.calcMode === 'price' ? round4(Math.max(0,baseUnitPrice-Math.max(0,moisture-stdMoisture)*(o.moisturePricePerPt||0)-impurity*(o.impurityPricePerPt||0))) : baseUnitPrice;
   if (!Number.isFinite(unitPrice)) fail('单价不正确');
   const freightFee = 'freightFee' in b ? round2(Math.max(0, Number(b.freightFee || 0))) : (o.freightFee || 0);
@@ -14736,7 +14742,7 @@ route('PUT', '/api/graindocs/:id', ctx => tx(() => {
     netWeight = round3(rawNet - deductWeight + (o.deviation || 0));
   }
   if (!(netWeight > 0)) fail('结算净重必须大于 0');
-  const terms=AGRI.grainTerms({...o,...b,unitPrice:baseUnitPrice},rawNet,get('products',o.productId),fail);if(terms){netWeight=terms.settlementWeight;unitPrice=terms.settlementPrice;deductWeight=round3(Math.max(0,rawNet-netWeight));}
+  const terms=AGRI.grainTerms({...o,...b,wetJinKg:o.wetJinKg,unitPrice:baseUnitPrice},rawNet,get('products',o.productId),fail);if(terms){netWeight=terms.settlementWeight;unitPrice=terms.settlementPrice;deductWeight=round3(Math.max(0,rawNet-netWeight));}
   const businessPending=AGRI.approvalEnabled(getMeta('settings',{}),'grain');
   const sd = o.stockDocId && get('stockDocs',o.stockDocId);
   if (!sd || sd.status === '已作废') fail('关联库存单缺失或已作废，请核对后重开',409);
@@ -14851,9 +14857,9 @@ route('POST', '/api/drying-settlements', ctx => tx(() => {
   const docs = docIds.map(id => get('grainDocs', id) || fail('关联粮食单不存在', 404));
   if (docs.some(d => d.status === '已作废' || d.dir === 'out')) fail('仅可选择有效的烘干入库单');
   const totalWetWeight = round3(sum(docs,d=>{activeGrain(d.id);const k=grainKg(d.weightUnit||d.unit||'kg');if(!k)fail('无法识别重量单位');return (+d.rawNet||+d.netWeight||0)*k;}));
-  const rateUnit = ['元/吨', '元/kg', '元/斤'].includes(b.rateUnit) ? b.rateUnit : '元/吨';
+  const rateUnit = ['元/吨', '元/kg', '元/斤', '元/台斤'].includes(b.rateUnit) ? b.rateUnit : '元/吨';
   const rate = round4(Math.max(0, Number(b.rate || 0)));
-  const perKg = rateUnit === '元/吨' ? rate / 1000 : rateUnit === '元/斤' ? rate * 2 : rate;
+  const perKg = rateUnit === '元/吨' ? rate / 1000 : rateUnit === '元/斤' ? rate * 2 : rateUnit === '元/台斤' ? rate / 0.6 : rate;
   const extraFee = round2(Math.max(0, Number(b.extraFee || 0)));
   const totalAmount = round2(totalWetWeight * perKg + extraFee);
   const rec = {
@@ -15994,7 +16000,7 @@ route('POST', '/api/payrolls/generate', ctx => tx(() => {
         : (customRange && (spanDays < 28 || spanDays > 31)
           ? round2(days > 0 ? (+e.salary || 0) / 26 * days : (+e.salary || 0) * spanDays / 30)
           : round2(+e.salary || 0)));
-    const netPay = round2(Math.max(0, basePay + overtime + bonus + commission - fine));
+    const netPay = FX.roundAmount(Math.max(0, basePay + overtime + bonus + commission - fine), cur);
     return { empId: e.id, empName: e.name, idCard: e.idCard || '', nationality: e.nationality || '', payType: isDaily ? '日薪' : '月薪', payCurrency: payCurOf(e), dept: e.dept || '', project: e.project || '', bankName: e.bankName || '', bankAccount: e.bankAccount || '', status: e.status || '在职', tempRep: isTemp ? (e.tempRep || '') : '', days, basePay, overtime, bonus, commission, fine, netPay, note: (existing && existing.items && (existing.items.find(x => x.empId === e.id) || {}).note) || '' };
   });
   const totalPay = round2(items.reduce((n, i) => n + i.netPay, 0));
@@ -18095,7 +18101,7 @@ route('POST', '/api/purchase-batches/:id/freight-legs', ctx => tx(() => {
   const amount = round2(Number(b.amount));
   if (!Number.isFinite(amount) || amount <= 0) fail('运费金额必须大于 0');
   // Fork: the rate is "1 unit of the freight currency = ? base currency", as in the rate table; empty uses that table.
-  let exchangeRate = 1, baseAmount = amount;
+  let exchangeRate = 1, baseAmount = FX.roundAmount(amount, base);
   if (reqCur !== base) {
     if (String(b.exchangeRate ?? '').trim() !== '') {
       exchangeRate = Number(b.exchangeRate);
@@ -18103,7 +18109,7 @@ route('POST', '/api/purchase-batches/:id/freight-legs', ctx => tx(() => {
     } else {
       try { exchangeRate = round6(FX.unit(1, reqCur, base, fxSettings())); } catch (e) { fail(`未配置 ${reqCur} 汇率：请在系统设置填写，或在登记时填写汇率（1 ${reqCur} = ? ${base}）`); }
     }
-    baseAmount = round2(amount * exchangeRate);
+    baseAmount = FX.roundAmount(amount * exchangeRate, base);
     if (!(baseAmount > 0)) fail('运费金额必须大于 0');
   }
   const shipMode = ['空运', '船运', '陆运', '其他'].includes(b.shipMode) ? b.shipMode : (stage === 'domestic' ? '陆运' : (batch.shipMode || '船运'));
@@ -18194,7 +18200,7 @@ route('POST', '/api/purchase-batches/:id/allocate-freight', ctx => tx(() => {
     const hasReceipt = o.status === '已入库' || list('stockDocs').some(d => d.srcOrderId === o.id && ['正常', '待审核'].includes(d.status));
     if (hasReceipt) fail(`采购单 ${o.no} 已入库或存在待审入库单，不能再重新分摊批次运费`, 409);
   }
-  const totalCents = gap.money.cents(freight);
+  const splitStep = FX.stepCents(BASE_CUR()), totalCents = Math.round(gap.money.cents(freight) / splitStep) * splitStep;
   const orderMeasure = (o, m) => (o.items || []).reduce((s, i) => s + landedItemMeasure(i, m), 0);
   let orderWeights = linked.map(o => orderMeasure(o, method));
   if (!orderWeights.some(Boolean) && ['volume_weight', 'volume', 'weight'].includes(method)) {
@@ -18202,7 +18208,7 @@ route('POST', '/api/purchase-batches/:id/allocate-freight', ctx => tx(() => {
     if (!orderWeights.some(Boolean)) orderWeights = linked.map(o => orderMeasure(o, 'qty'));
   }
   if (totalCents > 0 && !orderWeights.some(Boolean)) fail('关联采购单明细金额与数量均为零，无法分摊运费');
-  const orderSplits = totalCents > 0 ? gap.money.split(totalCents, orderWeights) : linked.map(() => 0);
+  const orderSplits = totalCents > 0 ? gap.money.split(totalCents / splitStep, orderWeights).map(n => n * splitStep) : linked.map(() => 0);
   const allocations = [];
   linked.forEach((o, idx) => {
     const share = orderSplits[idx] / 100;
@@ -19242,10 +19248,12 @@ function landedAllocWeights(items, method) {
 }
 function uxLandedCost(ctx,kind,items,old,src){
  const b=ctx.body;if(kind!=='purchase')return gap.priceOrder(ctx,kind,items,old,src);
- const lineFreightSum=round2(items.reduce((s,i)=>s+(+i.freight||0),0));
+ // Fork: freight is a money amount, so it is rounded like the others (whole dollars in TWD).
+ const cur=FX.kind(fxSettings(),'purchase',old||{}),whole=v=>FX.roundAmount(v,cur);
+ const lineFreightSum=round2(items.reduce((s,i)=>s+whole(+i.freight||0),0));
  const rawLanded=b.landedCost!==undefined&&b.landedCost!==''&&b.landedCost!==null?Number(b.landedCost):null;
  const autoLineFreight=lineFreightSum>0&&(rawLanded===null||rawLanded===0||b.landedMethod==='line');
- const amount=autoLineFreight?lineFreightSum:(rawLanded??Number(old?.landedCost??0));
+ const amount=autoLineFreight?lineFreightSum:rawLanded!=null&&Number.isFinite(rawLanded)?whole(rawLanded):(rawLanded??Number(old?.landedCost??0));
  const method=autoLineFreight?'line':(b.landedMethod||old?.landedMethod||'amount');
  if(!Number.isFinite(amount)||amount<0||!LANDED_METHODS.includes(method))fail('运杂费或分摊方式不正确');
  const cost=gap.money.cents(amount);if(cost&&(!seesCost(ctx.perms)))fail('登记入库运杂费需要成本权限',403);
@@ -19253,7 +19261,7 @@ function uxLandedCost(ctx,kind,items,old,src){
  if(cost){
   let splits;
   if(method==='line'){
-   splits=items.map((i,k)=>{const raw=Number(b.items?.[k]?.freight??i.freight??0);if(!Number.isFinite(raw)||raw<0)fail(`第 ${k+1} 行运费不能为负数`);i.freight=round2(raw);return gap.money.cents(raw);});
+   splits=items.map((i,k)=>{const raw=Number(b.items?.[k]?.freight??i.freight??0);if(!Number.isFinite(raw)||raw<0)fail(`第 ${k+1} 行运费不能为负数`);i.freight=whole(round2(raw));return gap.money.cents(i.freight);});
    const lineSum=splits.reduce((s,v)=>s+v,0);
    if(Math.abs(lineSum-cost)>1)fail(`按行运费之和（${(lineSum/100).toFixed(2)}）与运杂费总额（${(cost/100).toFixed(2)}）不一致`);
   }

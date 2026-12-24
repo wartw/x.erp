@@ -98,6 +98,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | 台灣範例與地址辨識：示範資料、匯入範本、輸入提示用台灣的公司／地址／電話；`--data-locale zh-TW` 時縣市取代省份（`TW_REGIONS`、`SHOWN_PROVINCES`、`parseTwAddr`），舊資料的省份仍有效 | `src/server.js`、`src/index.html` 的 `SAMPLE_ADDR`／`sampleText`／`parseSmartAddr`；`tests/fork-taiwan-samples.test.mjs` |
 | 範本欄名寫出時翻譯、匯入時反查詞庫還原：**新增任何匯入功能都要經過 `readSheet` 或 `importedHeaders`**，否則認不得自己的範本 | `src/vendor/i18n.js` 的 `source`／`known`、`src/index.html` 的 `importedHeaders` |
 | 系統產生的備註用 `twT` 樣板（固定文字跟資料語言，插入值不動）；伺服器端金額符號用 `baseSym()`，不寫死 `¥` | `src/server.js` |
+| 台灣版重量單位用台斤（0.6 公斤）與公斤，**不用「斤」**：`grainJin`、`grainPriceKg`、`GRAIN_UNIT_KG`；單據記 `wetJinKg` 讓修改時換算一致 | `src/index.html`、`src/server.js` 的 `grainKg`／`grainQuantity`、`src/agri-grain.js` 的 `grainTerms`；`tests/fork-bins-freight-payroll-twd.test.mjs` |
 | 分段運費以本位幣入帳（匯率為「1 外幣 = ? 本位幣」，原幣寫在備註）、工資幣別依匯率表、台灣版國籍預設台灣、到貨核銷可填上架儲位 | `src/server.js` 的 `freight-legs` 路由、`payCurrencies`、`saveEntity` 的員工檢查、`receivePurchaseOrder`；`tests/fork-bins-freight-payroll-twd.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。

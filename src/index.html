@@ -639,7 +639,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.0.6.1</a> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.0.6.2</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -3371,7 +3371,7 @@ function parseAgriQr(raw) {
   for (const part of s.split(/[\r\n;；]+/)) {
     const m = part.match(/^([^:：=]{1,20})\s*[:：=]\s*(.+)$/);
     if (!m) continue;
-    const k = m[1].trim(), v = m[2].trim();
+    const k0 = m[1].trim(), k = globalThis.XerpI18n?.source ? globalThis.XerpI18n.source(k0) : k0, v = m[2].trim();
     if (/^(品名|产品名称|商品名称|通用名|名称)$/.test(k)) out.name = v;
     else if (/^(规格|规格型号|净含量|包装)$/.test(k)) out.spec = v;
     else if (/^(批号|生产批号|批次)$/.test(k)) out.batchNo = v;
@@ -5785,6 +5785,7 @@ function pageSummary() {
     {t:'盘点状态', r:r => r.checkStatus === '账实一致' ? '<span class="badge green plain">账实一致</span>' : r.checkStatus === '盘盈' ? `<span class="badge blue plain">盘盈 +${num(r.checkDiff)}</span>` : r.checkStatus === '盘亏' ? `<span class="badge red plain">盘亏 ${num(r.checkDiff)}</span>` : r.checkStatus === '部分盘点（盘亏）' ? `<span class="badge red plain">部分盘点（盘亏 ${num(r.checkDiff)}）</span>` : r.checkStatus === '部分盘点（盘盈）' ? `<span class="badge orange plain">部分盘点（盘盈 +${num(r.checkDiff)}）</span>` : String(r.checkStatus || '').startsWith('部分盘点') ? `<span class="badge orange plain">${esc(r.checkStatus)}</span>` : '<span class="sub-t">未盘点</span>'},
     {t:'', r:r => tbtn('明细账', 'ledger', r.p.id)}
   ], after:data => {
+    if (!$('#ssTotal')) return;  // the page was left before the list callback ran
     const T = k => sum(data, r => r[k]);
     $('#ssTotal').innerHTML = `<div class="grid g4" style="gap:12px">${[['期初结存', 'beginQ', 'beginA'], ['本期入库', 'inQ', 'inA'], ['本期出库', 'outQ', 'outA'], ['期末结存', 'endQ', 'endA']].map(([l, q, a]) =>
       `<div class="todo" style="cursor:default"><div><small>${l}（${data.length} 个商品）</small><b>${num(T(q))}</b>${mo ? `<small>${money(T(a))}</small>` : ''}</div></div>`).join('')}</div>`;
@@ -12884,6 +12885,7 @@ function shipCalc() {
     <div class="m-foot"><button class="btn primary" data-act="closeModal">关闭</button></div>`);
   let t = 0, seq = 0;
   const go = () => { clearTimeout(t); t = setTimeout(async () => {
+    if (!$('#qAddr')) return;
     const n = ++seq, body = {address:$('#qAddr').value.trim(), province:$('#qProv').value, weight:+$('#qW').value || 0.01, declared:$('#qDecl').value};
     try { const q = await api('POST', '/api/ship/quote', body); if (n !== seq || !$('#qRes')) return; $('#qRes').innerHTML = quoteRows(q, ''); $('#qInfo').innerHTML = q.province ? '收件 ' + esc(q.province) + (q.city ? ' · ' + esc(q.city) : '') : '<span class="neg">识别不出省份</span>'; } catch (e) { toast(e.message, 'error'); }
   }, 300); };
@@ -13082,7 +13084,7 @@ function billImport() {
   $('#bPick').onclick = () => { const cid = $('#bCar').value, per = $('#bPer').value; pickSheet((aoa, name) => billMap(aoa, cid, per, name)); };
 }
 function billMap(aoa, cid, period, fileName) {
-  const hi = Math.max(0, aoa.slice(0, 20).findIndex(r => r.some(c => /单号/.test(String(c ?? '')))));
+  const hi = Math.max(0, aoa.slice(0, 20).findIndex(r => r.some(c => /单号|\u55ae\u865f/.test(String(c ?? '')))));
   const head = (aoa[hi] || []).map(h => String(h ?? '').trim());
   const prev = (db.shipBills.find(b => b.carrierId === cid && b.map && Object.keys(b.map).length) || {}).map || {};
   const map = {}, used = new Set();
@@ -13094,7 +13096,7 @@ function billMap(aoa, cid, period, fileName) {
   const body = aoa.slice(hi + 1).map((r, j) => [r, hi + 2 + j]).filter(([r]) => r.some(c => c !== '' && c != null));
   const rowsOf = () => body.map(([r, line]) => ({_row:line, trackNo:map.trackNo != null ? cellText(r[map.trackNo]) : '', fee:map.fee != null ? cellText(r[map.fee]).replace(/[¥元,，]/g, '') : '',
     weight:map.weight != null ? cellText(r[map.weight]).replace(/(kg|KG|公斤)$/, '') : '', province:map.province != null ? cellText(r[map.province]) : '', date:map.date != null ? xlsDate(r[map.date]) : ''}))
-    .filter(x => x.trackNo && !/合计|总计|小计/.test(x.trackNo));
+    .filter(x => x.trackNo && !/合计|总计|小计|\u5408\u8a08|\u7e3d\u8a08|\u5c0f\u8a08/.test(x.trackNo));
   openModal(`${modalHead('核对账单列 · ' + esc(fileName))}<div class="m-body">
     <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">${BILL_FIELDS.map(([k, l]) => `<label class="field"><span>${l}${k === 'trackNo' || k === 'fee' ? ' <i>*</i>' : ''}</span><select data-map="${k}"><option value="">（没有）</option>${head.map((h, i) => `<option value="${i}" ${map[k] === i ? 'selected' : ''}>${esc(h || '第 ' + (i + 1) + ' 列')}</option>`).join('')}</select></label>`).join('')}</div>
     <div class="line-head"><b>预览</b><span class="sub-t" id="bCnt" style="margin-left:10px;margin-right:auto"></span></div><div class="table-wrap" id="bPrev" style="max-height:44vh;overflow:auto"></div></div>
@@ -13622,16 +13624,21 @@ function pageAgri() {
     {t:'操作', r:o => { const up = o.totalAmount - (o.settlementReduction||0) - (o.paid || 0); return `<div class="ops">${tbtn('查看', 'grainView', o.id)}${can('grain.create')&&o.status!=='已作废'&& !(o.paid > 0.001) ? tbtn('修改', 'grainEdit', o.id) : ''}${can('grain.pay')&&o.status === '正常' && up > 0.001 ? tbtn(o.dir === 'out' ? '收款' : '付款', 'grainPay', o.id, 'primary') : ''}${tbtn('打印', 'grainPrint', o.id)}${can('grain.void')&&o.status !== '已作废' && !(o.paid > 0.001) ? tbtn('作废', 'grainVoid', o.id, 'danger-text') : ''}${can('grain.delete')&&o.status === '已作废' ? tbtn('删除', 'grainDel', o.id, 'danger-text') : ''}</div>`; }}
   ], exp:{name:'粮食购销过磅台账', cols:[['单号', o => o.no], ['方向', o => o.dir === 'out' ? '出库' : '入库'], ['类别', o => o.category || ''], ['日期', o => o.date], ['往来方', o => o.farmerName], ['电话', o => o.farmerPhone], ['车牌号', o => o.plateNo], ['品种', o => o.productName], ['单位', o => o.unit], ['仓库', o => whName(o.wh)], ['毛重', o => o.grossWeight], ['皮重', o => o.tareWeight], ['水份%', o => o.moisture], ['标准水份%', o => o.stdMoisture], ['杂质%', o => o.impurity], ['结算净重', o => o.netWeight], ['单价', o => o.unitPrice], ['运费', o => o.freightFee || 0], ['结算总额', o => o.totalAmount], ['已结金额', o => o.paid], ['状态', o => o.status], ['备注', o => o.note]]}});
 }
+const GRAIN_UNIT_KG = { kg: 1, '公斤': 1, '千克': 1, '斤': 0.5, '吨': 1000, '\u53f0\u65a4': 0.6, '\u5678': 1000, '\u516c\u5678': 1000 };
+// Fork: the everyday catty. Taiwan uses the Taiwan catty (0.6 kg) and never the mainland one (0.5 kg).
+const grainJin = () => typeof db === 'object' && db?.settings?.dataTw ? { u: '台斤', kg: 0.6 } : { u: '斤', kg: 0.5 };
+// Price per kg from a price per kg / catty / tonne, and back.
+const grainPriceKg = u => u === '元/吨' ? 1000 : u === '元/斤' ? 0.5 : u === '元/台斤' ? 0.6 : 1;
 function grainPriceDefault(p,dir,unit){
   const price=dir==='out'?(p.price??p.cost):p.cost;
   if(price==null)return '';
-  const base=p.unit==='斤'?0.5:p.unit==='吨'?1000:1;
-  return +(price/base*(unit==='元/斤'?0.5:unit==='元/吨'?1000:1)).toFixed(4);
+  const base=typeof GRAIN_UNIT_KG==='object'?GRAIN_UNIT_KG[p.unit]||1:p.unit==='斤'?0.5:p.unit==='吨'?1000:1;
+  return +(price/base*(unit==='元/斤'?0.5:unit==='元/台斤'?0.6:unit==='元/吨'?1000:1)).toFixed(4);
 }
 function grainModal(dir = 'in') {
   const isOut = dir === 'out';
-  const prods = db.products.filter(p => !p.serial && ['kg','公斤','千克','斤','吨'].includes(p.unit));
-  if (!prods.length) return toast('请先添加基本单位为 kg、公斤、千克、斤或吨的粮食品种商品', 'error');
+  const prods = db.products.filter(p => !p.serial && GRAIN_UNIT_KG[p.unit] && !(p.unit === '斤' && grainJin().kg === 0.6)), J = grainJin();
+  if (!prods.length) return toast(J.kg === 0.6 ? '请先添加基本单位为公斤、台斤或公吨的粮食品种商品' : '请先添加基本单位为 kg、公斤、千克、斤或吨的粮食品种商品', 'error');
   const pOpts = prods.map(p => `<option value="${esc(p.id)}" data-cost="${isOut ? (p.price || p.cost || 0) : (p.cost || 0)}" data-u="${esc(p.unit || '')}">${esc(p.name)}${p.spec ? ' · ' + esc(p.spec) : ''}（${esc(p.unit || '')}）</option>`).join('');
   const primaryList = isOut ? (db.customers || []) : (db.suppliers || []);
   const altList = isOut ? (db.suppliers || []) : (db.customers || []);
@@ -13642,23 +13649,23 @@ function grainModal(dir = 'in') {
   ];
   const partyOpts = `<option value="">-- 不关联档案 / 手填（支持客户与供应商互通选择） --</option>` + partyList.map(x => `<option value="${esc(x.id)}" data-ptype="${x._ptype}">${esc(x.name)}${x._cross ? (x._ptype === 'supplier' ? '（供应商）' : '（客户）') : ''}${x.phone ? ' · ' + esc(x.phone) : ''}</option>`).join('');
   const grainKey=p=>'grainPrice:'+JSON.stringify([db.settings.company,ME.id,dir,p.id,p.unit]);
-  const defaults=p=>LS.get(grainKey(p),{priceUnit:'元/斤',wetDeduct:0.02});
+  const defaults=p=>{const v=LS.get(grainKey(p),{priceUnit:'元/'+J.u,wetDeduct:0.02});return J.kg===0.6&&v.priceUnit==='元/斤'?{...v,priceUnit:'元/台斤',unitPrice:undefined}:v;};
   const gDef=defaults(prods[0]);
   const vehs = db.grainVehicles || [];
   const stationOpts = `<option value="">-- 选择粮站客户（选填） --</option>` + (db.customers || []).map(x => `<option value="${esc(x.id)}">${esc(x.name)}${x.phone ? ' · ' + esc(x.phone) : ''}</option>`).join('');
   let photos = [], splits = [];
   openModal(`${modalHead(isOut ? '新建粮食销售出库过磅单' : '新建粮食收购入库过磅单')}<div class="m-body"><div class="form-grid">
-    ${!isOut ? `<label class="field"><span>粮食类别</span><select id="grGrainType"><option value="dry">干粮（直接入库）</option><option value="wet">湿粮（折干入库）</option></select></label><label class="field gr-wet-only" style="display:none"><span>湿粮每超 1 个水分点每斤扣价（元）</span><input id="grWetDeduct" type="number" min="0" step="0.0001" value="${esc(gDef.wetDeduct ?? 0.02)}"></label><label class="field gr-wet-only" style="display:none"><span>手工折算湿粮结算价（留空自动，按所选价格单位）</span><input id="grWetPrice" type="number" min="0" step="0.0001"></label>` : `<label class="field"><span>出库模式</span><select id="grSaleMode"><option value="single">单客户出库</option><option value="mixed">混合出库（多客户按净重比例分摊）</option></select></label>`}
+    ${!isOut ? `<label class="field"><span>粮食类别</span><select id="grGrainType"><option value="dry">干粮（直接入库）</option><option value="wet">湿粮（折干入库）</option></select></label><label class="field gr-wet-only" style="display:none"><span>湿粮每超 1 个水分点每${J.u}扣价（元）</span><input id="grWetDeduct" type="number" min="0" step="0.0001" value="${esc(gDef.wetDeduct ?? 0.02)}"></label><label class="field gr-wet-only" style="display:none"><span>手工折算湿粮结算价（留空自动，按所选价格单位）</span><input id="grWetPrice" type="number" min="0" step="0.0001"></label>` : `<label class="field"><span>出库模式</span><select id="grSaleMode"><option value="single">单客户出库</option><option value="mixed">混合出库（多客户按净重比例分摊）</option></select></label>`}
     <label class="field"><span>过磅日期 <i>*</i></span><input type="date" id="grDate" value="${today()}" max="${today()}"></label>
     <label class="field"><span>粮食品种 <i>*</i></span><select id="grProd">${pOpts}</select></label>
     ${!isOut ? `<div class="field"><span>入库类别（可多选，如既要烘干又要代售）</span><div style="display:flex;gap:10px;flex-wrap:wrap;padding:6px 0">${['外购', '自产', '烘干', '代售'].map((c, idx) => `<label class="chk" style="margin:0"><input type="checkbox" class="grCatChk" value="${c}" ${idx === 0 ? 'checked' : ''}>${c}</label>`).join('')}</div></div>` : ''}
     ${multiWh() ? `<label class="field"><span>${isOut ? '出库' : '入库'}仓库 <i>*</i></span><select id="grWh">${whOpts(META.defaultWh)}</select></label>` : ''}
-    <label class="field gr-single-only"><span>${isOut ? '关联出库客户档案（售粮方）' : '关联供应商档案'}</span><div style="display:flex;gap:6px"><select id="grPartyId" style="flex:1">${partyOpts}</select>${can('parties') ? `<button type="button" class="btn sm" id="grQuickParty" title="按下方填写的姓名和电话一键新建档案并自动关联，便于运费回写">快速建档</button>` : ''}</div></label>
+    <label class="field gr-single-only"><span>${isOut ? '关联出库客户档案（售粮方）' : '关联供应商档案'}</span><div style="display:flex;gap:6px"><select id="grPartyId" style="flex:1;min-width:0">${partyOpts}</select>${can('parties') ? `<button type="button" class="btn sm" style="flex:none" id="grQuickParty" title="按下方填写的姓名和电话一键新建档案并自动关联，便于运费回写">快速建档</button>` : ''}</div></label>
     <label class="field gr-single-only"><span>${isOut ? '售粮方' : '农户 / 售粮人'} <i>*</i></span><input id="grFarmer" placeholder="选档案自动填入，也可手输"></label>
     ${isOut ? `<label class="field"><span>关联粮站客户信息（双客户核算）</span><select id="grStationId">${stationOpts}</select></label><label class="field"><span>粮站名称</span><input id="grStationName" placeholder="选粮站档案自动填入，也可手输"></label>` : ''}
     <label class="field gr-single-only"><span>联系电话</span><input id="grPhone" placeholder="选填"></label>
     ${vehs.length ? `<label class="field"><span>引用已登记车辆（自动关联司机与皮重）</span><select id="grVehId"><option value="">-- 手填车牌 / 不选 --</option>${vehs.map(v => `<option value="${esc(v.id)}">${esc(v.plateNo)} · ${esc(v.driver || '')}${v.tareWeight ? '（皮重' + v.tareWeight + 'kg）' : ''}</option>`).join('')}</select></label>` : ''}
-    <label class="field"><span>车牌号</span><input id="grPlate" list="grPlateList" placeholder="如：川A12345"><datalist id="grPlateList">${vehs.map(v => `<option value="${esc(v.plateNo)}">`).join('')}</datalist></label>
+    <label class="field"><span>车牌号</span><input id="grPlate" list="grPlateList" placeholder="如：ABC-5678"><datalist id="grPlateList">${vehs.map(v => `<option value="${esc(v.plateNo)}">`).join('')}</datalist></label>
     <label class="field"><span>司机姓名</span><input id="grDriver" placeholder="选填"></label>
     <label class="field"><span>司机电话</span><input id="grDriverPhone" placeholder="选填"></label>
     <label class="field" style="display:none"><span>折算方式</span><select id="grMode"><option value="deduct">比例扣重</option><option value="dry">干粮折算</option><option value="price">按点扣价</option></select></label>
@@ -13669,7 +13676,7 @@ function grainModal(dir = 'in') {
     <label class="field"><span>标准水份（%）</span><input type="number" step="0.1" min="0" max="99" id="grStdMoist" value="14"></label>
     <label class="field"><span>杂质比例（%）</span><input type="number" step="0.1" min="0" max="99" id="grImp" value="0"></label>
     <label class="field"><span>其他扣重（kg）</span><input type="number" step="0.001" min="0" id="grExtra" value="0"></label>` : ''}
-    <label class="field"><span>基准单价 <i>*</i></span><div style="display:flex;gap:6px"><input type="number" step="0.0001" min="0" id="grPrice" style="flex:1" value="${esc(gDef.unitPrice ?? grainPriceDefault(prods[0],dir,gDef.priceUnit))}"><select id="grPriceUnit" style="width:92px"><option value="元/kg" ${gDef.priceUnit === '元/kg' ? 'selected' : ''}>元/kg</option><option value="元/斤" ${gDef.priceUnit === '元/斤' ? 'selected' : ''}>元/斤</option><option value="元/吨" ${gDef.priceUnit === '元/吨' ? 'selected' : ''}>元/吨</option></select></div></label>
+    <label class="field"><span>基准单价 <i>*</i></span><div style="display:flex;gap:6px"><input type="number" step="0.0001" min="0" id="grPrice" style="flex:1" value="${esc(gDef.unitPrice ?? grainPriceDefault(prods[0],dir,gDef.priceUnit))}"><select id="grPriceUnit" style="width:92px"><option value="元/kg" ${gDef.priceUnit === '元/kg' ? 'selected' : ''}>元/kg</option><option value="元/${J.u}" ${gDef.priceUnit === '元/' + J.u ? 'selected' : ''}>元/${J.u}</option><option value="元/吨" ${gDef.priceUnit === '元/吨' ? 'selected' : ''}>元/吨</option></select></div></label>
     <label class="field"><span>${isOut ? '现结收款（元）' : '预付款（元，选填）'}</span><div style="display:flex;gap:6px"><input type="number" step="0.01" min="0" id="grPayNow" value="0" style="flex:1"><button type="button" class="btn sm" id="grPayAll">全额现结</button></div></label>
     <label class="field"><span>结算账户</span><select id="grAcct">${acctOpts().map(([id, n]) => `<option value="${esc(id)}" ${id === acctDefault() ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
     <label class="field"><span>运费结算方</span><select id="grFreightPayer"><option value="公司垫付">公司垫付</option><option value="客户自付">客户自付</option><option value="公司支付">公司支付</option><option value="无需运费">无需运费</option></select></label>
@@ -13745,18 +13752,19 @@ function grainModal(dir = 'in') {
     let net = isOut ? rawNet : Math.max(0, +(rawNet * (1 - imp / 100) - ex + dev).toFixed(3));
     const rawBp = Math.max(0, +$('#grPrice').value || 0);
     const pUnit = $('#grPriceUnit') ? $('#grPriceUnit').value : '元/kg';
-    const bp = pUnit === '元/吨' ? +(rawBp / 1000).toFixed(6) : pUnit === '元/斤' ? +(rawBp * 2).toFixed(6) : rawBp;
-    let effP = +bp.toFixed(4);
+    const bp = +(rawBp / grainPriceKg(pUnit)).toFixed(6);
+    const dp = pUnit === '元/台斤' ? 6 : 4;
+    let effP = +bp.toFixed(dp);
     if (!isOut && $('#grGrainType')) {
       const manual = $('#grWetPrice') ? $('#grWetPrice').value.trim() : '', deduct = $('#grWetDeduct') ? +$('#grWetDeduct').value : 0.02;
-      effP = isWet ? (manual !== '' ? (pUnit === '元/吨' ? +manual / 1000 : pUnit === '元/斤' ? +manual * 2 : +manual) : +(bp - mDiff * deduct * 2).toFixed(4)) : bp;
+      effP = isWet ? (manual !== '' ? +manual / grainPriceKg(pUnit) : +(bp - mDiff * deduct / J.kg).toFixed(J.kg === 0.6 ? 6 : 4)) : bp;
     }
     const stockWeight = isWet ? +(net * (100 - m) / Math.max(.01, 100 - sm)).toFixed(3) : net;
     const grossAmt = +(net * effP).toFixed(2);
     const total = grossAmt;
-    $('#grRaw').textContent = `${rawNet} kg（${+(rawNet * 2).toFixed(1)} 斤 / ${(rawNet / 1000).toFixed(3)} 吨）`;
+    $('#grRaw').textContent = `${rawNet} kg（${+(rawNet / J.kg).toFixed(1)} ${J.u} / ${(rawNet / 1000).toFixed(3)} 吨）`;
     $('#grNet').textContent = `${net} kg` + (isWet ? ` · 实际库存折干重 ${stockWeight} kg` : '');
-    $('#grEffP').textContent = `${globalThis.curSym?.()??'¥'}${(+effP || 0).toFixed(3)}/kg` + (effP ? `（${globalThis.curSym?.()??'¥'}${(effP / 2).toFixed(3)}/斤 · ${globalThis.curSym?.()??'¥'}${(effP * 1000).toFixed(2)}/吨）` : '');
+    $('#grEffP').textContent = `${globalThis.curSym?.()??'¥'}${(+effP || 0).toFixed(3)}/kg` + (effP ? `（${globalThis.curSym?.()??'¥'}${(effP * J.kg).toFixed(3)}/${J.u} · ${globalThis.curSym?.()??'¥'}${(effP * 1000).toFixed(2)}/吨）` : '');
     $('#grTotal').textContent = money(total);
     if (isOut) {
       if (rebuildSplits || !$('#grSplits table')) drawSplits(net, grossAmt);
@@ -13796,8 +13804,8 @@ function grainModal(dir = 'in') {
       if($('#grWetPrice'))$('#grWetPrice').value='';
       calc(false);
     };
-    const toKg = (v, u) => u === '元/吨' ? v / 1000 : u === '元/斤' ? v * 2 : v;
-    const fromKg = (v, u) => u === '元/吨' ? +(v * 1000).toFixed(2) : u === '元/斤' ? +(v / 2).toFixed(4) : +v.toFixed(4);
+    const toKg = (v, u) => v / grainPriceKg(u);
+    const fromKg = (v, u) => +(v * grainPriceKg(u)).toFixed(u === '元/吨' ? 2 : 4);
     $('#grPriceUnit').onchange = () => {
       const nextU = $('#grPriceUnit').value, v = +$('#grPrice').value;
       if (Number.isFinite(v) && v > 0 && prevU !== nextU) $('#grPrice').value = fromKg(toKg(v, prevU), nextU);
@@ -13866,7 +13874,7 @@ function grainModal(dir = 'in') {
         idempotencyKey: grIdemKey,
         dir, grainType: $('#grGrainType') ? $('#grGrainType').value : 'dry',
         wetDeductionPerJin: $('#grWetDeduct') ? Number($('#grWetDeduct').value) : 0.02,
-        wetUnitPrice: $('#grWetPrice') && $('#grWetPrice').value.trim() !== '' ? (pUnit === '元/吨' ? Number($('#grWetPrice').value) / 1000 : pUnit === '元/斤' ? Number($('#grWetPrice').value) * 2 : Number($('#grWetPrice').value)) : '',
+        wetUnitPrice: $('#grWetPrice') && $('#grWetPrice').value.trim() !== '' ? Number($('#grWetPrice').value) / grainPriceKg(pUnit) : '',
         categories, category: categories.join('、'),
         partyType: $('#grPartyId').value ? ($('#grPartyId').selectedOptions?.[0]?.dataset?.ptype || (isOut ? 'customer' : 'supplier')) : '', partyId: $('#grPartyId').value || '',
         ...(isOut ? { stationId: $('#grStationId') ? $('#grStationId').value : '', stationName: $('#grStationName') ? $('#grStationName').value.trim() : '', saleMode } : {}),
@@ -14273,8 +14281,8 @@ function renderGrainVehicles(body) {
   const openVeh = v => {
     let atts = v ? [...(v.attachments || [])] : [];
     openModal(`${modalHead(v ? '编辑车辆 · ' + esc(v.plateNo) : '登记运输车辆')}<div class="m-body"><div class="form-grid">
-      <label class="field"><span>车牌号 *</span><input id="gvPlate" value="${esc(v ? v.plateNo || '' : '')}" placeholder="如：川A12345"></label>
-      <label class="field"><span>车型</span><input id="gvType" list="gvTypeList" value="${esc(v ? v.vehicleType || '' : '')}" placeholder="如：高栏 / 半挂 / 自卸 / 厢式"><datalist id="gvTypeList"><option value="高栏"><option value="半挂"><option value="自卸"><option value="厢式"><option value="平板"><option value="农用车"></datalist></label>
+      <label class="field"><span>车牌号 *</span><input id="gvPlate" value="${esc(v ? v.plateNo || '' : '')}" placeholder="如：ABC-5678"></label>
+      <label class="field"><span>车型</span><input id="gvType" list="gvTypeList" value="${esc(v ? v.vehicleType || '' : '')}" placeholder="如：小货车 / 大货车 / 倾卸车 / 厢式货车"><datalist id="gvTypeList">${['小货车', '大货车', '曳引车', '倾卸车', '厢式货车', '平板车', '农用搬运车'].map(x => `<option value="${esc(typeof uiDefault === 'function' ? uiDefault(x) : x)}">`).join('')}</datalist></label>
       <label class="field"><span>司机姓名</span><input id="gvDriver" value="${esc(v ? v.driver || '' : '')}"></label>
       <label class="field"><span>司机电话</span><input id="gvPhone" value="${esc(v ? v.phone || '' : '')}"></label>
       <label class="field"><span>身份证号</span><input id="gvIdCard" value="${esc(v ? v.idCard || '' : '')}" placeholder="选填"></label>
@@ -14908,7 +14916,7 @@ function renderDryingSettle(body) {
       data: { date: today(), rateUnit: '元/吨', rate: 60, extraFee: 0 },
       fields: [
         { n: 'date', l: '结算日期', type: 'date', req: 1 }, { n: 'partyName', l: '烘干厂 / 结算对象', ph: '留空默认首单往来方' },
-        { n: 'rateUnit', l: '计价单位', type: 'select', opts: ['元/吨', '元/kg', '元/斤'] }, { n: 'rate', l: '烘干单价', type: 'number', req: 1 },
+        { n: 'rateUnit', l: '计价单位', type: 'select', opts: ['元/吨', '元/kg', '元/' + grainJin().u] }, { n: 'rate', l: '烘干单价', type: 'number', req: 1 },
         { n: 'extraFee', l: '其他费用（元）', type: 'number' }, { n: 'note', l: '备注', span: 1 }
       ],
       okText: '提交待会计审核',
@@ -17281,7 +17289,7 @@ function pageOffice() {
       {t:'状态', r:r => badge(r.status, r.status === '已归还' ? 'green' : r.status === '已驳回' ? 'red' : r.status === '已派车' ? 'orange' : 'blue')},
       {t:'操作', r:r => `<div class="ops">${canAppr && r.status === '待审批' ? `<button class="tbtn primary" data-vl-act="${r.id}|dispatch">批准派车</button><button class="tbtn danger-text" data-vl-act="${r.id}|reject">驳回</button>` : ''}${canAppr && r.status === '已派车' ? `<button class="tbtn primary" data-vl-ret="${r.id}">登记归还</button>` : ''}${r.status !== '已派车' && (canAppr || r.applicantId === ME.id) ? `<button class="tbtn danger-text" data-vl-del="${r.id}">删除</button>` : ''}</div>`}
     ]});
-    const openVeh = v => formModal({title:v ? '编辑行政车辆' : '新增行政车辆', data:v ? {...v} : {seats:5, odometer:0}, fields:[{n:'plateNo', l:'车牌号', req:1, ph:'如：ABC-1234'}, {n:'brandModel', l:'品牌型号', ph:'如：别克 GL8 / 丰田凯美瑞'}, {n:'seats', l:'座位数', type:'number'}, {n:'odometer', l:'当前里程(km)', type:'number'}, {n:'insuranceExp', l:'保险到期日', type:'date'}, {n:'annualInspectExp', l:'年检到期日', type:'date'}, ...(v ? [{n:'status', l:'状态', type:'select', opts:['空闲', '出车中', '维保中', '停用']}] : []), {n:'remark', l:'备注', span:1}], onSubmit:val => mutate(v ? 'PUT' : 'POST', '/api/admin/vehicles' + (v ? '/' + v.id : ''), val, v ? '车辆已更新' : '车辆已新增')});
+    const openVeh = v => formModal({title:v ? '编辑行政车辆' : '新增行政车辆', data:v ? {...v} : {seats:5, odometer:0}, fields:[{n:'plateNo', l:'车牌号', req:1, ph:'如：ABC-5678'}, {n:'brandModel', l:'品牌型号', ph:'如：Toyota Altis / 中华得利卡'}, {n:'seats', l:'座位数', type:'number'}, {n:'odometer', l:'当前里程(km)', type:'number'}, {n:'insuranceExp', l:'保险到期日', type:'date'}, {n:'annualInspectExp', l:'年检到期日', type:'date'}, ...(v ? [{n:'status', l:'状态', type:'select', opts:['空闲', '出车中', '维保中', '停用']}] : []), {n:'remark', l:'备注', span:1}], onSubmit:val => mutate(v ? 'PUT' : 'POST', '/api/admin/vehicles' + (v ? '/' + v.id : ''), val, v ? '车辆已更新' : '车辆已新增')});
     if ($('#vehAddBtn')) $('#vehAddBtn').onclick = () => openVeh(null);
     $('#vehApplyBtn').onclick = () => {
       const avail = vehs.filter(v => !['停用', '维保中'].includes(v.status));
@@ -21212,7 +21220,7 @@ function renderContractContentHtml(text, layout = {}) {
       const bodyRows = [];
       while (i < lines.length && isPipeRow(lines[i])) { bodyRows.push(splitCells(lines[i])); i++; }
       i--;
-      const numCol = h => /数量|单价|小计|金额|税额|合计|折扣/.test(h);
+      const numCol = h => /数量|单价|小计|金额|税额|合计|折扣|\u6578\u91cf|\u55ae\u50f9|\u5c0f\u8a08|\u91d1\u984d|\u7a05\u984d|\u5408\u8a08/.test(h);
       out.push(`<table class="ct-items-tbl" style="width:100%;border-collapse:collapse;margin:10px 0;font-size:${Math.max(11, fontSize - 1)}px;break-inside:avoid"><thead><tr>${headers.map(h => `<th style="border:1px solid #333;padding:5px 7px;background:#f3f4f6;text-align:${numCol(h) ? 'right' : 'left'};font-weight:600">${esc(h)}</th>`).join('')}</tr></thead><tbody>${bodyRows.map(r => `<tr>${headers.map((h, ci) => `<td style="border:1px solid #333;padding:5px 7px;text-align:${numCol(h) ? 'right' : ci === 0 ? 'center' : 'left'}">${esc(r[ci] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
     } else {
       out.push(`<div style="white-space:pre-wrap;min-height:1em">${esc(lines[i])}</div>`);
@@ -21775,7 +21783,7 @@ const A = {
         {n:'farmerPhone', l:'电话'}, {n:'plateNo', l:'车牌号'},
         {n:'grossWeight', l:'毛重（kg）', type:'number', req:1}, {n:'tareWeight', l:'皮重（kg）', type:'number'},
         {n:'moisture', l:'实测水分（%）', type:'number'}, {n:'stdMoisture', l:'标准水分（%）', type:'number'},
-        {n:'impurity', l:'杂质（%）', type:'number'}, ...(o.grainType?[{n:'grainType',l:'干粮／湿粮',type:'select',opts:[['dry','干粮直接入库'],['wet','湿粮折干入库']]},{n:'wetDeductionPerJin',l:'每水分点每斤扣价（元）',type:'number'},{n:'wetUnitPrice',l:'手工湿粮单价（留空自动）',type:'number'}]:[]),{n:'unitPrice', l:'基准单价（元/kg，按点扣价前）', type:'number', req:1},
+        {n:'impurity', l:'杂质（%）', type:'number'}, ...(o.grainType?[{n:'grainType',l:'干粮／湿粮',type:'select',opts:[['dry','干粮直接入库'],['wet','湿粮折干入库']]},{n:'wetDeductionPerJin',l:o.wetJinKg === 0.6 ? '每水分点每台斤扣价（元）' : '每水分点每斤扣价（元）',type:'number'},{n:'wetUnitPrice',l:'手工湿粮单价（留空自动）',type:'number'}]:[]),{n:'unitPrice', l:'基准单价（元/kg，按点扣价前）', type:'number', req:1},
         {n:'freightFee', l:'运费（元）', type:'number'}, {n:'note', l:'备注', span:1}
       ],
       okText: '保存修改',
