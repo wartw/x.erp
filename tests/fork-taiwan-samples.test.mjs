@@ -41,6 +41,8 @@ test('smart paste reads Taiwan phones and addresses', async () => {
 });
 test('samples no longer show mainland addresses or phone numbers', () => {
   const ph = [...HTML.matchAll(/(?:placeholder="|\bph: ?')([^"']*)/g)].map(m => m[1]).filter(x => /广东|深圳|浙江|杭州|广州|1[35]8\d{8}|工商银行|微信/.test(x));
+  assert.doesNotMatch(HTML, /如：[\u4e00-\u9fff][A-Z]\d{4,5}/, 'mainland plate');
+  for (const m of HTML.matchAll(/如：([A-Z]{3}-\d+)/g)) assert.match(m[1], /^[A-HJ-NP-Z]{3}-[0-35-9]{4}$/, 'Taiwan plates have no I, O or 4');
   assert.deepEqual(ph.filter(x => !/浙江省|杭州市/.test(x)), [], 'only the mainland e-waybill sender form keeps its own');
 });
 test('Taiwan mode: demo data, address recognition, notes, whole address kept', async t => {

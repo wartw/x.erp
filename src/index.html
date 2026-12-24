@@ -13665,7 +13665,7 @@ function grainModal(dir = 'in') {
     ${isOut ? `<label class="field"><span>关联粮站客户信息（双客户核算）</span><select id="grStationId">${stationOpts}</select></label><label class="field"><span>粮站名称</span><input id="grStationName" placeholder="选粮站档案自动填入，也可手输"></label>` : ''}
     <label class="field gr-single-only"><span>联系电话</span><input id="grPhone" placeholder="选填"></label>
     ${vehs.length ? `<label class="field"><span>引用已登记车辆（自动关联司机与皮重）</span><select id="grVehId"><option value="">-- 手填车牌 / 不选 --</option>${vehs.map(v => `<option value="${esc(v.id)}">${esc(v.plateNo)} · ${esc(v.driver || '')}${v.tareWeight ? '（皮重' + v.tareWeight + 'kg）' : ''}</option>`).join('')}</select></label>` : ''}
-    <label class="field"><span>车牌号</span><input id="grPlate" list="grPlateList" placeholder="如：ABC-1234"><datalist id="grPlateList">${vehs.map(v => `<option value="${esc(v.plateNo)}">`).join('')}</datalist></label>
+    <label class="field"><span>车牌号</span><input id="grPlate" list="grPlateList" placeholder="如：ABC-5678"><datalist id="grPlateList">${vehs.map(v => `<option value="${esc(v.plateNo)}">`).join('')}</datalist></label>
     <label class="field"><span>司机姓名</span><input id="grDriver" placeholder="选填"></label>
     <label class="field"><span>司机电话</span><input id="grDriverPhone" placeholder="选填"></label>
     <label class="field" style="display:none"><span>折算方式</span><select id="grMode"><option value="deduct">比例扣重</option><option value="dry">干粮折算</option><option value="price">按点扣价</option></select></label>
@@ -14281,8 +14281,8 @@ function renderGrainVehicles(body) {
   const openVeh = v => {
     let atts = v ? [...(v.attachments || [])] : [];
     openModal(`${modalHead(v ? '编辑车辆 · ' + esc(v.plateNo) : '登记运输车辆')}<div class="m-body"><div class="form-grid">
-      <label class="field"><span>车牌号 *</span><input id="gvPlate" value="${esc(v ? v.plateNo || '' : '')}" placeholder="如：ABC-1234"></label>
-      <label class="field"><span>车型</span><input id="gvType" list="gvTypeList" value="${esc(v ? v.vehicleType || '' : '')}" placeholder="如：高栏 / 半挂 / 自卸 / 厢式"><datalist id="gvTypeList"><option value="高栏"><option value="半挂"><option value="自卸"><option value="厢式"><option value="平板"><option value="农用车"></datalist></label>
+      <label class="field"><span>车牌号 *</span><input id="gvPlate" value="${esc(v ? v.plateNo || '' : '')}" placeholder="如：ABC-5678"></label>
+      <label class="field"><span>车型</span><input id="gvType" list="gvTypeList" value="${esc(v ? v.vehicleType || '' : '')}" placeholder="如：小货车 / 大货车 / 倾卸车 / 厢式货车"><datalist id="gvTypeList">${['小货车', '大货车', '曳引车', '倾卸车', '厢式货车', '平板车', '农用搬运车'].map(x => `<option value="${esc(typeof uiDefault === 'function' ? uiDefault(x) : x)}">`).join('')}</datalist></label>
       <label class="field"><span>司机姓名</span><input id="gvDriver" value="${esc(v ? v.driver || '' : '')}"></label>
       <label class="field"><span>司机电话</span><input id="gvPhone" value="${esc(v ? v.phone || '' : '')}"></label>
       <label class="field"><span>身份证号</span><input id="gvIdCard" value="${esc(v ? v.idCard || '' : '')}" placeholder="选填"></label>
@@ -17289,7 +17289,7 @@ function pageOffice() {
       {t:'状态', r:r => badge(r.status, r.status === '已归还' ? 'green' : r.status === '已驳回' ? 'red' : r.status === '已派车' ? 'orange' : 'blue')},
       {t:'操作', r:r => `<div class="ops">${canAppr && r.status === '待审批' ? `<button class="tbtn primary" data-vl-act="${r.id}|dispatch">批准派车</button><button class="tbtn danger-text" data-vl-act="${r.id}|reject">驳回</button>` : ''}${canAppr && r.status === '已派车' ? `<button class="tbtn primary" data-vl-ret="${r.id}">登记归还</button>` : ''}${r.status !== '已派车' && (canAppr || r.applicantId === ME.id) ? `<button class="tbtn danger-text" data-vl-del="${r.id}">删除</button>` : ''}</div>`}
     ]});
-    const openVeh = v => formModal({title:v ? '编辑行政车辆' : '新增行政车辆', data:v ? {...v} : {seats:5, odometer:0}, fields:[{n:'plateNo', l:'车牌号', req:1, ph:'如：ABC-1234'}, {n:'brandModel', l:'品牌型号', ph:'如：别克 GL8 / 丰田凯美瑞'}, {n:'seats', l:'座位数', type:'number'}, {n:'odometer', l:'当前里程(km)', type:'number'}, {n:'insuranceExp', l:'保险到期日', type:'date'}, {n:'annualInspectExp', l:'年检到期日', type:'date'}, ...(v ? [{n:'status', l:'状态', type:'select', opts:['空闲', '出车中', '维保中', '停用']}] : []), {n:'remark', l:'备注', span:1}], onSubmit:val => mutate(v ? 'PUT' : 'POST', '/api/admin/vehicles' + (v ? '/' + v.id : ''), val, v ? '车辆已更新' : '车辆已新增')});
+    const openVeh = v => formModal({title:v ? '编辑行政车辆' : '新增行政车辆', data:v ? {...v} : {seats:5, odometer:0}, fields:[{n:'plateNo', l:'车牌号', req:1, ph:'如：ABC-5678'}, {n:'brandModel', l:'品牌型号', ph:'如：Toyota Altis / 中华得利卡'}, {n:'seats', l:'座位数', type:'number'}, {n:'odometer', l:'当前里程(km)', type:'number'}, {n:'insuranceExp', l:'保险到期日', type:'date'}, {n:'annualInspectExp', l:'年检到期日', type:'date'}, ...(v ? [{n:'status', l:'状态', type:'select', opts:['空闲', '出车中', '维保中', '停用']}] : []), {n:'remark', l:'备注', span:1}], onSubmit:val => mutate(v ? 'PUT' : 'POST', '/api/admin/vehicles' + (v ? '/' + v.id : ''), val, v ? '车辆已更新' : '车辆已新增')});
     if ($('#vehAddBtn')) $('#vehAddBtn').onclick = () => openVeh(null);
     $('#vehApplyBtn').onclick = () => {
       const avail = vehs.filter(v => !['停用', '维保中'].includes(v.status));
