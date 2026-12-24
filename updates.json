@@ -1,56 +1,57 @@
 {
   "schema": 1,
-  "latest": "3.0.6.1",
-  "publishedAt": "2026-12-23T16:49:36+08:00",
+  "latest": "3.0.6.2",
+  "publishedAt": "2026-12-24T22:35:43+08:00",
   "notes": [
-    "修正 3.0.6 繁體介面下載的範本匯回時欄位認不得：客戶、供應商、專屬價無法匯入，員工、銷售單、運單的部分欄位遺失",
-    "物流運費支援台灣縣市與地址，修正銷售單匯入後收貨地址只剩省市",
-    "示範資料、匯入範本與輸入提示改用台灣的公司、地址、電話",
-    "系統產生的備註改存繁體，客戶維修進度頁改為繁體並使用本位幣",
-    "財務頁金額與採購計劃看板排版修正"
+    "修正新台幣運費分攤出現小數，導致採購應付帳款結不清",
+    "匯入出入庫單時可填繁體的方向與單據類型",
+    "糧食過磅改用台斤（0.6 公斤）與公斤，不再使用斤，並支援噸、公噸",
+    "匯入快遞帳單會略過繁體的合計列",
+    "修正 130 多處繁體錯字，例如簽核、會簽、發放、只能",
+    "分段運費與實發工資取整數"
   ],
   "packages": {
     "fnos": {
-      "version": "3.0.6.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6.1/xerp-3.0.6.1.fpk",
-      "sha256": "35037447f9cea58c6c68be4a0c2d7c9203bbeaa7139a8878eea488c37560b258",
-      "size": 2370021,
-      "file": "xerp-3.0.6.1.fpk",
+      "version": "3.0.6.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6.2/xerp-3.0.6.2.fpk",
+      "sha256": "9d7a0b5f99a41bb0f3739b8c647601e92b63e0dd33dc4faf0deb1b33366c6328",
+      "size": 2372256,
+      "file": "xerp-3.0.6.2.fpk",
       "kind": "fpk"
     },
     "windows": {
-      "version": "3.0.6.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6.1/xerp-3.0.6.1-windows-x64-setup.exe",
-      "sha256": "04e77873cdf65275446e7d1f9c7df5f30106fc1e793f42011dfb442fba103f4c",
-      "size": 24868325,
-      "file": "xerp-3.0.6.1-windows-x64-setup.exe",
+      "version": "3.0.6.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6.2/xerp-3.0.6.2-windows-x64-setup.exe",
+      "sha256": "d755a6e56b11f5c2dfa349ae06ece26a666bbe492a78fc3e72c2ba3715786538",
+      "size": 24873051,
+      "file": "xerp-3.0.6.2-windows-x64-setup.exe",
       "kind": "exe"
     },
     "android": {
-      "version": "3.0.6.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6.1/xerp-3.0.6.1-android.apk",
-      "sha256": "1c8666282c786ca0f873857a63d450550ada11e3ae18d6ace325f9eea57fe0d6",
+      "version": "3.0.6.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6.2/xerp-3.0.6.2-android.apk",
+      "sha256": "68a283dd0c8dc2d421894fa8b3f93d0fd088a4322ae6369fac84f60da2e5d27f",
       "size": 287521,
-      "file": "xerp-3.0.6.1-android.apk",
+      "file": "xerp-3.0.6.2-android.apk",
       "kind": "apk",
-      "versionCode": 3000601
+      "versionCode": 3000602
     },
     "scanner": {
-      "version": "3.0.6.1",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6.1/xerp-scanner-3.0.6.1-android.apk",
-      "sha256": "b5f6f54c76dd3368a4e910352bdd8cf37557c8e65f8fd2b3482fc458e8c752ca",
+      "version": "3.0.6.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.6.2/xerp-scanner-3.0.6.2-android.apk",
+      "sha256": "7e89d6a88655a177a25686d5a35c8d3512cae90b89ace53be71f8bc9ac32b602",
       "size": 799592,
-      "file": "xerp-scanner-3.0.6.1-android.apk",
+      "file": "xerp-scanner-3.0.6.2-android.apk",
       "kind": "apk",
-      "versionCode": 3000601
+      "versionCode": 3000602
     },
     "docker": {
-      "version": "3.0.6.1",
+      "version": "3.0.6.2",
       "kind": "docker",
-      "image": "ghcr.io/wartw/xerp:3.0.6.1",
+      "image": "ghcr.io/wartw/xerp:3.0.6.2",
       "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v3.0.6.1/xerp-3.0.6.1-docker-amd64.tar.gz",
-        "https://github.com/wartw/x.erp/releases/download/v3.0.6.1/xerp-3.0.6.1-docker-arm64.tar.gz"
+        "https://github.com/wartw/x.erp/releases/download/v3.0.6.2/xerp-3.0.6.2-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v3.0.6.2/xerp-3.0.6.2-docker-arm64.tar.gz"
       ],
       "note": "也可以下载离线包 docker load"
     }
