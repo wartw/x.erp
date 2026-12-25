@@ -2173,7 +2173,7 @@ function renderList(key) {
   const st = getState(key), ps = +db.settings.pageSize || 10;
   const visCols = typeof resolveListCols === 'function' ? resolveListCols(key, cfg.columns) : cfg.columns;
   let data = cfg.rows();
-  if (st.q) { const q = st.q.trim().toLowerCase(); data = data.filter(r => cfg.search(r).toLowerCase().includes(q)); }
+  if (st.q) { const q = st.q.trim().toLowerCase(), q2 = String(globalThis.XerpI18n?.source?.(q) ?? q).toLowerCase(); data = data.filter(r => { const t = cfg.search(r).toLowerCase(); return t.includes(q) || q2 !== q && t.includes(q2); }); }
   (cfg.filters || []).forEach(f => { const v = st.f[f.key]; if (v) data = data.filter(r => f.test(r, v)); });
   if (st.sort) { const col = visCols[st.sort.i]; if (col && col.s) data = [...data].sort((a, b) => { const x = col.s(a), y = col.s(b); return (x > y ? 1 : x < y ? -1 : 0) * st.sort.dir; }); }
   cfg.last = data;
@@ -5340,6 +5340,7 @@ function printStyle(paperKey, tpl) {
 // Fork: default values shown in inputs follow the interface language; an untouched default is saved as the
 // original text, which the printouts use as keys (auto-filled names, signature image).
 // Fork: a value kept in the source wording is shown translated in an input; this maps the shown wording back.
+const stockWord = () => typeof uiDefault === 'function' ? uiDefault('库存') : '库存';
 const enumStored = (list, v) => (list || []).find(c => c && (c === v || uiDefault(c) === v)) ?? v;
 const uiDefault = v => (globalThis.XerpI18n && v ? globalThis.XerpI18n.text(String(v)) : v);
 const fromUiDefault = v => { for (const K of Object.values(typeof SLIP_KINDS !== 'undefined' ? SLIP_KINDS : {})) if (K.signs && v === uiDefault(K.signs)) return K.signs; return v; };
@@ -13145,8 +13146,8 @@ function assembleModal() {
   const prods = db.products.filter(p => !p.serial);
   if (prods.length < 2) return toast('请先在商品管理中至少准备 2 个非序列号商品', 'error');
   const comps = [{ productId: prods[1].id, qty: 1, price: prods[1].cost || 0 }];
-  const targetOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.color ? ' [' + p.color + ']' : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${uiDefault('库存')} ${p.stock}${p.unit || ''}）`);
-  const compOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.color ? ' [' + p.color + ']' : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${uiDefault('库存')} ${p.stock}）`);
+  const targetOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.color ? ' [' + p.color + ']' : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${stockWord()} ${p.stock}${p.unit || ''}）`);
+  const compOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.color ? ' [' + p.color + ']' : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${stockWord()} ${p.stock}）`);
   openModal(`${modalHead('库存组装 / 拆卸（自由组合 A+B→C 自动核算单价）')}<div class="m-body">
     <div class="form-grid">
       <label class="field"><span>操作方式</span><select id="asMode"><option value="assemble">组装（扣减原料 → 入库成品/礼包）</option><option value="disassemble">拆卸（扣减成品 → 还原原料入库）</option></select></label>
@@ -17132,7 +17133,7 @@ function repairView(id) {
     const partProds = db.products.filter(p => !p.serial&&!p.archived);
     const serialCnt = db.products.filter(p=>p.serial).length;
     const partWarranty = p => p ? (p.warranty || (p.shelfDays ? p.shelfDays + '天' : '')) : '';
-    const partOptLabel = p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.spec ? ' (' + p.spec + ')' : ''}（${uiDefault('库存')} ${whQty(p,o.wh||META.defaultWh)}${p.unit} / ${money(p.price||0,salesCurrency())}）`;
+    const partOptLabel = p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.spec ? ' (' + p.spec + ')' : ''}（${typeof stockWord === 'function' ? stockWord() : '库存'} ${whQty(p,o.wh||META.defaultWh)}${p.unit} / ${money(p.price||0,salesCurrency())}）`;
     formModal({
       title: '追加维修领料配件 · ' + esc(o.no),
       fields: [
@@ -17738,7 +17739,7 @@ function pageEngJobs() {
       $('#egMats').innerHTML = items.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>搜索并选择商品（支持名称/编码/颜色/条码）</th><th style="width:90px">数量</th><th style="width:100px">单价</th><th style="width:36px"></th></tr></thead><tbody>${items.map((it, i) => {
         const kw = (it.kw || '').trim().toLowerCase();
         const filtered = kw ? prodPool.filter(p => prodSearchText(p).includes(kw)) : prodPool;
-        const optLabel = p => `${p.sku ? p.sku + ' ' : ''}${p.name}${p.color ? ' · ' + p.color : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${uiDefault('库存')} ${p.stock}）`;
+        const optLabel = p => `${p.sku ? p.sku + ' ' : ''}${p.name}${p.color ? ' · ' + p.color : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${stockWord()} ${p.stock}）`;
         return `<tr><td><div style="display:flex;gap:6px"><input data-em-kw="${i}" placeholder="搜名称/编码/颜色" value="${esc(it.kw || '')}" style="width:130px"><select data-em-p="${i}" class="select" style="flex:1"><option value="">选择商品（${filtered.length}）</option>${filtered.slice(0, 120).map(p => `<option value="${p.id}" ${p.id === it.productId ? 'selected' : ''}>${esc(optLabel(p))}</option>`).join('')}</select></div></td><td><input data-em-q="${i}" type="number" min="0.01" step="any" value="${it.qty}"></td><td><input data-em-pr="${i}" type="number" min="0" step="0.01" value="${it.price}"></td><td><button type="button" class="icon-btn sm" data-em-d="${i}">${ic('trash')}</button></td></tr>`;
       }).join('')}</tbody></table></div>` : '<div class="sub-t">未添加材料</div>';
       $('#egLabs').innerHTML = labors.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>人工项目</th><th style="width:80px">工天</th><th style="width:90px">单价/天</th><th style="width:100px">小计</th><th style="width:36px"></th></tr></thead><tbody>${labors.map((l, i) => `<tr><td><input data-el-n="${i}" value="${esc(l.name)}"></td><td><input data-el-d="${i}" type="number" step="0.5" value="${l.days}"></td><td><input data-el-r="${i}" type="number" value="${l.rate}"></td><td><input data-el-a="${i}" type="number" value="${l.amount}"></td><td><button type="button" class="icon-btn sm" data-el-del="${i}">${ic('trash')}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="sub-t">未添加人工费</div>';
@@ -17766,7 +17767,7 @@ function pageEngJobs() {
             if (prIn) prIn.value = '0';
             updTot();
           }
-          const optLabel = p => `${p.sku ? p.sku + ' ' : ''}${p.name}${p.color ? ' · ' + p.color : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${uiDefault('库存')} ${p.stock}）`;
+          const optLabel = p => `${p.sku ? p.sku + ' ' : ''}${p.name}${p.color ? ' · ' + p.color : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${stockWord()} ${p.stock}）`;
           sel.innerHTML = `<option value="">选择商品（${filtered.length}）</option>` + filtered.slice(0, 120).map(p => `<option value="${p.id}" ${p.id === items[i].productId ? 'selected' : ''}>${esc(optLabel(p))}</option>`).join('');
           sel.value = items[i].productId || '';
         }
