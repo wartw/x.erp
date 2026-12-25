@@ -167,7 +167,7 @@ test('fork: statement totals follow the configured base currency, show invoice s
   const { ctx } = loadStatementSandbox(db);
   Object.assign(ctx, { baseCurrency: () => 'TWD', salesCurrency: () => 'TWD', currencyFor: () => 'TWD', money: (v, c) => `${c}:${Number(v || 0)}` });
   const html = ctx.statementHtml('宏达客户', '2026-11-01', '2026-11-30', true, false);
-  assert.ok(html.includes('（折合 TWD）') && !html.includes('CNY'), 'no hard-coded CNY');
+  assert.ok(html.includes('TWD:500') && !html.includes('CNY'), 'no hard-coded CNY');
   assert.ok(html.includes('已开票') && html.includes('AB12345678'));
   assert.ok(html.includes('2026-11-05') && html.includes('2026-11-08'));
   assert.equal(ctx.statementData('宏达客户', '2026-11-01', '2026-11-30', 'sale').acc[0].close, 800, 'the quoted repair is not owed yet');

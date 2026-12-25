@@ -2,6 +2,7 @@
 #   docker run -d --name xerp -p 8686:8686 -v ./xerp-data:/data --restart unless-stopped ghcr.io/wartw/xerp
 # 数据全部在 /data（数据库、每日自动备份、日志），升级镜像不丢数据。
 # 外部备份：另外挂载 -v ./xerp-backup:/backup，再到 系统设置 → 数据 → 异地备份 开启。
+# 初始密码：推荐通过 -e XERP_ADMIN_PASSWORD=... 指定强密码；若未设置，首次启动将随机生成 12 位一次性初始密码（见 docker logs 与 /data/initial-admin-password.txt），首次登录后强制修改。
 FROM node:22-alpine
 
 WORKDIR /app

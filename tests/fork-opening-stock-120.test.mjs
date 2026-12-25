@@ -10,9 +10,9 @@ const HTML = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf
 
 test('#120 opening-stock fix is wired: isOpeningLog + exclude from period inbound', () => {
   // the helper that identifies an opening-stock log
-  assert.match(HTML, /const isOpeningLog = l => l\.kind === '期初库存';/);
+  assert.match(HTML, /const isOpeningLog = l => \['期初库存', '期初入库', '期初冲回'\]\.includes\(l\.kind\);/);
   // stockSummary: an opening log seeds the opening balance (costBegin) instead of period inbound
-  assert.match(HTML, /if \(isOpeningLog\(l\)\) \{ if \(costBegin == null && l\.costAfter != null\) costBegin = l\.costAfter; \}/);
+  assert.match(HTML, /if \(isOpeningLog\(l\)\) \{ openQ \+= l\.qty;.*if \(costBegin == null && l\.costAfter != null\) costBegin = l\.costAfter; \}/);
   // material-detail log list: opening logs are filtered out of the period rows
   assert.match(HTML, /\.filter\(l => l\.date >= from && l\.date <= to && !isOpeningLog\(l\)/);
   // the opening log still seeds the begin cost when scoped to another warehouse

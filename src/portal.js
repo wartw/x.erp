@@ -490,9 +490,24 @@ function sessionOf(req) {
   if (!s || s.expires < now()) return null;
   return s;
 }
-function loginPayload(user, c) {
+function loginPayload(user, c, companyUserId = null) {
   const list = memberships(user.id).map(x => ({ code: x.code, name: x.name }));
-  return { token: '', company: { code: c.code, name: c.name }, user: { username: user.username, name: user.name || user.username, admin: !!user.admin }, companies: list };
+  let mustChangePwd = false;
+  try {
+    const cdb = companyDb(c);
+    try {
+      const row = cdb.prepare("SELECT value FROM meta WHERE key = 'mustChangePwdUsers'").get();
+      if (row?.value) {
+        const map = JSON.parse(row.value) || {};
+        if (companyUserId && map[companyUserId]) mustChangePwd = true;
+        else {
+          const cu = cdb.prepare('SELECT id FROM users WHERE username = ? AND disabled = 0').get(user.username);
+          if (cu && map[cu.id]) mustChangePwd = true;
+        }
+      }
+    } finally { cdb.close(); }
+  } catch {}
+  return { token: '', mustChangePwd, company: { code: c.code, name: c.name }, user: { username: user.username, name: user.name || user.username, admin: !!user.admin, ...(mustChangePwd ? { mustChangePwd: true } : {}) }, companies: list };
 }
 
 const loginFails = new Map();
@@ -554,7 +569,7 @@ function finishPortalLogin(res, user, b, rec, extra) {
   const ct = mintCompanyToken(c, cu.id);
   const t = rnd(32);
   reg.prepare('INSERT INTO sessions (token, user_id, company_id, company_token, expires) VALUES (?,?,?,?,?)').run(t, user.id, c.id, ct, now() + SESSION_DAYS * 86400);
-  const out = loginPayload(user, c);
+  const out = loginPayload(user, c, cu.id);
   out.token = t;
   if (rec && rec.newDevice) out.newDevice = true;
   if (extra && extra.mustSetup2fa) out.mustSetup2fa = true;  // admin signed in with no 2FA: front-end forces setup
@@ -1272,6 +1287,8 @@ function listenPortal(){
   server.listen(PORT, listenHost, () => {
     activeListenHost = listenHost;
     log('x.erp 网关已启动（' + (listenHost === '::' ? 'IPv4/IPv6 双栈，公网 IPv6 已开启' : '仅 IPv4 ' + listenHost + '，公网 IPv6 已关闭') + '），端口 ' + PORT + '，账套端口从 ' + BASE_PORT + ' 起');
+    // Fork: the company server that made the first password runs before its output is relayed, so show it here.
+    try { const pw = fs.readFileSync(path.join(DATA_DIR, 'initial-admin-password.txt'), 'utf8').trim(); if (pw) log('管理员初始密码：账号 admin，密码 ' + pw + '（首次登录后须修改，修改后自动删除）'); } catch { /* none */ }
   });
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
