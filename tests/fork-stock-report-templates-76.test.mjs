@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { start } from './helpers/open-api.mjs';
 const HTML = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
 const fn = n => { const i = HTML.search(new RegExp(`(?:async )?function ${n}\\(`)); assert.ok(i > 0, n); return HTML.slice(i, HTML.indexOf('\n}\n', i) + 2); };
 const ctxWith = (db, names, extra = {}) => {
@@ -22,21 +23,29 @@ test('material summary: year to date, age at the end date, latest stocktake of e
   assert.equal(r.avgAgeDays, 302, 'all remaining stock dates from 1 February');
   assert.equal(c.buildMaterialDetailSummary('2026-11-01', '2026-11-30', 'w2')[0].endQ, 20);
 });
-test('demand sheet: Traditional headers, unit check, ambiguous, mismatched and archived products refused', async () => {
-  const db = { demandUnits: [], products: [{ id: 'a', sku: 'A1', name: '螺絲', unit: '個', units: [{ name: '箱' }] }, { id: 'b', sku: 'B1', name: '螺帽', unit: '個' }, { id: 'c', sku: 'C1', name: '螺帽', unit: '個' }, { id: 'd', sku: 'D1', name: '舊品', archived: true }] };
-  const tw = { 物料号: '物料號', 物料描述: '物料描述', 需求数量: '需求數量', 单位: '單位', 供应商: '供應商' }, els = {}, posts = [], msgs = [];
+test('demand sheet: Traditional headers, unit check, ambiguous, mismatched and archived products refused', async t => {
+  const h = await start('server', { env: { XERP_BASE_CURRENCY: 'TWD', XERP_DATA_LOCALE: 'zh-TW' } }); t.after(() => h.close());
+  await h.ok('PUT', '/api/settings', { modules: ['inventory', 'products', 'sales', 'purchase', 'finance', 'parties'] });
+  const a = await h.ok('POST', '/api/products', { sku: 'A1', name: '螺絲', unit: '個', units: [{ name: '箱', rate: 10 }] });
+  for (const sku of ['B1', 'C1']) await h.ok('POST', '/api/products', { sku, name: '螺帽', spec: sku, unit: '個' });
+  const d = await h.ok('POST', '/api/products', { sku: 'D1', name: '舊品', unit: '個' }); await h.ok('PUT', `/api/products/${d.id}/status`, { archived: true }).catch(() => h.ok('PUT', `/api/products/${d.id}`, { archived: true }));
+  const sup = await h.ok('POST', '/api/suppliers', { name: '大同' });
+  const db = (await h.ok('GET', '/api/data')).data; db.demandUnits ||= [];
+  const tw = { 物料号: '物料號', 物料描述: '物料描述', 需求数量: '需求數量', 单位: '單位', 供应商: '供應商' }, els = {}, msgs = [];
   const $ = q => els[q] ||= { value: '', dataset: {}, style: {} };
   let sheet;
-  const ctx = ctxWith(db, ['importDemandModal'], { $, partyPool: () => [{ id: 's', name: '大同' }], uiDefault: v => tw[v] || v, can: () => true, openModal() {}, closeModal() {}, modalHead: x => x, esc: x => String(x ?? ''), ic: () => '', safeUUID: () => 'k', toast: m => msgs.push(m), mutate: async (m, u, b) => posts.push(b), readSheet: async () => ctx.importedHeaders(sheet), IMPORT_COLS: [], DOC_IMPORT_COLS: [], WH_BIN_IMPORT_COLS: [] });
+  const ctx = ctxWith(db, ['importDemandModal'], { $, partyPool: () => [], uiDefault: v => tw[v] || v, can: () => true, openModal() {}, closeModal() {}, modalHead: x => x, esc: x => String(x ?? ''), ic: () => '', safeUUID: () => 'k'.repeat(12), toast: m => msgs.push(m), api: (m, u, b) => h.ok(m, u, b), mutate: (m, u, b) => h.ok(m, u, b), readSheet: async () => ctx.importedHeaders(sheet), IMPORT_COLS: [], DOC_IMPORT_COLS: [], WH_BIN_IMPORT_COLS: [] });
   const j = HTML.indexOf('const DEMAND_HEADS = '); vm.runInContext(HTML.slice(j, HTML.indexOf('\n}\n', j) + 2), ctx);
   ctx.importDemandModal();
-  $('#dmSplitByUnit').checked = false;
+  $('#dmSplitByUnit').checked = false; $('#dmAutoCreate').checked = false;
   const load = async rows => { sheet = rows; await $('#dmFile').onchange({ target: { files: [{}], value: '' } }); };
-  await load([['物料號', '物料描述', '單位', '需求數量', '供應商'], ['a1', '', '箱', 2, '大同'], ['', '螺帽', '', 1, ''], ['A1', '螺帽', '', 1, ''], ['A1', '', '包', 1, ''], ['A1', '', '', 0, 'X'], ['D1', '', '', 1, ''], ['', '', '', '', '']]);
-  assert.match($('#dmPreview').innerHTML, /共解析 6 行，有效 <b>1<\/b> 行，异常 <b>5<\/b> 行/);
+  const head = ['物料號', '物料描述', '單位', '需求數量', '供應商'], good = ['a1', '', '箱', 2, '大同'];
+  await load([head, good, ['', '螺帽', '', 1, ''], ['A1', '螺帽', '', 1, ''], ['A1', '', '包', 1, ''], ['A1', '', '', 0, 'X'], ['D1', '', '', 1, ''], ['', '', '', '', '']]);
+  assert.match($('#dmPreview').innerHTML, /共解析 <b>6<\/b> 行.*已匹配 1<.*异常 5</s); assert.equal($('#dmOk').disabled, true);
+  await load([head, good]); assert.equal($('#dmOk').disabled, false, msgs.join());
   $('#dmPurpose').value = 'x'; await $('#dmOk').onclick();
-  assert.equal(posts[0].items.length, 1);
-  const it = posts[0].items[0]; assert.deepEqual([it.productId, it.unit, it.qty, it.supplierId], ['a', '箱', 2, 's']);
+  const reqs = (await h.ok('GET', '/api/data')).data.purchaseRequests; assert.equal(reqs.length, 1); assert.equal(reqs[0].items.length, 1);
+  const it = reqs[0].items[0]; assert.deepEqual([it.productId, it.unit, it.uqty ?? it.qty, it.supplierId], [a.id, '箱', 2, sup.id]);
   await load([['foo'], ['x']]); assert.match(msgs.at(-1), /未识别到/);
 });
 test('workbooks follow the interface language', () => {

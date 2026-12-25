@@ -100,7 +100,13 @@
 - 欄位名稱沿用 fork：`cnyAmount` → `baseAmount`、`freightTotalCny` → `freightLegTotal`；匯率方向為「1 外幣 = ? 本位幣」。`landedCarrierCny`、`landedSupplierCny` 名稱照上游，但存的是本位幣。
 - 新台幣取整數：`splitBase`、`roundBase`（伺服器），`legBase`（前端）；分批入庫與退貨用 `portionStep`。
 - 採購單只能用採購記帳幣種（上游寫死 CNY）。測試 `fork-v307-twd`。
-- 上游 v3.0.8 的稽核修正（#186–#201）與新功能（#163–#184）尚未移植。
+
+## v3.0.8 移植方式（2026-12-25）
+- 同樣三方合併。不收：`cloud/`、`help-kb.json`、`updates.json`、`fnpack.json`、上游的 i18n 目錄與 `i18n-tier3-198` 測試、`tools/upload-release.mjs`（發布流程維持 fork 版）。
+- 上游在單據上記 `exchangeRate`（1 人民幣 = ? 外幣），fork 不記：匯率方向不同，外幣付款已有 `orderAmount`、`orderCurrency`、`fxRate`。上游「關閉外幣」在 fork 不存在（本位幣固定），相關保護不收。
+- 對帳單用 `payAmt`（`orderAmount ?? amount`）計算，修正外幣付款金額。
+- 匯入預覽移到伺服器：`parseStockDocImportRows` 用 `canonWord` 認繁體；`parsePrImportRows` 保留 fork 的「單位不在檔案」「供應商未建檔」檢查。
+- 隨機初始密碼由 `portal.js` 補印到容器日誌（帳套程式首次建立時的輸出不會轉出來）。測試 `fork-v308-twd`。
 
 ## 稽核修正吸收紀錄
 - `8ac092e`：匯入表頭以正式欄名優先、「單位」欄不再被當成往來單位、明細欄寬可觸控拖曳、維修收款記門市並檢查門市權限、從別頁開採購申請不再找不到。
