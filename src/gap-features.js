@@ -62,7 +62,7 @@ exports.createGapFeatures = function (d) {
   }
   route('POST', '/api/product-fields', ctx => saveField(ctx), { admin: true, perm: 'prod.edit' });
   route('PUT', '/api/product-fields/:id', ctx => saveField(ctx, ctx.params.id), { admin: true, perm: 'prod.edit' });
-  const builtInReasons = ['质量问题','错发错购','运输损坏','其他'].map((name,i) => ({id:'rr' + i,code:'R' + i,name,kind:'both',enabled:true,requiredNote:i === 3,version:1}));
+  const builtInReasons = ['质量问题','错发错购','运输损坏','其他'].map((name,i) => ({id:'rr' + i,code:'R' + i,name:twD(name),kind:'both',enabled:true,requiredNote:i === 3,version:1}));
   const reasons = () => { const saved = list('returnReasons'); return [...builtInReasons.filter(x => !saved.some(y => y.id === x.id)), ...saved]; };
   function cleanReason(raw, kind, required = false) {
     if (!raw?.reasonId) { if (required) fail('请填写退货原因'); return null; }

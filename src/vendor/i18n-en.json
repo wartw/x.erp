@@ -17011,5 +17011,6 @@
   "已跳过局域网地址展示": "Skipped displaying LAN address",
   "管理员初始密码": "Initial administrator password",
   "首次登录后须修改": "it must be changed after the first sign-in",
-  "修改后自动删除": "the file is removed after the change"
+  "修改后自动删除": "the file is removed after the change",
+  "预设部门名称与科目统一": "Built-in department names and categories unified"
 }

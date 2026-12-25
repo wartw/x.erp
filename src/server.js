@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '3.0.8';
+const VERSION = '3.0.8.1';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
@@ -830,7 +830,7 @@ function seed() {
   const phone = () => DATA_TW ? '09' + ri(10, 89) + '-' + ri(100, 999) + '-' + ri(100, 999) : '1' + pick(['38', '39', '58', '86', '77', '35']) + String(ri(10000000, 99999999));
   const dayAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return fmtDate(d); };
   const P = [
-    ['无线蓝牙耳机', '电子产品', '个', 89, 199], ['机械键盘', '电子产品', '个', 159, 329], ['27寸4K显示器', '电子产品', '台', 899, 1499],
+    ['无线蓝牙耳机', '电子产品', '个', 89, 199], ['机械键盘', '电子产品', '个', 159, 329], [DATA_TW ? '27\u540b4K显示器' : '27寸4K显示器', '电子产品', '台', 899, 1499],
     ['静音无线鼠标', '电子产品', '个', 35, 89], ['USB-C 扩展坞', '电子产品', '个', 120, 259], ['移动电源 20000mAh', '电子产品', '个', 65, 149],
     ['A4 复印纸', '办公用品', '箱', 95, 145], ['中性笔', '办公用品', '盒', 12, 25], ['文件收纳盒', '办公用品', '个', 18, 39],
     ['人体工学办公椅', '办公用品', '把', 420, 899], ['电动升降桌', '办公用品', '张', 980, 1899], ['LED 护眼台灯', '家居用品', '个', 55, 129],
@@ -888,8 +888,8 @@ function seed() {
   for (let m = 5; m >= 0; m--) {
     const d0 = new Date(now.getFullYear(), now.getMonth() - m, 1), mk = d0.getFullYear() + '-' + pad(d0.getMonth() + 1);
     [['房租', 18000, 5], ['工资', salaryTotal, 10], ['水电', ri(1800, 3200), 15], ['办公费', ri(800, 2500), 18], ['营销推广', ri(3000, 9000), 20]].forEach(([c, a, d], k) => {
-      const date = mk + '-' + pad(d), cc = twD(c);
-      if (date <= today()) finance.push({ id: 'fe' + mk + k, date, type: 'expense', category: cc, amount: a, method: '银行转账', ref: '', note: mk + ' ' + cc });
+      const date = mk + '-' + pad(d), cc = twD(c);  // the category stays canonical (translated on display); only the note is free text
+      if (date <= today()) finance.push({ id: 'fe' + mk + k, date, type: 'expense', category: c, amount: a, method: '银行转账', ref: '', note: mk + ' ' + cc });
     });
   }
   // 演示快递报价：一家按重量段（电商件常见），一家按首重 + 续重
@@ -1637,6 +1637,7 @@ function clean(col, body) {
   if (col === 'products' && v.size && !(v.volume > 0) && !(Number(body.volume || 0) > 0)) {
     v.volume = productVolumeCbm({ size: v.size });
   }
+  if (col === 'customers' && v.level) v.level = canonWord(LEVELS, v.level);  // Fork: price rules compare the stored level
   return v;
 }
 const allParties = ctx => ctx.user.role === 'admin' || ctx.perms.has('parties.all');
@@ -7309,9 +7310,12 @@ function effectiveFinCats(type, s = getMeta('settings', {})) {
   }
   return [...(FIN_CATS[type] || [])];
 }
+// Fork: a built-in category typed or imported in Traditional is the same category as the stored one, so reports do not split it.
+const canonFinCat = v => v === '\u71df\u92b7\u63a8\u5ee3' ? '营销推广' : canonWord([...AUTO_CATS, ...FIN_CATS.income, ...FIN_CATS.expense], v);
 function cleanFinance(b, keep, previousCurrency = BASE_CUR(), isManual = false, existingCategory = '') {
   const type = b.type === 'income' ? 'income' : b.type === 'expense' ? 'expense' : fail('收支类型不正确');
-  const category = str(b.category, 20) || fail('请填写科目');
+  const typed = str(b.category, 20) || fail('请填写科目');
+  const category = effectiveFinCats(type).includes(typed) || typed === existingCategory ? typed : canonFinCat(typed);
   if (AUTO_CATS.includes(category)) fail(`「${category}」由单据自动生成，请到对应单据里登记`);
   if (isManual) {
     const s = getMeta('settings', {});
@@ -8142,7 +8146,7 @@ function expGet(ctx, id) {
 }
 function cleanExpense(b) {
   const lines = (Array.isArray(b.lines) ? b.lines : []).filter(l => l && (str(l.category, 20) || Number(l.amount))).map((l, n) => {
-    const category = str(l.category, 20) || fail(`第 ${n + 1} 行请填写报销类别`);
+    const category = canonWord(EXP_CATS, str(l.category, 20)) || fail(`第 ${n + 1} 行请填写报销类别`);
     if (AUTO_CATS.includes(category)) fail(`「${category}」是单据自动生成的科目，换一个类别`);
     const amount = round2(Number(l.amount));
     if (!(amount > 0) || amount > 1e8) fail(`第 ${n + 1} 行金额需大于 0`);
@@ -10206,7 +10210,7 @@ function pmExport(ctx) {
     return '"' + s.replace(/"/g, '""') + '"';
   };
   const rows = [
-    ['日期', '来源类型', '来源ID', '来源单号', '科目', '金额(分)', '事件ID'],
+    ['日期', '来源类型', '来源ID', '来源单号', '科目', '金额(分)', '事件ID'].map(twD),
     ...r.entries.map((e) => [
       e.date,
       e.source.type,
@@ -11977,6 +11981,47 @@ function relabelCurrencyIn(o, from, to) {
   } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
   try { archive.rewriteAll(o => walk(o) > 0); } catch (e) { log('归档单据改名失败：' + e.message); }
   log(`系统预设名称改为繁体：${plan.length} 项（单据 ${n} 张）；改前备份 ${backup}`);
+})();
+// Fork: the built-in department names used to be offered in Simplified, so picking one stored it that way next to the
+// Traditional names. Rewrites those exact names once (staff, expenses, attendance, approval settings); a backup is written first.
+(function forkDeptNames() {
+  if (!DATA_TW || getMeta('deptNames', '') === 'zh-TW') return;
+  const names = new Map(['销售部', '采购部', '仓储部', '财务部', '技术部'].map(x => [x, zhTwText(x)]));
+  const walk = o => {
+    let n = 0;
+    if (Array.isArray(o)) o.forEach(v => { if (v && typeof v === 'object') n += walk(v); });
+    else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) {
+      if (k === 'dept' && names.has(v)) { o[k] = names.get(v); n++; } else if (v && typeof v === 'object') n += walk(v);
+    }
+    return n;
+  };
+  // Built-in finance / expense categories and customer levels go the other way: stored once, translated on display.
+  const canon = (col, o) => {
+    let n = 0; const set = (x, k, v) => { if (x && x[k] && x[k] !== v) { x[k] = v; n++; } };
+    if (col === 'finance' && o.category && !effectiveFinCats(o.type).includes(o.category)) set(o, 'category', canonFinCat(o.category));
+    if (col === 'expenses') for (const l of o.lines || []) if (l && l.category) set(l, 'category', canonWord(EXP_CATS, l.category));
+    if (col === 'customers' && o.level) set(o, 'level', canonWord(LEVELS, o.level));
+    return n;
+  };
+  const rows = [];
+  for (const r of db.prepare('SELECT col, id, data FROM docs').all()) { const o = JSON.parse(r.data); if (walk(o) + canon(r.col, o)) rows.push([JSON.stringify(o), r.col, r.id]); }
+  const s = getMeta('settings', {}); let changed = false;
+  if (Array.isArray(s.departments) && s.departments.some(x => names.has(x))) { s.departments = [...new Set(s.departments.map(x => names.get(x) || x))]; changed = true; }
+  for (const f of Object.values(s)) {
+    const heads = f && typeof f === 'object' && f.deptHeads;
+    if (heads && typeof heads === 'object') for (const [from, to] of names) if (from in heads) { if (!(to in heads)) heads[to] = heads[from]; delete heads[from]; changed = true; }
+  }
+  if (rows.length || changed) {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const backup = path.join(BACKUP_DIR, 'pre-dept-names-' + Date.now() + '.db');
+    db.prepare('VACUUM INTO ?').run(backup);
+    const upd = db.prepare('UPDATE docs SET data = ? WHERE col = ? AND id = ?');
+    db.exec('BEGIN IMMEDIATE');
+    try { rows.forEach(x => upd.run(...x)); if (changed) setMeta('settings', s); setMeta('deptNames', 'zh-TW'); db.exec('COMMIT'); }
+    catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+    log(`预设部门名称与科目统一：${rows.length} 笔；改前备份 ${backup}`);
+  } else setMeta('deptNames', 'zh-TW');
+  try { archive.rewriteAll(o => walk(o) > 0); } catch (e) { log('归档单据改名失败：' + e.message); }
 })();
 // Exchange rates from FinMind (Bank of Taiwan) for a TWD base: only when the administrator turned automatic
 // updates on, or asks for an update; only currency codes are sent.
@@ -15941,7 +15986,7 @@ route('GET', '/api/products/export-with-images', ctx => {
   const totalMatched = prods.length;
   prods = prods.slice(0, 500);
   const company = getMeta('settings', {}).company || 'x.erp';
-  const headers = ['#', '产品图片', '商品编码', '商品名称', '规格型号', '颜色', '分类', '单位', '库存', ...(canC ? ['参考进价'] : []), ...(canP ? ['零售价'] : []), '条码', '默认货位', '备注'];
+  const headers = ['#', '产品图片', '商品编码', '商品名称', '规格型号', '颜色', '分类', '单位', '库存', ...(canC ? ['参考进价'] : []), ...(canP ? ['零售价'] : []), '条码', '默认货位', '备注'].map(twD);
   const rows = prods.map((p, idx) => {
     let stock = round4(p.stock || 0);
     let bin = p.defaultBin || '';
@@ -15965,11 +16010,11 @@ route('GET', '/api/products/export-with-images', ctx => {
     ];
   });
   const html = buildImageExportDoc({
-    title: `${company} · 商品目录（带产品图）`,
-    subtitle: `导出日期：${today()}　共 ${rows.length} 个商品${totalMatched > rows.length ? `（已按单次上限 500 条截取，匹配共 ${totalMatched} 条）` : ''}`,
+    title: twT`${company} · 商品目录（带产品图）`,
+    subtitle: twT`导出日期：${today()}　共 ${rows.length} 个商品${totalMatched > rows.length ? twT`（已按单次上限 500 条截取，匹配共 ${totalMatched} 条）` : ''}`,
     headers, rows, format,
   });
-  const fname = encodeURIComponent(`商品带图导出-${today()}.${format === 'xls' ? 'xls' : 'html'}`);
+  const fname = encodeURIComponent(twT`商品带图导出-${today()}.${format === 'xls' ? 'xls' : 'html'}`);
   return {
     [RAW]: {
       type: format === 'xls' ? 'application/vnd.ms-excel; charset=utf-8' : 'text/html; charset=utf-8',
@@ -15986,7 +16031,7 @@ route('GET', '/api/orders/purchase/:id/export-with-images', ctx => {
   const canC = seesCost(ctx.perms) && (!o.projectId || ctx.user.role === 'admin' || ctx.perms.has('project.cost'));
   const company = getMeta('settings', {}).company || 'x.erp';
   const sup = get('suppliers', o.supplierId) || get('customers', o.supplierId) || {};
-  const headers = ['#', '产品图片', '商品编码', '商品名称', '规格型号', '颜色', '单位', '采购数量', ...(canC ? ['单价', '金额'] : []), '备注'];
+  const headers = ['#', '产品图片', '商品编码', '商品名称', '规格型号', '颜色', '单位', '采购数量', ...(canC ? ['单价', '金额'] : []), '备注'].map(twD);
   let totalQty = 0, itemSub = 0;
   const rows = (o.items || []).map((it, idx) => {
     const p = get('products', it.productId) || {};
@@ -16008,26 +16053,26 @@ route('GET', '/api/orders/purchase/:id/export-with-images', ctx => {
     ];
   });
   const officialTotal = orderTotal(o);
-  const footParts = [`合计数量：${totalQty}`];
+  const footParts = [twT`合计数量：${totalQty}`];
   if (canC) {
-    if (o.discount > 0) footParts.push(`明细小计：${baseSym()}${itemSub.toFixed(2)}`, `整单优惠：-${baseSym()}${Number(o.discount).toFixed(2)}`);
-    if (o.taxSummary?.taxCents) footParts.push(`税额：${baseSym()}${(o.taxSummary.taxCents / 100).toFixed(2)}`);
-    if (o.landedCost > 0) footParts.push(`运杂费：${baseSym()}${Number(o.landedCost).toFixed(2)}`);
-    footParts.push(`合计金额：${baseSym()}${officialTotal.toFixed(2)}`);
+    if (o.discount > 0) footParts.push(twT`明细小计：${baseSym()}${itemSub.toFixed(2)}`, twT`整单优惠：-${baseSym()}${Number(o.discount).toFixed(2)}`);
+    if (o.taxSummary?.taxCents) footParts.push(twT`税额：${baseSym()}${(o.taxSummary.taxCents / 100).toFixed(2)}`);
+    if (o.landedCost > 0) footParts.push(twT`运杂费：${baseSym()}${Number(o.landedCost).toFixed(2)}`);
+    footParts.push(twT`合计金额：${baseSym()}${officialTotal.toFixed(2)}`);
   }
-  if (o.remark) footParts.push(`备注：${o.remark}`);
+  if (o.remark) footParts.push(twT`备注：${o.remark}`);
   const html = buildImageExportDoc({
-    title: `${company} · 采购单（带产品图）`,
-    subtitle: `单号：${o.no}　日期：${o.date || ''}　状态：${o.status || ''}`,
+    title: twT`${company} · 采购单（带产品图）`,
+    subtitle: twT`单号：${o.no}　日期：${o.date || ''}　状态：${twD(o.status || '')}`,
     metaRows: [
-      [`供应商：${sup.name || '-'}`, `联系人：${sup.contact || '-'} ${sup.phone || ''}`],
-      [`采购员：${o.handler || o.creator || '-'}`, `预计到货日：${o.expectedDate || '未约定'}`],
+      [twT`供应商：${sup.name || '-'}`, twT`联系人：${sup.contact || '-'} ${sup.phone || ''}`],
+      [twT`采购员：${o.handler || o.creator || '-'}`, twT`预计到货日：${o.expectedDate || twD('未约定')}`],
     ],
     headers, rows,
     footer: footParts.join('　'),
     format,
   });
-  const fname = encodeURIComponent(`采购单-${o.no}-带图.${format === 'xls' ? 'xls' : 'html'}`);
+  const fname = encodeURIComponent(twT`采购单-${o.no}-带图.${format === 'xls' ? 'xls' : 'html'}`);
   return {
     [RAW]: {
       type: format === 'xls' ? 'application/vnd.ms-excel; charset=utf-8' : 'text/html; charset=utf-8',
@@ -22215,7 +22260,7 @@ function notifyText(conf = notifyConf()) {
     }
   }
 
-  return { count, text: `${company} 经营提醒 ${today()}\n` + (lines.length ? lines.join('\n') : '今天没有需要处理的事项。') };
+  return { count, text: noticeText(`${company} 经营提醒 ${today()}\n` + (lines.length ? lines.join('\n') : '今天没有需要处理的事项。')) };
 }
 // 按地址判断机器人类型，拼对应的消息格式
 async function sendNotify(url, text) {
@@ -22223,7 +22268,7 @@ async function sendNotify(url, text) {
   if (!/^https?:$/.test(u.protocol)) fail('推送地址必须以 http:// 或 https:// 开头');
   const feishu = /feishu\.cn|larksuite\.com/.test(u.hostname);
   const body = /qyapi\.weixin\.qq\.com|dingtalk\.com/.test(u.hostname) ? { msgtype: 'text', text: { content: text } }
-    : feishu ? { msg_type: 'text', content: { text } } : { title: 'x.erp 经营提醒', text, message: text };
+    : feishu ? { msg_type: 'text', content: { text } } : { title: twD('x.erp 经营提醒'), text, message: text };
   let r;
   try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }); }
   catch (e) { fail('推送失败：连不上推送地址（' + (e.cause && e.cause.code || e.message) + '）'); }
@@ -22308,14 +22353,23 @@ async function sendMail(cfg, subject, text) {
     try { await c.cmd('QUIT'); } catch (e) {}
   } finally { try { c.close(); } catch (e) {} }
 }
+// Fork: messages leave the system without the page translating them, so write them in Traditional here. Names stay as typed.
+function noticeText(text) {
+  if (!DATA_TW) return text;
+  const names = [getMeta('settings', {}).company, ...['products', 'customers', 'suppliers', 'employees', 'carriers', 'warehouses'].flatMap(c => list(c).map(x => x.name))]
+    .filter(n => n && String(n).length > 1 && zhTwText(n) !== n && text.includes(n)).sort((a, b) => b.length - a.length);
+  names.forEach((n, i) => { text = text.split(n).join('\ue000' + i + '\ue001'); });
+  return zhTwText(text).replace(/\ue000(\d+)\ue001/g, (_, i) => names[i]);
+}
 async function deliverNotify(conf, text) {
+  text = noticeText(text);
   const out = [], wh = conf.webhook || {}, ml = conf.mail || {};
   if (wh.enabled && wh.url) {
     try { await sendNotify(wh.url, text); out.push({ channel: 'webhook', ok: true }); }
     catch (e) { out.push({ channel: 'webhook', ok: false, error: e.message }); }
   }
   if (ml.enabled && ml.host && ml.to) {
-    try { await sendMail(ml, 'x.erp 经营提醒', text); out.push({ channel: 'mail', ok: true }); }
+    try { await sendMail(ml, twD('x.erp 经营提醒'), text); out.push({ channel: 'mail', ok: true }); }
     catch (e) { out.push({ channel: 'mail', ok: false, error: e.message }); }
   }
   const tg = conf.telegram || {}, ln = conf.line || {};
