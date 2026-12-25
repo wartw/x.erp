@@ -102,8 +102,9 @@ test('Codex 5 scenarios + security fixes: category mis-merge, payroll overlap, t
     assert.equal(trRes.status, 200, JSON.stringify(trRes.body));
     const tr = trRes.body;
     await srv.api('POST', `/api/grain-transports/${tr.id}/approve`, {});
-    // Partial pay 50 + roundOff 0.05 -> remaining = 49.95
-    const pay1 = await srv.api('POST', `/api/grain-transports/${tr.id}/pay`, { amount: 50, roundOff: 0.05, account: acctId });
+    // Since v3.0.7 (H12) a partial payment cannot write anything off.
+    assert.equal((await srv.api('POST', `/api/grain-transports/${tr.id}/pay`, { amount: 50, roundOff: 0.05, account: acctId })).status, 400);
+    const pay1 = await srv.api('POST', `/api/grain-transports/${tr.id}/pay`, { amount: 50.05, account: acctId });
     assert.equal(pay1.status, 200, JSON.stringify(pay1.body));
     assert.equal(pay1.body.remainingAmount, 49.95);
     // Batch-pay must pay ONLY 49.95 (not 50.00!)
