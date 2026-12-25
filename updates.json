@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.0.7",
-  "publishedAt": "2026-12-25T22:51:13+08:00",
+  "publishedAt": "2026-12-25T22:51:30+08:00",
   "notes": [
     "採購申請轉採購單前可逐行核價，並依供應商自動拆單",
     "分段運費可各自設定計費與分攤方式，分批入庫自動帶入，入庫後可補運費差額",
@@ -10,6 +10,22 @@
     "列表可輸入頁碼跳頁，點陣列印預覽與實際位置一致。"
   ],
   "packages": {
+    "fnos": {
+      "version": "3.0.7",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.7/xerp-3.0.7.fpk",
+      "sha256": "91bd3c533f5442c1a77e3a6acc2c2c879d59e8435776fd398addc6b4dd2d8ae7",
+      "size": 2504166,
+      "file": "xerp-3.0.7.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "3.0.7",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.7/xerp-3.0.7-windows-x64-setup.exe",
+      "sha256": "1b51f63071b614a2e65c1005189d8d67dcfe12ea2a89dcbb00f9af8b8484b96c",
+      "size": 24957384,
+      "file": "xerp-3.0.7-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "3.0.7",
       "url": "https://github.com/wartw/x.erp/releases/download/v3.0.7/xerp-3.0.7-android.apk",
