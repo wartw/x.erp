@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.0.8",
-  "publishedAt": "2026-12-25T23:18:06+08:00",
+  "publishedAt": "2026-12-25T23:18:27+08:00",
   "notes": [
     "新增生產報工、純商品資料庫模式、客戶兼供應商對帳、自訂收支科目與單據編號前綴",
     "匯入採購單、入庫單時可預覽並自動新增未建檔商品",
@@ -10,6 +10,22 @@
     "工資表改匯出 Excel，商品匯出後可原樣匯回。"
   ],
   "packages": {
+    "fnos": {
+      "version": "3.0.8",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.8/xerp-3.0.8.fpk",
+      "sha256": "13fa5c34e3d3b39727e2f069525b60c856a27bc6e94669ea4e4d81dd19a3bf0a",
+      "size": 2608292,
+      "file": "xerp-3.0.8.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "3.0.8",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.0.8/xerp-3.0.8-windows-x64-setup.exe",
+      "sha256": "8f10426999cf7313d4f29ed254c5da05ed680fa9a54b3bdd11cf894cadb8a087",
+      "size": 25031909,
+      "file": "xerp-3.0.8-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "3.0.8",
       "url": "https://github.com/wartw/x.erp/releases/download/v3.0.8/xerp-3.0.8-android.apk",
@@ -33,7 +49,8 @@
       "kind": "docker",
       "image": "ghcr.io/wartw/xerp:3.0.8",
       "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v3.0.8/xerp-3.0.8-docker-amd64.tar.gz"
+        "https://github.com/wartw/x.erp/releases/download/v3.0.8/xerp-3.0.8-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v3.0.8/xerp-3.0.8-docker-arm64.tar.gz"
       ],
       "note": "也可以下载离线包 docker load"
     }
