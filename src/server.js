@@ -11991,7 +11991,7 @@ function relabelCurrencyIn(o, from, to) {
     let n = 0;
     if (Array.isArray(o)) o.forEach(v => { if (v && typeof v === 'object') n += walk(v); });
     else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) {
-      if (k === 'dept' && names.has(v)) { o[k] = names.get(v); n++; } else if (v && typeof v === 'object') n += walk(v);
+      if ((k === 'dept' || k === 'useDept' || k === 'linkedDept') && names.has(v)) { o[k] = names.get(v); n++; } else if (v && typeof v === 'object') n += walk(v);
     }
     return n;
   };
@@ -15408,6 +15408,7 @@ function importParties(ctx) {
         if (v === '' || v == null) continue;
         body[k] = v;
       }
+      if (body.level) body.level = canonWord(LEVELS, body.level);
       const name = str(body.name, 200);
       if (!name) { skipped++; errors.push(`第 ${idx + 2} 行缺少名称`); return; }
       if (body.licenseExp && !isDate(body.licenseExp)) { skipped++; errors.push(`第 ${idx + 2} 行许可证有效期格式应为 YYYY-MM-DD`); return; }

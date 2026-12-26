@@ -10099,6 +10099,8 @@ const PARTY_COLS = {
   customers: [['name', '客户名称'], ['contact', '联系人'], ['phone', '电话'], ['email', '邮箱'], ['level', '等级'], ['openingBalance', '期初应收'], ['address', '地址'], ['remark', '备注'], ['bizLicense', '营业执照号'], ['licenseNo', '许可证号'], ['licenseExp', '许可证有效期']],
   suppliers: [['name', '供应商名称'], ['contact', '联系人'], ['phone', '电话'], ['email', '邮箱'], ['category', '主营类目'], ['openingBalance', '期初应付'], ['address', '地址'], ['remark', '备注'], ['bizLicense', '营业执照号'], ['licenseNo', '许可证号'], ['licenseExp', '许可证有效期']]
 };
+// Fork: the exported list names two columns differently from the template; accept both so an exported file can be imported back.
+const PARTY_COL_ALIAS = {name:['名称'], category:['类目']};
 function partyImport(type) {
   const C = ENT[type], cols = PARTY_COLS[type].filter(([k]) => k !== 'licenseExp' || medOn());
   let rows = [];
@@ -10130,10 +10132,10 @@ function partyImport(type) {
     const wb = XLSX.read(raw, { type: 'array', cellDates: true });
     const aoa = importedHeaders(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }));
     const norm = s => String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, '');
-    const hi = aoa.findIndex(r => Array.isArray(r) && r.some(c => cols.some(([, l]) => norm(c) === norm(l))));
+    const hi = aoa.findIndex(r => Array.isArray(r) && r.some(c => cols.some(([k, l]) => [l, ...(PARTY_COL_ALIAS[k] || [])].some(x => norm(c) === norm(x)))));
     if (hi < 0) { $('#piPrev').innerHTML = '<p class="neg">没找到表头，请用下载的模板格式</p>'; $('#piGo').disabled = true; return; }
     const map = {};
-    aoa[hi].forEach((h, i) => { const col = cols.find(([, l]) => norm(l) === norm(h)); if (col && !(col[0] in map)) map[col[0]] = i; });
+    aoa[hi].forEach((h, i) => { const col = cols.find(([k, l]) => [l, ...(PARTY_COL_ALIAS[k] || [])].some(x => norm(x) === norm(h))); if (col && !(col[0] in map)) map[col[0]] = i; });
     rows = aoa.slice(hi + 1).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim()))
       .map(r => { const o = {}; for (const [k] of cols) if (map[k] != null) { let v = r[map[k]]; if (v instanceof Date) v = v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0'); o[k] = String(v == null ? '' : v).trim(); } return o; });
     $('#piPrev').innerHTML = `<p>识别到 <b>${rows.length}</b> 行，前 5 行预览：</p><div class="table-wrap"><table class="tbl compact"><thead><tr>${cols.map(c => `<th>${esc(c[1])}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 5).map(r => `<tr>${cols.map(([k]) => `<td>${esc(r[k] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
@@ -19857,6 +19859,7 @@ function pageSettings() {
     body.innerHTML = `<div class="card"><div class="toolbar"><div class="tb-left"><span class="sub-t">每个账号选一个角色；权限在「角色管理」里配置，改角色权限会同时作用到该角色的所有账号</span></div><div class="tb-right"><button class="btn primary" data-act="userEdit">${ic('plus')}新增用户</button></div></div><div id="userList"><div class="empty">加载中…</div></div></div>`;
     Promise.all([api('GET', '/api/users'), api('GET', '/api/roles')]).then(([users, roles]) => {
       USERS = users; ROLES = roles;
+      if (!$('#userList')) return;  // another tab was opened meanwhile
       $('#userList').innerHTML = `<div class="table-wrap"><table class="tbl"><thead><tr><th>用户名</th><th>姓名</th><th>角色</th><th class="num">权限数</th><th>创建时间</th><th>最近登录</th><th>操作</th></tr></thead><tbody>
       ${users.map(u => `<tr><td><b>${esc(u.username)}</b>${u.id === ME.id ? ' <span class="badge blue plain">当前</span>' : ''}</td><td>${esc(u.name)}</td><td>${badge(u.roleName, u.role === 'admin' ? 'purple' : 'blue')}</td><td class="num">${u.role === 'admin' ? '<span class="sub-t">全部</span>' : u.perms.length}</td><td>${fmtTime(u.createdAt)}</td><td>${fmtTime(u.lastLogin)}</td>
         <td><div class="ops">${tbtn('编辑', 'userEdit', u.id)}${u.id === ME.id ? '' : tbtn('删除', 'userDel', u.id, 'danger-text')}</div></td></tr>`).join('')}</tbody></table></div>`;
@@ -19865,6 +19868,7 @@ function pageSettings() {
     body.innerHTML = `<div class="card"><div class="toolbar"><div class="tb-left"><span class="sub-t">「管理员」为系统内置角色，拥有全部权限，不在此列出；其余角色可自由修改、复制或新增</span></div><div class="tb-right"><button class="btn primary" data-act="roleEdit">${ic('plus')}新增角色</button></div></div><div id="roleList"><div class="empty">加载中…</div></div></div>`;
     api('GET', '/api/roles').then(roles => {
       ROLES = roles;
+      if (!$('#roleList')) return;
       $('#roleList').innerHTML = `<div class="table-wrap"><table class="tbl"><thead><tr><th>角色</th><th>说明</th><th>主要权限</th><th class="num">账号数</th><th>操作</th></tr></thead><tbody>
       ${roles.map(r => `<tr><td><b>${esc(r.name)}</b> ${r.builtin ? '<span class="badge gray plain">预置</span>' : ''}</td><td class="sub-t" style="white-space:normal;max-width:260px">${esc(r.descr || '-')}</td>
         <td style="white-space:normal;max-width:380px">${permBrief(r.perms, 8)}</td><td class="num">${r.users}</td>
@@ -19885,6 +19889,7 @@ function pageSettings() {
   } else {
     body.innerHTML = `<div class="card"><div id="auditList"><div class="empty">加载中…</div></div></div>`;
     api('GET', '/api/audit?limit=300').then(rows => {
+      if (!$('#auditList')) return;
       $('#auditList').innerHTML = `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>时间</th><th>用户</th><th>操作</th><th>内容</th><th>IP</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${fmtTime(r.time)}</td><td>${esc(r.username)}</td><td>${badge(r.action, 'primary plain')}</td><td>${esc(r.detail)}</td><td class="sub-t">${esc(r.ip)}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">暂无日志</div></td></tr>'}</tbody></table></div>`;
     }).catch(e => toast(e.message, 'error'));
