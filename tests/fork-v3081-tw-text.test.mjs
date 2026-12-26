@@ -39,6 +39,9 @@ test('department names, categories and customer levels are unified once, with a 
   const db = new DatabaseSync(path.join(dir, 'erp.db')), put = db.prepare('INSERT INTO docs(col,id,data) VALUES(?,?,?)');
   put.run('employees', 'e1', JSON.stringify({ id: 'e1', name: '甲', dept: '销售部', status: '在职' })); put.run('employees', 'e2', JSON.stringify({ id: 'e2', name: '乙', dept: '銷售部', status: '在职' })); put.run('employees', 'e3', JSON.stringify({ id: 'e3', name: '丙', dept: '业务部', status: '在职' }));
   put.run('stockDocs', 'sd9', JSON.stringify({ id: 'sd9', no: 'CK9', useDept: '仓储部', items: [], status: '已作废' }));
+  put.run('finance', 'f8', JSON.stringify({ id: 'f8', type: 'income', category: '銷售收款', amount: 5, date: '2026-12-20', method: '现金' }));
+  put.run('customers', 'cA', JSON.stringify({ id: 'cA', name: '等級客戶', level: 'A級' })); put.run('products', 'pA', JSON.stringify({ id: 'pA', name: '等級商品', unit: '個', cost: 100, price: 200, stock: 0 }));
+  put.run('priceRules', 'rA', JSON.stringify({ id: 'rA', productId: 'pA', level: 'A級', minQty: 0, mode: 'markup', percent: 10, enabled: true, version: 1 }));
   put.run('finance', 'f9', JSON.stringify({ id: 'f9', type: 'expense', category: '營銷推廣', amount: 5, date: '2026-12-20', method: '现金' }));
   const s = JSON.parse(db.prepare("SELECT value FROM meta WHERE key='settings'").get().value); s.departments = ['销售部', '銷售部', '业务部']; s.expenseFlow = { deptHeads: { 销售部: ['admin'] } };
   db.prepare("UPDATE meta SET value=? WHERE key='settings'").run(JSON.stringify(s)); db.prepare("DELETE FROM meta WHERE key='deptNames'").run(); db.close();
@@ -47,6 +50,10 @@ test('department names, categories and customer levels are unified once, with a 
     assert.deepEqual(Object.fromEntries(data.employees.map(e => [e.id, e.dept])), { e1: '銷售部', e2: '銷售部', e3: '业务部' }, 'typed names stay');
     assert.deepEqual(settings.departments, ['銷售部', '业务部']); assert.deepEqual(settings.expenseFlow.deptHeads, { 銷售部: ['admin'] });
     assert.equal(data.stockDocs.find(o => o.id === 'sd9').useDept, '倉儲部');
+    assert.equal(data.finance.find(f => f.id === 'f8').category, '銷售收款', 'a manual entry does not become a document entry');
+    assert.equal(data.customers.find(c => c.id === 'cA').level, 'A级');
+    const q = await ok('POST', '/api/price-quote', { productId: 'pA', customerId: 'cA', qty: 1, unit: '個' }); assert.equal(q.price, 110, 'a price rule typed as shown still applies ' + JSON.stringify(q));
+    const n = await ok('POST', '/api/price-rules', { productId: 'pA', level: 'B級', minQty: 0, mode: 'markup', percent: 20, idempotencyKey: 'k'.repeat(20) }); assert.equal(n.level, 'B级');
     assert.equal(data.finance.find(f => f.id === 'f9').category, '营销推广');
   });
   assert.equal(fs.readdirSync(path.join(dir, 'backups')).filter(f => f.startsWith('pre-dept-names-')).length, 1);
