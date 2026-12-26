@@ -30,12 +30,15 @@ test('department names, categories and customer levels are unified once, with a 
     assert.deepEqual((await ok('GET', '/api/return-reasons')).map(r => r.name), ['品質問題', '錯發錯購', '運輸損壞', '其他']);
     const c = await ok('POST', '/api/customers', { name: 'C', level: 'A級' });
     assert.equal(c.level, 'A级', 'the level is the one price rules compare');
+    await ok('POST', '/api/import/parties', { type: 'customers', rows: [{ name: 'D', level: 'B級' }] });
+    assert.equal((await ok('GET', '/api/data')).data.customers.find(x => x.name === 'D').level, 'B级', 'imported levels too');
     const f = b => ok('POST', '/api/finance', { type: 'expense', amount: 10, date: '2026-12-20', ...b });
     assert.equal((await f({ category: '工資' })).category, '工资'); assert.equal((await f({ category: '行銷推廣' })).category, '营销推广');
     assert.equal((await f({ category: '停車費' })).category, '停車費', 'own categories stay as typed');
   });
   const db = new DatabaseSync(path.join(dir, 'erp.db')), put = db.prepare('INSERT INTO docs(col,id,data) VALUES(?,?,?)');
   put.run('employees', 'e1', JSON.stringify({ id: 'e1', name: '甲', dept: '销售部', status: '在职' })); put.run('employees', 'e2', JSON.stringify({ id: 'e2', name: '乙', dept: '銷售部', status: '在职' })); put.run('employees', 'e3', JSON.stringify({ id: 'e3', name: '丙', dept: '业务部', status: '在职' }));
+  put.run('stockDocs', 'sd9', JSON.stringify({ id: 'sd9', no: 'CK9', useDept: '仓储部', items: [], status: '已作废' }));
   put.run('finance', 'f9', JSON.stringify({ id: 'f9', type: 'expense', category: '營銷推廣', amount: 5, date: '2026-12-20', method: '现金' }));
   const s = JSON.parse(db.prepare("SELECT value FROM meta WHERE key='settings'").get().value); s.departments = ['销售部', '銷售部', '业务部']; s.expenseFlow = { deptHeads: { 销售部: ['admin'] } };
   db.prepare("UPDATE meta SET value=? WHERE key='settings'").run(JSON.stringify(s)); db.prepare("DELETE FROM meta WHERE key='deptNames'").run(); db.close();
@@ -43,6 +46,7 @@ test('department names, categories and customer levels are unified once, with a 
     const { data, settings } = await ok('GET', '/api/data');
     assert.deepEqual(Object.fromEntries(data.employees.map(e => [e.id, e.dept])), { e1: '銷售部', e2: '銷售部', e3: '业务部' }, 'typed names stay');
     assert.deepEqual(settings.departments, ['銷售部', '业务部']); assert.deepEqual(settings.expenseFlow.deptHeads, { 銷售部: ['admin'] });
+    assert.equal(data.stockDocs.find(o => o.id === 'sd9').useDept, '倉儲部');
     assert.equal(data.finance.find(f => f.id === 'f9').category, '营销推广');
   });
   assert.equal(fs.readdirSync(path.join(dir, 'backups')).filter(f => f.startsWith('pre-dept-names-')).length, 1);
