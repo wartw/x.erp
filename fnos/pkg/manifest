@@ -1,5 +1,5 @@
 appname               = xerp
-version               = 3.0.8
+version               = 3.0.8.1
 display_name          = x.erp
 desc                  = 轻量级企业资源计划（ERP）系统：商品与库存、销售、采购、客户/供应商往来、财务收支、人事与经营报表，多账号权限与操作日志，数据保存在 NAS 本地并每日自动备份。
 platform              = all
@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = v3.0.8：1）新增生產報工、純商品資料庫模式、客戶兼供應商對帳、自訂收支科目與單據編號前綴；2）匯入採購單、入庫單時可預覽並自動新增未建檔商品；3）未過帳的退貨不再先扣應收應付；4）修正退貨的倉庫權限、套餐退貨成本、不同幣別沖抵，以及外幣付款在對帳單的金額；5）工資表改匯出 Excel，商品匯出後可原樣匯回。
+changelog             = v3.0.8.1：1）推播到 LINE、Telegram、Email 的提醒改為繁體；2）匯出的 CSV、Excel 與帶圖檔案不再夾雜簡體；3）部門、客戶等級、單位、收支科目的下拉選單改為繁體，並合併因繁簡不同而重複的部門與科目。

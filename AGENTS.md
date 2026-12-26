@@ -101,6 +101,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | 台灣版重量單位用台斤（0.6 公斤）與公斤，**不用「斤」**：`grainJin`、`grainPriceKg`、`GRAIN_UNIT_KG`；單據記 `wetJinKg` 讓修改時換算一致 | `src/index.html`、`src/server.js` 的 `grainKg`／`grainQuantity`、`src/agri-grain.js` 的 `grainTerms`；`tests/fork-bins-freight-payroll-twd.test.mjs` |
 | v3.0.7 運費與補差取整數、只用本位幣：`splitBase`、`roundBase`、前端 `legBase`；分段運費欄位叫 `baseAmount`／`freightLegTotal`（上游叫 `cnyAmount`／`freightTotalCny`，合併時要改名）；`landedCarrierCny` 存的是本位幣 | `src/server.js`、`src/gap-features.js`、`src/index.html`；`tests/fork-v307-twd.test.mjs` |
 | v3.0.8 對帳單用沖帳金額 `payAmt`（外幣付新台幣訂單）；單據不記上游的 `exchangeRate`；匯入預覽在伺服器認繁體並保留單位／供應商檢查；內建收支科目以簡體儲存、`finCatShown`／`finCatStored` 轉換；`portal.js` 補印隨機初始密碼 | `src/index.html`、`src/server.js`、`src/gap-features.js`、`src/portal.js`；`tests/fork-v308-twd.test.mjs`、`tests/fork-stock-report-templates-76.test.mjs` |
+| 台灣模式的文字補漏（v3.0.8.1）：下拉選單的內建詞用繁體（`UNITS_TW`、`DEPTS_TW`）；列舉值（科目、報銷類別、客戶等級）仍存簡體，輸入框用 `enum`／`enumStored` 顯示繁體並轉回；伺服器存檔時用 `canonFinCat`／`canonWord` 統一；舊資料由 `forkDeptNames()` 整理一次並先備份；匯出用 `exportCells`；推播用 `noticeText`（保留商品與客戶名稱） | `src/index.html`、`src/server.js`、`tests/fork-v3081-tw-text.test.mjs` |
 | 分段運費以本位幣入帳（匯率為「1 外幣 = ? 本位幣」，原幣寫在備註）、工資幣別依匯率表、台灣版國籍預設台灣、到貨核銷可填上架儲位 | `src/server.js` 的 `freight-legs` 路由、`payCurrencies`、`saveEntity` 的員工檢查、`receivePurchaseOrder`；`tests/fork-bins-freight-payroll-twd.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。

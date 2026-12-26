@@ -641,7 +641,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.0.8</a> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.0.8.1</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -821,9 +821,11 @@ const emptySvg = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" str
 const CATS = ['电子产品', '办公用品', '家居用品', '食品饮料'];
 // 供应商类目、客户等级可以自己填：候选 = 已经用过的 + 内置的几个
 const uniq = a => [...new Set(a.filter(Boolean))];
-const supCats = () => uniq([...db.suppliers.map(r => r.category), ...db.products.map(r => r.category), '综合']);
+const supCats = () => uniq([...db.suppliers.map(r => r.category), ...db.products.map(r => r.category), db.settings.dataTw ? '\u7d9c\u5408' : '综合']);
 const custLevels = () => uniq([...LEVELS, ...db.customers.map(r => r.level)]);
 const UNITS = ['个', '台', '箱', '盒', '把', '张', '袋', '瓶', '件', '套'];
+// Fork: free-text lists are stored as picked, so a Taiwan deployment offers them in Traditional.
+const UNITS_TW = ['\u500b', '\u53f0', '\u7bb1', '\u76d2', '\u628a', '\u5f35', '\u888b', '\u74f6', '\u4ef6', '\u5957'];
 // 分类：管理过就用保存的列表（没有商品的分类也保留），没管理过用默认的几个；再补上商品里实际用到的
 // 出入库单里用过的项目，按最近使用排序
 const projects = () => [...new Set([
@@ -918,12 +920,13 @@ function composeCategoryPath(top, sub = '', lv3 = '') {
   return [t, s, l3].filter(Boolean).slice(0, 3).join('/');
 }
 const catParentChoices = values => catPaths(values).filter(v=>validCategoryPath(v)&&v.split('/').length<3);
-const defaultProdUnit = () => (db && db.settings && db.settings.defaultUnit && String(db.settings.defaultUnit).trim()) || '个';
+const defaultProdUnit = () => (db && db.settings && db.settings.defaultUnit && String(db.settings.defaultUnit).trim()) || (db && db.settings && db.settings.dataTw ? '\u500b' : '个');
 const catMatch = (cat, v) => cat === v || String(cat || '').startsWith(v + '/');
-const units = () => [...new Set([defaultProdUnit(), ...UNITS, ...db.products.map(p => p.unit).filter(Boolean)])];
+const units = () => [...new Set([defaultProdUnit(), ...(db.settings.dataTw ? UNITS_TW : UNITS), ...db.products.map(p => p.unit).filter(Boolean)])];
 const LEVELS = ['VIP', 'A级', 'B级', 'C级'];
 const DEPTS = ['销售部', '采购部', '仓储部', '财务部', '行政部', '技术部'];
-const deptBase = () => Array.isArray(db.settings.departments) ? db.settings.departments : DEPTS;
+const DEPTS_TW = ['\u92b7\u552e\u90e8', '\u63a1\u8cfc\u90e8', '\u5009\u5132\u90e8', '\u8ca1\u52d9\u90e8', '\u884c\u653f\u90e8', '\u6280\u8853\u90e8'];
+const deptBase = () => Array.isArray(db.settings.departments) ? db.settings.departments : db.settings.dataTw ? DEPTS_TW : DEPTS;
 const depts = () => [...new Set([...deptBase(), ...db.employees.map(e => e.dept).filter(Boolean), ...(PEOPLE || []).map(p => p.dept).filter(Boolean)])];
 // Fork: payment methods are canonical enum values (translated by i18n for display). On a Taiwan
 // deployment (db.settings.dataTw) drop the China-only wallets and offer Taiwan ones; otherwise keep
@@ -1805,8 +1808,9 @@ function fieldHtml(f, d) {
     const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
     input = `<select name="${f.n}" ${dis}>${opts.map(o => { const [a, b] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(a)}" ${String(a) === String(v) ? 'selected' : ''}>${esc(b)}</option>`; }).join('')}</select>`;
   } else if (f.type === 'combo') {
-    const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
-    input = `<div class="pcombo fcombo" data-fcombo="${f.n}"><input name="${f.n}" value="${esc(v)}" placeholder="${esc(f.ph || '')}" autocomplete="off" ${dis}>${dis ? '' : '<button type="button" class="pcombo-clr fcombo-tog" tabindex="-1" aria-label="展开选项">▾</button>'}<datalist id="dl-${f.n}">${opts.map(o => `<option value="${esc(o)}">`).join('')}</datalist><div class="pcombo-drop"></div></div>`;
+    const shown = f.enum && typeof uiDefault === 'function' ? uiDefault : x => x;
+    const opts = [...new Set((typeof f.opts === 'function' ? f.opts() : f.opts).map(shown))];
+    input = `<div class="pcombo fcombo" data-fcombo="${f.n}"><input name="${f.n}" value="${esc(shown(v))}" placeholder="${esc(f.ph || '')}" autocomplete="off" ${dis}>${dis ? '' : '<button type="button" class="pcombo-clr fcombo-tog" tabindex="-1" aria-label="展开选项">▾</button>'}<datalist id="dl-${f.n}">${opts.map(o => `<option value="${esc(o)}">`).join('')}</datalist><div class="pcombo-drop"></div></div>`;
   } else if (f.type === 'html' || f.type === 'readonly') {
     return `<div class="field${f.span ? ' span2' : ''}" data-readonly-field="${esc(f.n)}"><span>${esc(f.l)}</span><div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel2)">${f.html != null ? f.html : esc(v)}</div></div>`;
   } else if (f.type === 'textarea') input = `<textarea name="${f.n}" rows="3" ${dis}>${esc(v)}</textarea>`;
@@ -1827,7 +1831,7 @@ function readForm(fields) {
       toast('请' + (el.type === 'hidden' ? '选择' : '填写') + f.l.replace(/（.*/, ''), 'error');
       return null;
     }
-    out[f.n] = f.type === 'number' ? (+v || 0) : v;
+    out[f.n] = f.type === 'number' ? (+v || 0) : f.enum && typeof enumStored === 'function' ? enumStored(f.enum(), v) : v;
   }
   return out;
 }
@@ -2051,7 +2055,25 @@ function csvCell(value) {
   if (typeof value === 'string' && !numeric && (/^[\s\u0000-\u001f]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text))) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
+// Fork: statuses, categories and other built-in words are stored in Simplified and translated on screen; translate them in
+// exported files too. Names, notes and the categories / units / departments users typed stay as they are.
+function exportCells(rows) {
+  const I = globalThis.XerpI18n;
+  if (typeof uiDefault !== 'function' || I?.getLanguage?.() !== 'zh-TW') return rows;
+  refreshI18nBusiness();
+  const own = new Set(), done = new Map();
+  for (const p of db.products || []) { own.add(p.category); own.add(p.unit); own.add(p.color); (p.units || []).forEach(u => own.add(u.name)); }
+  for (const e of db.employees || []) { own.add(e.dept); own.add(e.position); own.add(e.project); }
+  for (const c of db.suppliers || []) own.add(c.category);
+  const one = v => {
+    if (typeof v !== 'string' || v.length > 60 || own.has(v) || !/[\u4e00-\u9fff]/.test(v)) return v;
+    if (!done.has(v)) done.set(v, uiDefault(v));
+    return done.get(v);
+  };
+  return rows.map(r => Array.isArray(r) ? r.map(one) : r);
+}
 function exportCSV(name, headers, rows) {
+  rows = typeof exportCells === 'function' ? exportCells(rows) : rows;
   const csv = '﻿' + [headers.map(h => typeof uiDefault === 'function' ? uiDefault(h) : h), ...rows].map(r => r.map(csvCell).join(',')).join('\n');
   saveFile((typeof fileNameLang === 'function' ? fileNameLang(name) : name) + '_' + today() + '.csv', 'text/csv', csv);
   if (!NATIVE) toast('已导出 ' + rows.length + ' 条记录');
@@ -2151,7 +2173,7 @@ function renderList(key) {
   const st = getState(key), ps = +db.settings.pageSize || 10;
   const visCols = typeof resolveListCols === 'function' ? resolveListCols(key, cfg.columns) : cfg.columns;
   let data = cfg.rows();
-  if (st.q) { const q = st.q.trim().toLowerCase(); data = data.filter(r => cfg.search(r).toLowerCase().includes(q)); }
+  if (st.q) { const q = st.q.trim().toLowerCase(), q2 = String(globalThis.XerpI18n?.source?.(q) ?? q).toLowerCase(); data = data.filter(r => { const t = cfg.search(r).toLowerCase(); return t.includes(q) || q2 !== q && t.includes(q2); }); }
   (cfg.filters || []).forEach(f => { const v = st.f[f.key]; if (v) data = data.filter(r => f.test(r, v)); });
   if (st.sort) { const col = visCols[st.sort.i]; if (col && col.s) data = [...data].sort((a, b) => { const x = col.s(a), y = col.s(b); return (x > y ? 1 : x < y ? -1 : 0) * st.sort.dir; }); }
   cfg.last = data;
@@ -2382,7 +2404,7 @@ const ENT = {
   customers: {title:'客户', fields:[
     {n:'name', l:'客户名称', req:1, span:1}, {n:'contact', l:'联系人', req:1}, {n:'phone', l:'联系电话', req:1}, {n:'email', l:'邮箱'},
     {n:'paymentDays',l:'约定账期（天，0 为现结）',type:'number'},{n:'creditLimit',l:'信用额度（元，0 为不限制；需财务权限修改）',type:'number',money:1},
-    {n:'level', l:'客户等级（可选择或直接输入）', type:'combo', opts:() => custLevels(), ph:'如：VIP、批发、零售'}, {n:'openingBalance', l:'期初应收（元，选填）', type:'number', money:1, ph:'接管旧账时填写客户还欠多少'}, {n:'address', l:'地址', span:1},
+    {n:'level', l:'客户等级（可选择或直接输入）', type:'combo', enum:() => custLevels(), opts:() => custLevels(), ph:'如：VIP、批发、零售'}, {n:'openingBalance', l:'期初应收（元，选填）', type:'number', money:1, ph:'接管旧账时填写客户还欠多少'}, {n:'address', l:'地址', span:1},
     {n:'invoiceTitle', l:'开票抬头（选填，留空默认用客户名称）'}, {n:'invoiceReq', l:'默认开票要求', type:'select', opts:[['', '需要开票（默认）'], ['不开票', '不开票'], ['先票后款', '先票后款'], ['款后可开', '款后可开'], ['等通知开票', '等通知开票']]}, {n:'taxId', l:'纳税人识别号 / 税号（选填）'}, {n:'bankName', l:'开户银行（选填）'}, {n:'bankAccount', l:'银行账号（选填）'}, {n:'regAddress', l:'开票注册地址（选填）'}, {n:'regPhone', l:'开票注册电话（选填）'},
     {n:'remark', l:'备注', type:'textarea', span:1},
     {n:'bizLicense', l:'营业执照号（选填）', med:1}, {n:'licenseNo', l:'经营许可证 / 备案号（选填）', span:1, med:1}, {n:'licenseExp', l:'许可证有效期至（选填）', type:'date', med:1},
@@ -5317,6 +5339,9 @@ function printStyle(paperKey, tpl) {
 }
 // Fork: default values shown in inputs follow the interface language; an untouched default is saved as the
 // original text, which the printouts use as keys (auto-filled names, signature image).
+// Fork: a value kept in the source wording is shown translated in an input; this maps the shown wording back.
+const stockWord = () => typeof uiDefault === 'function' ? uiDefault('库存') : '库存';
+const enumStored = (list, v) => (list || []).find(c => c && (c === v || uiDefault(c) === v)) ?? v;
 const uiDefault = v => (globalThis.XerpI18n && v ? globalThis.XerpI18n.text(String(v)) : v);
 const fromUiDefault = v => { for (const K of Object.values(typeof SLIP_KINDS !== 'undefined' ? SLIP_KINDS : {})) if (K.signs && v === uiDefault(K.signs)) return K.signs; return v; };
 // Traditional forms of the auto-filled signature labels (escaped: they are keys, not interface text).
@@ -9910,7 +9935,7 @@ const IMPORT_COLS = [['sku', '商品编码', ['编码', 'sku', '货号', '商品
 function sheetLang(X) {
   if (X.xerpLang) return X;
   const toSheet = X.utils.aoa_to_sheet, append = X.utils.book_append_sheet, write = X.writeFile;
-  X.utils.aoa_to_sheet = (rows, ...more) => toSheet((rows || []).map((r, k) => k || !Array.isArray(r) ? r : r.map(c => typeof c === 'string' ? uiDefault(c) : c)), ...more);
+  X.utils.aoa_to_sheet = (rows, ...more) => toSheet((typeof exportCells === 'function' ? exportCells(rows || []) : rows || []).map((r, k) => k || !Array.isArray(r) ? r : r.map(c => typeof c === 'string' ? uiDefault(c) : c)), ...more);
   X.utils.book_append_sheet = (wb, ws, name, ...more) => append(wb, ws, name && String(uiDefault(name)).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31), ...more);
   X.writeFile = (wb, name, ...more) => write(wb, name && fileNameLang(name), ...more);
   X.xerpLang = true; return X;
@@ -10010,8 +10035,8 @@ function importOpen() {
       <li>下载模板，按列填写（只有「商品编码」必填；新商品还要填「商品名称」）</li>
       <li>编码不存在的行会<b>新建商品</b>${db.settings?.productMasterOnly ? '（已开启纯商品数据库模式：期初库存请留空或填 0，建档后到「入库管理」录期初入库）' : '，「期初库存」「成本价」作为期初结存入账'}</li>
       <li>编码已存在的行会<b>更新档案</b>（名称、规格、分类、单位、售价、安全库存、备注、条码、辅助单位、供应商单价），不改动库存数量；<b>库存 &gt; 0 的商品默认保护原成本价不被覆盖</b>（库存为 0 的商品可直接更新成本价）</li>
-      <li>系统导出的文件（如带 <code>成本价(CNY)</code>、<code>供应商单价(CNY)</code> 表头）可直接原样回导，自动识别剔除币种后缀</li>
-      <li>「辅助单位」写法如 <code>中包装=10/中包装条码@32；外箱=100/外箱条码@300</code>，<code>@</code> 后是该单位销售价，留空按基本价自动换算</li>
+      <li>系统导出的文件（如带 <code>${uiDefault('成本价')}(CNY)</code>、<code>${uiDefault('供应商单价')}(CNY)</code> 表头）可直接原样回导，自动识别剔除币种后缀</li>
+      <li>「辅助单位」写法如 <code>${uiDefault('中包装')}=10/${uiDefault('中包装条码')}@32；${uiDefault('外箱')}=100/${uiDefault('外箱条码')}@300</code>，<code>@</code> 后是该单位销售价，留空按基本价自动换算</li>
       <li>支持 .xlsx / .xls / .csv；任何一行出错都不会导入，先预览确认</li></ol>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="imUpd" checked>编码已存在时更新商品档案（取消则跳过这些行）</label>
     ${isAdmin() ? '<label class="chk" style="margin-top:6px"><input type="checkbox" id="imForceCost">允许强制覆盖有库存商品的成本价（仅管理员，慎用）</label>' : ''}</div>
@@ -13121,8 +13146,8 @@ function assembleModal() {
   const prods = db.products.filter(p => !p.serial);
   if (prods.length < 2) return toast('请先在商品管理中至少准备 2 个非序列号商品', 'error');
   const comps = [{ productId: prods[1].id, qty: 1, price: prods[1].cost || 0 }];
-  const targetOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.color ? ' [' + p.color + ']' : ''}${p.spec ? ' (' + p.spec + ')' : ''}（库${p.stock}${p.unit || ''}）`);
-  const compOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.color ? ' [' + p.color + ']' : ''}${p.spec ? ' (' + p.spec + ')' : ''}（库${p.stock}）`);
+  const targetOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.color ? ' [' + p.color + ']' : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${stockWord()} ${p.stock}${p.unit || ''}）`);
+  const compOpts = prodSearchOpts(prods, p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.color ? ' [' + p.color + ']' : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${stockWord()} ${p.stock}）`);
   openModal(`${modalHead('库存组装 / 拆卸（自由组合 A+B→C 自动核算单价）')}<div class="m-body">
     <div class="form-grid">
       <label class="field"><span>操作方式</span><select id="asMode"><option value="assemble">组装（扣减原料 → 入库成品/礼包）</option><option value="disassemble">拆卸（扣减成品 → 还原原料入库）</option></select></label>
@@ -13862,6 +13887,7 @@ function shipModal(o = {}) {
   const requote = () => {
     clearTimeout(st.timer);
     st.timer = setTimeout(async () => {
+      if (!$('#sAddr')) return;  // the form was closed before the quote started
       const seq = ++st.seq, w = +pk[0].weight || undefined;
       const body = {srcType:src && !edit ? src.type : undefined, srcId:src && !edit ? src.id : undefined, address:$('#sAddr').value.trim(), province:$('#sProv').value, declared:$('#sDecl').value, weight:w};
       try { const q = await api('POST', '/api/ship/quote', body); if (seq === st.seq && $('#sQuotes')) { st.q = q; drawQ(); } } catch (e) { toast(e.message, 'error'); }
@@ -17107,7 +17133,7 @@ function repairView(id) {
     const partProds = db.products.filter(p => !p.serial&&!p.archived);
     const serialCnt = db.products.filter(p=>p.serial).length;
     const partWarranty = p => p ? (p.warranty || (p.shelfDays ? p.shelfDays + '天' : '')) : '';
-    const partOptLabel = p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.spec ? ' (' + p.spec + ')' : ''}（库 ${whQty(p,o.wh||META.defaultWh)}${p.unit} / ${money(p.price||0,salesCurrency())}）`;
+    const partOptLabel = p => `${p.sku ? p.sku + ' · ' : ''}${p.name}${p.spec ? ' (' + p.spec + ')' : ''}（${typeof stockWord === 'function' ? stockWord() : '库存'} ${whQty(p,o.wh||META.defaultWh)}${p.unit} / ${money(p.price||0,salesCurrency())}）`;
     formModal({
       title: '追加维修领料配件 · ' + esc(o.no),
       fields: [
@@ -17713,7 +17739,7 @@ function pageEngJobs() {
       $('#egMats').innerHTML = items.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>搜索并选择商品（支持名称/编码/颜色/条码）</th><th style="width:90px">数量</th><th style="width:100px">单价</th><th style="width:36px"></th></tr></thead><tbody>${items.map((it, i) => {
         const kw = (it.kw || '').trim().toLowerCase();
         const filtered = kw ? prodPool.filter(p => prodSearchText(p).includes(kw)) : prodPool;
-        const optLabel = p => `${p.sku ? p.sku + ' ' : ''}${p.name}${p.color ? ' · ' + p.color : ''}${p.spec ? ' (' + p.spec + ')' : ''}（库${p.stock}）`;
+        const optLabel = p => `${p.sku ? p.sku + ' ' : ''}${p.name}${p.color ? ' · ' + p.color : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${stockWord()} ${p.stock}）`;
         return `<tr><td><div style="display:flex;gap:6px"><input data-em-kw="${i}" placeholder="搜名称/编码/颜色" value="${esc(it.kw || '')}" style="width:130px"><select data-em-p="${i}" class="select" style="flex:1"><option value="">选择商品（${filtered.length}）</option>${filtered.slice(0, 120).map(p => `<option value="${p.id}" ${p.id === it.productId ? 'selected' : ''}>${esc(optLabel(p))}</option>`).join('')}</select></div></td><td><input data-em-q="${i}" type="number" min="0.01" step="any" value="${it.qty}"></td><td><input data-em-pr="${i}" type="number" min="0" step="0.01" value="${it.price}"></td><td><button type="button" class="icon-btn sm" data-em-d="${i}">${ic('trash')}</button></td></tr>`;
       }).join('')}</tbody></table></div>` : '<div class="sub-t">未添加材料</div>';
       $('#egLabs').innerHTML = labors.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>人工项目</th><th style="width:80px">工天</th><th style="width:90px">单价/天</th><th style="width:100px">小计</th><th style="width:36px"></th></tr></thead><tbody>${labors.map((l, i) => `<tr><td><input data-el-n="${i}" value="${esc(l.name)}"></td><td><input data-el-d="${i}" type="number" step="0.5" value="${l.days}"></td><td><input data-el-r="${i}" type="number" value="${l.rate}"></td><td><input data-el-a="${i}" type="number" value="${l.amount}"></td><td><button type="button" class="icon-btn sm" data-el-del="${i}">${ic('trash')}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="sub-t">未添加人工费</div>';
@@ -17741,7 +17767,7 @@ function pageEngJobs() {
             if (prIn) prIn.value = '0';
             updTot();
           }
-          const optLabel = p => `${p.sku ? p.sku + ' ' : ''}${p.name}${p.color ? ' · ' + p.color : ''}${p.spec ? ' (' + p.spec + ')' : ''}（库${p.stock}）`;
+          const optLabel = p => `${p.sku ? p.sku + ' ' : ''}${p.name}${p.color ? ' · ' + p.color : ''}${p.spec ? ' (' + p.spec + ')' : ''}（${stockWord()} ${p.stock}）`;
           sel.innerHTML = `<option value="">选择商品（${filtered.length}）</option>` + filtered.slice(0, 120).map(p => `<option value="${p.id}" ${p.id === items[i].productId ? 'selected' : ''}>${esc(optLabel(p))}</option>`).join('');
           sel.value = items[i].productId || '';
         }
@@ -18093,7 +18119,7 @@ function finAdd(id) {
     {n:'type', l:'收支类型', type:'select', opts:[['expense', '支出'], ['income', '收入']]},
     strict
       ? {n:'category', l:'科目（已开启防手填，仅可选预设）', type:'select', opts:strictOptsFor(initType), req:1}
-      : {n:'category', l:'科目（可选择或直接输入新科目）', type:'combo', opts:() => finCats(initType), ph:'如：房租、物流费'},
+      : {n:'category', l:'科目（可选择或直接输入新科目）', type:'combo', enum:() => [...FIN_CATS.income, ...FIN_CATS.expense, ...db.finance.map(x => x.category)], opts:() => finCats(initType), ph:'如：房租、物流费'},
     {n:'currency', l:'币种', type:'select', opts:currencyOptions()},
     {n:'amount', l:'金额', type:'number', req:1}, {n:'date', l:'日期', type:'date', req:1},
     {n:'account', l:'资金账户', type:'select', opts:acctOpts(f && f.account)}, {n:'note', l:'备注'}],
@@ -18110,7 +18136,7 @@ function finAdd(id) {
       const catSel = $('#mform [name=category]');
       if (catSel) catSel.innerHTML = cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
     } else if ($('#dl-category')) {
-      $('#dl-category').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
+      $('#dl-category').innerHTML = [...new Set(cats.map(finCatShown))].map(c => `<option value="${esc(c)}">`).join('');
     }
   };
 }
@@ -19870,7 +19896,7 @@ function sampleDoc(kind) {
   if(kind==='eng')return (db.engJobs || [])[0] || {no:'GC示例001',name:'示例工程',date:today(),wh:META.defaultWh,partyName:'王小明',creator:ME.name,status:'施工中',items:[],labors:[{name:'安装人工',days:2,rate:300,amount:600,note:'现场安装'}],miscs:[{name:'运输费',amount:100}],matTotal:0,laborTotal:600,miscTotal:100,totalAmount:700,discount:20,paid:300,note:'工程结算打印样张'};
   if(kind==='repair')return (db.repairOrders || [])[0] || {no:'WX示例001',date:today(),status:'维修中',customerName:'王小明',phone:'0912-345-678',deviceName:'激光打印机',deviceModel:'M1005',serialNo:'SN123456',faultDesc:'卡纸/不开机',diagnosis:'更换电源板',technician:ME.name,creator:ME.name,parts:[{name:'电源板',unit:'块',qty:1,price:120,amount:120,warranty:'一年'}],serviceItems:[{name:'上门检测维修',amount:80,warranty:'保修三个月',note:''}],totalAmount:200,paid:0};
   if (kind === 'expense') {
-    return (db.expenses && db.expenses[0]) || { no:'BX示例001', date:today(), applicant:ME.name, dept:ME.dept || '销售部', reason:'出差交通及客户招待', amount:680,
+    return (db.expenses && db.expenses[0]) || { no:'BX示例001', date:today(), applicant:ME.name, dept:ME.dept || uiDefault('销售部'), reason:'出差交通及客户招待', amount:680,
       lines:[{category:'差旅', note:'往返高铁票', amount:420}, {category:'招待费', note:'客户工作餐', amount:260}], status:'已批准', approver:'审批人', payer:'财务' };
   }
   const real = kind === 'in' || kind === 'out' ? db.stockDocs.find(o => o.dir === kind) : kind === 'transfer' ? db.transferDocs[0] : db[ORD[kind].db][0];
@@ -21354,7 +21380,7 @@ function expModal(id) {
       </div>
     </div>
     <div class="line-head"><b>报销明细</b><span class="sub-t" style="margin-left:10px;margin-right:auto">类别可以选，也可以直接输入；付款后每个类别记一笔支出</span><button class="btn sm" id="xAdd">${ic('plus')}添加一行</button></div>
-    <datalist id="xCatList">${expCats().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <datalist id="xCatList">${[...new Set(expCats().map(uiDefault))].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <div class="table-wrap"><table class="tbl items"><thead><tr><th style="width:150px">类别</th><th style="width:130px">金额</th><th>说明（选填）</th><th style="width:44px"></th></tr></thead><tbody id="xLines"></tbody></table></div>
     <div class="o-total">合计<b id="xSum">${globalThis.curSym?.()??'¥'}0.00</b><span class="sub-t" id="xUpper" style="margin-left:10px"></span></div>
     <div class="line-head" style="margin-top:14px"><b>附件</b><span class="sub-t" style="margin-left:10px;margin-right:auto">发票、小票照片，最多 9 张，手机上可以直接拍照，上传前自动压缩</span><label class="btn sm">${ic('upload')}添加照片<input type="file" id="xFile" accept="image/*" multiple hidden></label></div>
@@ -21368,7 +21394,7 @@ function expModal(id) {
   };
   const upd = () => { const t = sum(lines, l => +l.amount || 0); $('#xSum').textContent = money(t); $('#xUpper').textContent = t > 0 ? rmbUpper(t) : ''; updFlowPrev(); };
   const draw = () => {
-    tb.innerHTML = lines.map((l, i) => `<tr><td><input list="xCatList" maxlength="20" data-i="${i}" data-k="category" value="${esc(l.category)}" placeholder="如：差旅"></td>
+    tb.innerHTML = lines.map((l, i) => `<tr><td><input list="xCatList" maxlength="20" data-i="${i}" data-k="category" value="${esc(uiDefault(l.category))}" placeholder="如：差旅"></td>
       <td><input type="number" min="0" step="0.01" data-i="${i}" data-k="amount" value="${l.amount}"></td>
       <td><input maxlength="100" data-i="${i}" data-k="note" value="${esc(l.note || '')}" placeholder="例如：高铁票 柳州—南宁"></td>
       <td><button class="icon-btn sm" data-del="${i}" title="删除">${ic('trash')}</button></td></tr>`).join('');
@@ -21386,7 +21412,7 @@ function expModal(id) {
     const avail = (accs || []).filter(p => !fixedCc.includes(p.username));
     mountPeopleMulti(box, { people: avail, selected: customCcSet, placeholder: '点击选择额外抄送人（可多选）', emptyText: '没有可额外抄送的其他账号' });
   };
-  tb.addEventListener('input', e => { const t = e.target, i = t.dataset.i; if (i == null) return; lines[+i][t.dataset.k] = t.dataset.k === 'amount' ? (t.value === '' ? '' : +t.value) : t.value; if (t.dataset.k === 'amount') { upd(); syncAdv(); } });
+  tb.addEventListener('input', e => { const t = e.target, i = t.dataset.i; if (i == null) return; lines[+i][t.dataset.k] = t.dataset.k === 'amount' ? (t.value === '' ? '' : +t.value) : t.dataset.k === 'category' ? enumStored(expCats(), t.value.trim()) : t.value; if (t.dataset.k === 'amount') { upd(); syncAdv(); } });
   tb.addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) { lines.splice(+b.dataset.del, 1); if (!lines.length) lines.push({category:'', amount:'', note:''}); draw(); } });
   $('#xAdd').onclick = () => { lines.push({category:lines.length ? lines[lines.length - 1].category : '', amount:'', note:''}); draw(); tb.querySelectorAll('[data-k=amount]')[lines.length - 1].focus(); };
   const fillAdv = () => {

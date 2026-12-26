@@ -39,8 +39,8 @@ test('zh-TW demo data: free-text Traditional, enums canonical', async t => {
   const okStatus = new Set(['待发货', '已发货', '已完成', '已作废']);
   assert.ok((d.sales || []).every(o => okStatus.has(o.status)), 'sale statuses canonical');
 
-  // Finance: free expense category converted (工资→工資), enum category stays (销售收款)
-  assert.ok((d.finance || []).some(f => f.category === '工資'), 'expense category converted');
+  // Finance: built-in categories are stored once in canonical form (工资, 销售收款) and shown in Traditional; notes are Traditional
+  assert.ok((d.finance || []).some(f => f.category === '工资' && f.note.includes('工資')), 'expense category canonical, note converted');
   assert.ok((d.finance || []).some(f => f.category === '销售收款'), 'DOC_KINDS finance category stays canonical');
 
   // Fork: Taiwan demo carriers under zh-TW; free-text name converted (黑猫宅急便 → 黑貓宅急便)

@@ -1,0 +1,83 @@
+// fork: built-in words that used to reach a Taiwan database, dropdown or exported file in Simplified.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+const HTML = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8'), SERVER = fileURLToPath(new URL('../src/server.js', import.meta.url));
+const cut = (a, b) => { const i = HTML.indexOf(a); assert.ok(i > 0, a); return HTML.slice(i, HTML.indexOf(b, i)); };
+async function run(dir, port, fn) {
+  const c = spawn(process.execPath, [SERVER, '--data', dir, '--port', String(port), '--host', '127.0.0.1', '--data-locale', 'zh-TW', '--base-currency', 'TWD'], { env: { ...process.env, XERP_NO_DEMO: '1', XERP_ADMIN_PASSWORD: 'Test-pass-123' }, stdio: 'ignore' });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    for (let i = 0; i < 150; i++) { try { if ((await fetch(base + '/api/ping')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+    const { token } = await (await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'Test-pass-123' }) })).json();
+    const raw = (m, u, b) => fetch(base + u, { method: m, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: b && JSON.stringify(b) });
+    const ok = async (m, u, b) => { const r = await raw(m, u, b), d = await r.json(); assert.ok(r.ok, `${u} ${JSON.stringify(d)}`); return d; };
+    await ok('PUT', '/api/settings', { modules: ['inventory', 'products', 'sales', 'purchase', 'finance', 'parties', 'hr'], currency: { base: 'TWD', sales: 'TWD', rates: {} } });
+    return await fn(ok, raw);
+  } finally { await new Promise(r => { c.once('exit', r); c.kill(); }); }
+}
+test('department names, categories and customer levels are unified once, with a backup', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-tw-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const port = 39000 + process.pid % 900;
+  await run(dir, port, async ok => {
+    assert.deepEqual((await ok('GET', '/api/return-reasons')).map(r => r.name), ['品質問題', '錯發錯購', '運輸損壞', '其他']);
+    const c = await ok('POST', '/api/customers', { name: 'C', level: 'A級' });
+    assert.equal(c.level, 'A级', 'the level is the one price rules compare');
+    const f = b => ok('POST', '/api/finance', { type: 'expense', amount: 10, date: '2026-12-20', ...b });
+    assert.equal((await f({ category: '工資' })).category, '工资'); assert.equal((await f({ category: '行銷推廣' })).category, '营销推广');
+    assert.equal((await f({ category: '停車費' })).category, '停車費', 'own categories stay as typed');
+  });
+  const db = new DatabaseSync(path.join(dir, 'erp.db')), put = db.prepare('INSERT INTO docs(col,id,data) VALUES(?,?,?)');
+  put.run('employees', 'e1', JSON.stringify({ id: 'e1', name: '甲', dept: '销售部', status: '在职' })); put.run('employees', 'e2', JSON.stringify({ id: 'e2', name: '乙', dept: '銷售部', status: '在职' })); put.run('employees', 'e3', JSON.stringify({ id: 'e3', name: '丙', dept: '业务部', status: '在职' }));
+  put.run('finance', 'f9', JSON.stringify({ id: 'f9', type: 'expense', category: '營銷推廣', amount: 5, date: '2026-12-20', method: '现金' }));
+  const s = JSON.parse(db.prepare("SELECT value FROM meta WHERE key='settings'").get().value); s.departments = ['销售部', '銷售部', '业务部']; s.expenseFlow = { deptHeads: { 销售部: ['admin'] } };
+  db.prepare("UPDATE meta SET value=? WHERE key='settings'").run(JSON.stringify(s)); db.prepare("DELETE FROM meta WHERE key='deptNames'").run(); db.close();
+  await run(dir, port, async ok => {
+    const { data, settings } = await ok('GET', '/api/data');
+    assert.deepEqual(Object.fromEntries(data.employees.map(e => [e.id, e.dept])), { e1: '銷售部', e2: '銷售部', e3: '业务部' }, 'typed names stay');
+    assert.deepEqual(settings.departments, ['銷售部', '业务部']); assert.deepEqual(settings.expenseFlow.deptHeads, { 銷售部: ['admin'] });
+    assert.equal(data.finance.find(f => f.id === 'f9').category, '营销推广');
+  });
+  assert.equal(fs.readdirSync(path.join(dir, 'backups')).filter(f => f.startsWith('pre-dept-names-')).length, 1);
+});
+test('Excel files with pictures are written in Traditional', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-tw-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  await run(dir, 39900 + process.pid % 90, async (ok, raw) => {
+    const s = await ok('POST', '/api/suppliers', { name: '支持行' }), p = await ok('POST', '/api/products', { name: '螺絲', unit: '個', cost: 5, price: 9 });
+    const o = await ok('POST', '/api/orders/purchase', { partyId: s.id, date: '2026-12-20', items: [{ productId: p.id, qty: 2, price: 5 }] });
+    const a = await (await raw('GET', '/api/products/export-with-images?format=xls')).text(), b = await (await raw('GET', `/api/orders/purchase/${o.id}/export-with-images?format=xls`)).text();
+    for (const w of ['商品目錄（帶產品圖）', '匯出日期', '預設儲位']) assert.ok(a.includes(w), w);
+    for (const w of ['採購單（帶產品圖）', '供應商：支持行', '單價']) assert.ok(b.includes(w), w);
+    assert.doesNotMatch(a + b, /[导单产编颜库备数额员预计]/);
+  });
+});
+test('daily notices go out in Traditional and keep product names', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-tw-')), got = []; t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const hook = http.createServer((q, r) => { let b = ''; q.on('data', x => { b += x; }).on('end', () => { got.push(JSON.parse(b)); r.end('{}'); }); });
+  await new Promise(r => hook.listen(0, '127.0.0.1', r)); t.after(() => hook.close());
+  await run(dir, 38100 + process.pid % 800, async ok => {
+    await ok('POST', '/api/products', { name: '信息展示架', unit: '個', cost: 5, price: 9, safety: 5 });
+    const { text } = await ok('GET', '/api/settings/notify/preview');
+    for (const w of ['經營提醒', '庫存不足', '信息展示架']) assert.ok(text.includes(w), w + '\n' + text);
+    await ok('PUT', '/api/settings/notify', { enabled: true, time: '08:30', webhook: { enabled: true, url: `http://127.0.0.1:${hook.address().port}/x` } });
+    await ok('POST', '/api/settings/notify/test', {});
+    assert.equal(got.length, 1); assert.ok(got[0].text.includes('測試') && got[0].text.includes('信息展示架'), JSON.stringify(got)); assert.match(got[0].title, /經營提醒/);
+  });
+});
+test('dropdowns and exports show built-in words translated and keep what users typed', () => {
+  const words = { 工资: '工資', A级: 'A級', 已发货: '已發貨', 办公用品: '辦公用品' }, uiDefault = v => words[v] || v;
+  const ctx = vm.createContext({ uiDefault, refreshI18nBusiness() {}, XerpI18n: { getLanguage: () => 'zh-TW' }, db: { products: [{ category: '办公用品', unit: '個' }], employees: [], suppliers: [] }, esc: x => x });
+  vm.runInContext(cut('const enumStored =', 'const uiDefault') + cut('function exportCells(', 'function exportCSV(') + ';globalThis.enumStored=enumStored;', ctx);
+  assert.deepEqual([...ctx.exportCells([['已发货', '办公用品', 5]])[0]], ['已發貨', '办公用品', 5]);
+  assert.deepEqual(['工資', '工资', '停車費', ''].map(v => ctx.enumStored(['工资'], v)), ['工资', '工资', '停車費', '']);
+  const tw = vm.runInNewContext(cut('const UNITS_TW =', '\n') + cut('const DEPTS_TW =', '\n') + '[UNITS_TW, DEPTS_TW].flat().join("")');
+  assert.doesNotMatch(tw, /[个张销购储财术]/);
+  assert.match(HTML, /if \(!\$\('#sAddr'\)\) return;/, 'a delayed quote does not read a closed form');
+});
