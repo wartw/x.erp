@@ -12877,6 +12877,8 @@ const publicSettings = ctx => {
   s.cnFeatures = cnEnabled();
   s.defaultUnit = s.defaultUnit || DEF_UNIT;  // Fork: always send the locale-correct default unit so the UI never falls back to its hard-coded default.
   s.dataTw = DATA_TW;  // Fork: tell the UI this is a Taiwan (zh-TW data) deployment so it offers Taiwan payment methods, invoice types, etc.
+  // Fork: only admins see the punch places, networks and tag ids; others get what the punch page needs.
+  if (s.punchRules) { const pc = punchRulesConf(s.punchRules); s.punchRules = ctx.user.role === 'admin' ? { ...pc, active: punchActiveMethods(pc) } : { enabled: pc.enabled, methods: pc.methods, maxAccuracy: pc.maxAccuracy, active: punchActiveMethods(pc) }; }
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, expenseFlow: expenseFlow || {}, kdn: pub };
 };
 // /api/data carries every visible document, so it grows with history (fork addition, see AGENTS.md).
@@ -13365,6 +13367,70 @@ route('PUT', '/api/settings/work-hours', ctx => {
   s.workHours = w; setMeta('settings', s);
   audit(ctx, '修改工时设置', `每日 ${w.perDay} 小时，上班 ${w.start}-${w.end}`);
   return { ok: true, workHours: w };
+}, { admin: true });
+// Fork: clock-in verification rules (GPS geofence, company Wi-Fi, NFC tag). Off by default, so a
+// deployment that never sets them keeps the original "anyone may punch" behaviour.
+function punchNfcId(v) { return String(v || '').replace(/[^0-9a-f]/gi, '').toUpperCase().slice(0, 40); }
+function punchBssid(v) { const h = String(v || '').replace(/[^0-9a-f]/gi, '').toLowerCase(); return h.length === 12 ? h.match(/../g).join(':') : ''; }
+function punchSsid(v) { return String(v == null ? '' : v).replace(/^"(.*)"$/, '$1').trim().slice(0, 64); }
+function punchRulesConf(raw) {
+  const r = raw || getMeta('settings', {}).punchRules || {}, m = r.methods || {};
+  const num = (v, lo, hi, def) => { const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : def; };
+  const sites = (Array.isArray(r.sites) ? r.sites : []).slice(0, 50).map(s => ({
+    name: str(s && s.name, 60), lat: num(s && s.lat, -90, 90, NaN), lng: num(s && s.lng, -180, 180, NaN), radius: Math.round(num(s && s.radius, 20, 5000, 200))
+  })).filter(s => Number.isFinite(s.lat) && Number.isFinite(s.lng));
+  const wifi = (Array.isArray(r.wifi) ? r.wifi : []).slice(0, 50).map(w => ({ name: str(w && w.name, 60), ssid: punchSsid(w && w.ssid), bssid: punchBssid(w && w.bssid) })).filter(w => w.ssid || w.bssid);
+  const nfcTags = (Array.isArray(r.nfcTags) ? r.nfcTags : []).slice(0, 200).map(t => ({ name: str(t && t.name, 60), id: punchNfcId(t && t.id) })).filter(t => t.id.length >= 8);
+  return { enabled: !!r.enabled, methods: { gps: !!m.gps, wifi: !!m.wifi, nfc: !!m.nfc }, maxAccuracy: Math.round(num(r.maxAccuracy, 10, 1000, 100)), sites, wifi, nfcTags };
+}
+// Active methods are the enabled ones that have at least one place / network / tag configured.
+function punchActiveMethods(conf) {
+  if (!conf.enabled) return [];
+  return [conf.methods.gps && conf.sites.length && 'gps', conf.methods.wifi && conf.wifi.length && 'wifi', conf.methods.nfc && conf.nfcTags.length && 'nfc'].filter(Boolean);
+}
+function punchDistanceM(aLat, aLng, bLat, bLng) {
+  const R = 6371000, rad = d => d * Math.PI / 180, dLat = rad(bLat - aLat), dLng = rad(bLng - aLng);
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+// Checks what the phone reported against the rules. Returns { ok, method, fields } or { ok:false, reasons }.
+// The phone's report can be forged by a determined user (fake GPS app, cloned tag); this check stops
+// ordinary remote clock-ins and the record keeps what was reported for HR to review.
+function punchVerify(conf, v) {
+  const active = punchActiveMethods(conf), reasons = [], unitM = DATA_TW ? '公尺' : '米';  // metres: 公尺 in Taiwan
+  v = v && typeof v === 'object' ? v : {};
+  for (const m of active) {
+    if (m === 'gps') {
+      const g = v.gps || {}, lat = Number(g.lat), lng = Number(g.lng), acc = Number(g.accuracy);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { reasons.push(g.error ? 'GPS：' + str(g.error, 80) : twD('GPS：没有取得定位')); continue; }
+      if (g.mock === true) { reasons.push(twD('GPS：检测到模拟定位')); continue; }
+      if (!(acc > 0) || acc > conf.maxAccuracy) { reasons.push(twD('GPS：定位误差 ') + (Number.isFinite(acc) ? Math.round(acc) : '?') + ' ' + unitM + twD('，超过 ') + conf.maxAccuracy + ' ' + unitM); continue; }
+      let best = null;
+      for (const s of conf.sites) { const d = punchDistanceM(lat, lng, s.lat, s.lng); if (!best || d - s.radius < best.d - best.s.radius) best = { s, d }; }
+      if (best && best.d <= best.s.radius) return { ok: true, method: 'gps', fields: { site: best.s.name, lat: +lat.toFixed(5), lng: +lng.toFixed(5), accuracy: Math.round(acc), distance: Math.round(best.d) } };
+      reasons.push(twD('GPS：距离最近的打卡地点') + (best.s.name ? '「' + best.s.name + '」' : '') + ' ' + Math.round(best.d) + ' ' + unitM + twD('，超出 ') + best.s.radius + ' ' + unitM + twD(' 范围'));
+    } else if (m === 'wifi') {
+      const w = v.wifi || {}, ssid = punchSsid(w.ssid), bssid = punchBssid(w.bssid);
+      if (!ssid && !bssid) { reasons.push(w.error ? 'Wi-Fi：' + str(w.error, 80) : twD('Wi-Fi：没有连上 Wi-Fi')); continue; }
+      const hit = conf.wifi.find(n => n.bssid ? n.bssid === bssid : (n.ssid && n.ssid === ssid));
+      if (hit) return { ok: true, method: 'wifi', fields: { wifiName: hit.name || hit.ssid, ssid, bssid } };
+      reasons.push(twD('Wi-Fi：当前连接的网络不在公司 Wi-Fi 列表'));
+    } else if (m === 'nfc') {
+      const n = v.nfc || {}, id = punchNfcId(n.id);
+      if (!id) { reasons.push(n.error ? 'NFC：' + str(n.error, 80) : twD('NFC：没有感应到标签')); continue; }
+      const hit = conf.nfcTags.find(t => t.id === id);
+      if (hit) return { ok: true, method: 'nfc', fields: { nfcTag: hit.name || hit.id } };
+      reasons.push(twD('NFC：这张标签没有登记为打卡标签'));
+    }
+  }
+  return { ok: false, reasons };
+}
+route('PUT', '/api/settings/punch-rules', ctx => {
+  const s = getMeta('settings', {}), conf = punchRulesConf(ctx.body || {});
+  s.punchRules = conf; setMeta('settings', s);
+  const act = punchActiveMethods(conf);
+  audit(ctx, '修改打卡验证规则', conf.enabled ? `启用：${act.join(' / ') || '未设置地点、网络或标签'}；地点 ${conf.sites.length}、Wi-Fi ${conf.wifi.length}、NFC 标签 ${conf.nfcTags.length}` : '停用');
+  return { ok: true, punchRules: conf, active: act };
 }, { admin: true });
 route('POST', '/api/settings/notify/test', async ctx => {
   const b = ctx.body || {}, conf = notifyConf();
@@ -18537,7 +18603,15 @@ route('POST', '/api/punch', ctx => tx(() => {
   const date = isDate(b.date) ? b.date : today();
   const mine = list('punches').filter(p => p.userId === ctx.user.id && p.date === date).sort((a, c) => String(a.at).localeCompare(String(c.at)));
   const type = b.type === 'in' || b.type === 'out' ? b.type : (mine.length && mine[mine.length - 1].type === 'in' ? 'out' : 'in');
+  // Fork: when clock-in verification is on, the punch must pass one of the active methods.
+  const pConf = punchRulesConf(), pActive = punchActiveMethods(pConf);
+  let verified = null;
+  if (pActive.length) {
+    verified = punchVerify(pConf, b.verify);
+    if (!verified.ok) fail(twD('打卡位置验证未通过：') + verified.reasons.join('；'), 403);
+  }
   const rec = { id: uid(), userId: ctx.user.id, userName: ctx.user.name, empId: emp ? emp.id : '', empName: emp ? emp.name : ctx.user.name, date, type, at: new Date().toISOString(), ip: ctx.ip || '' };
+  if (verified) Object.assign(rec, { method: verified.method }, verified.fields);
   put('punches', rec); audit(ctx, type === 'in' ? '上班打卡' : '下班打卡', `${rec.userName} ${date}`); return rec;
 }));
 route('POST', '/api/overtime', ctx => tx(() => {

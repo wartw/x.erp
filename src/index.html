@@ -20167,6 +20167,109 @@ function otRow(o,forApprove){
   const dt=v=>esc(String(v).slice(0,16).replace('T',' '));
   return `<div class="card" style="padding:10px;margin:6px 0"><b>${esc(o.no||'')}</b> ${badge(o.status,o.status==='已批准'?'green':o.status==='已驳回'?'red':'orange')} · ${esc(o.userName)} · ${dt(o.startAt)} ~ ${dt(o.endAt)} · ${o.hours} 小时<div class="sub-t">${esc(o.reason||'')}</div>${approvalProgressHtml(o.approval)}<div class="ops">${forApprove?`<button class="tbtn primary" data-ot-ok="${o.id}">批准</button><button class="tbtn danger-text" data-ot-no="${o.id}">驳回</button>`:''}${o.creatorId===ME.id&&o.status==='待审批'?`<button class="tbtn danger-text" data-ot-del="${o.id}">删除</button>`:''}</div></div>`;
 }
+// Fork: clock-in verification (GPS / Wi-Fi / NFC). The app reads the phone's location, Wi-Fi and NFC tag;
+// a browser can only give GPS (and NFC on Chrome for Android over HTTPS). The server decides.
+const PUNCH_M = {gps:'GPS 定位', wifi:'公司 Wi-Fi', nfc:'NFC 感应'};
+// Metres are 公尺 in Taiwan and 米 in mainland China.
+const punchUnitM = () => (globalThis.XerpI18n?.getLanguage?.() === 'zh-TW' || (db.settings && db.settings.dataTw)) ? '公尺' : '米';
+function punchRulesUi(){ return (db.settings && db.settings.punchRules) || {}; }
+function punchNativeOk(){ return !!(NATIVE && typeof NATIVE.punchContext === 'function'); }
+let _punchReq = null;
+window.__xerpPunchContext = (reqId, raw) => {
+  const r = _punchReq; if (!r || String(r.id) !== String(reqId)) return;
+  _punchReq = null; clearTimeout(r.timer);
+  let v = {}; try { v = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch { v = {}; }
+  r.resolve(v);
+};
+function punchGatherNative(methods){
+  if (_punchReq) { try { NATIVE.cancelPunch && NATIVE.cancelPunch(String(_punchReq.id)); } catch {} clearTimeout(_punchReq.timer); _punchReq.resolve({}); _punchReq = null; }
+  return new Promise(resolve => {
+    const id = Date.now() + '' + Math.floor(Math.random() * 1000);
+    _punchReq = { id, resolve, timer: setTimeout(() => { if (_punchReq && _punchReq.id === id) { try { NATIVE.cancelPunch && NATIVE.cancelPunch(id); } catch {} _punchReq = null; resolve({}); } }, 45000) };
+    try { NATIVE.punchContext(id, JSON.stringify({gps: methods.includes('gps'), wifi: methods.includes('wifi'), nfc: methods.includes('nfc')})); }
+    catch (e) { clearTimeout(_punchReq.timer); _punchReq = null; resolve({}); }
+  });
+}
+function punchGatherBrowserGps(){
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve({error:'浏览器不支持定位'});
+    if (!window.isSecureContext) return resolve({error:'浏览器只在 HTTPS 网址允许定位，请改用 App'});
+    navigator.geolocation.getCurrentPosition(p => resolve({lat:p.coords.latitude, lng:p.coords.longitude, accuracy:p.coords.accuracy, at:new Date(p.timestamp).toISOString()}),
+      e => resolve({error: e && e.code === 1 ? '未授权定位' : '定位失败'}), {enableHighAccuracy:true, timeout:15000, maximumAge:30000});
+  });
+}
+async function punchGatherBrowserNfc(){
+  if (!('NDEFReader' in window) || !window.isSecureContext) return {error:'此浏览器不能读取 NFC，请改用 App'};
+  try {
+    const reader = new NDEFReader(), ctl = new AbortController();
+    return await new Promise(resolve => {
+      const t = setTimeout(() => { ctl.abort(); resolve({error:'没有感应到标签'}); }, 30000);
+      reader.addEventListener('reading', e => { clearTimeout(t); ctl.abort(); resolve({id: e.serialNumber || ''}); }, {once:true});
+      reader.scan({signal: ctl.signal}).catch(() => { clearTimeout(t); resolve({error:'未授权 NFC'}); });
+    });
+  } catch { return {error:'无法读取 NFC'}; }
+}
+async function punchGather(methods){
+  if (punchNativeOk()) return punchGatherNative(methods);
+  const v = {};
+  if (methods.includes('gps')) v.gps = await punchGatherBrowserGps();
+  if (methods.includes('wifi')) v.wifi = {error:'浏览器读不到 Wi-Fi，请改用 App'};
+  if (methods.includes('nfc')) v.nfc = await punchGatherBrowserNfc();
+  return v;
+}
+function punchMethodText(p){
+  if (!p || !p.method) return '';
+  if (p.method === 'gps') return 'GPS' + (p.site ? ' ' + p.site : '') + (p.distance != null ? ' · ' + p.distance + ' ' + punchUnitM() : '');
+  if (p.method === 'wifi') return 'Wi-Fi ' + (p.wifiName || p.ssid || '');
+  if (p.method === 'nfc') return 'NFC ' + (p.nfcTag || '');
+  return p.method;
+}
+function punchRulesModal(){
+  const r = punchRulesUi(), m = r.methods || {};
+  const lines = (arr, f) => (arr || []).map(f).join('\n');
+  openModal(`${modalHead('打卡验证设置')}<div class="m-body">
+    <p class="tip-line">开启后，打卡必须通过下面任一项验证才算数。只有勾选且填了地点、网络或标签的项目才会生效，避免设定一半把所有人挡在外面。手机回报的位置、Wi-Fi 和标签仍可能被刻意伪造，打卡记录会留下验证方式与距离供人事核对。</p>
+    <label class="chk" style="margin:8px 0"><input type="checkbox" id="prOn" ${r.enabled ? 'checked' : ''}>启用打卡验证</label>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px">
+      <label class="chk"><input type="checkbox" id="prGps" ${m.gps ? 'checked' : ''}>GPS 定位</label>
+      <label class="chk"><input type="checkbox" id="prWifi" ${m.wifi ? 'checked' : ''}>公司 Wi-Fi</label>
+      <label class="chk"><input type="checkbox" id="prNfc" ${m.nfc ? 'checked' : ''}>NFC 感应</label>
+    </div>
+    <label class="field" style="display:block;margin:8px 0"><span>GPS 允许的定位误差（${punchUnitM()}）</span><input type="number" id="prAcc" min="10" max="1000" value="${esc(r.maxAccuracy || 100)}"></label>
+    <label class="field" style="display:block;margin:8px 0"><span>打卡地点（每行：名称, 纬度, 经度, 半径 ${punchUnitM()}）</span><textarea id="prSites" rows="3" style="width:100%" placeholder="总公司, 25.0330, 121.5654, 150">${esc(lines(r.sites, s => [s.name, s.lat, s.lng, s.radius].join(', ')))}</textarea></label>
+    ${punchNativeOk() || navigator.geolocation ? '<button class="btn sm" id="prHere">加入目前位置</button>' : ''}
+    <label class="field" style="display:block;margin:8px 0"><span>公司 Wi-Fi（每行：名称, SSID, BSSID 选填；填了 BSSID 只认那台基地台）</span><textarea id="prWifiList" rows="3" style="width:100%" placeholder="办公室, Office-WiFi, aa:bb:cc:dd:ee:ff">${esc(lines(r.wifi, w => [w.name, w.ssid, w.bssid].filter((x, i) => i < 2 || x).join(', ')))}</textarea></label>
+    ${punchNativeOk() ? '<button class="btn sm" id="prWifiNow">加入目前连接的 Wi-Fi</button>' : ''}
+    <label class="field" style="display:block;margin:8px 0"><span>NFC 打卡标签（每行：名称, 标签 ID）</span><textarea id="prTags" rows="3" style="width:100%" placeholder="大门, 04A23B1C5D80">${esc(lines(r.nfcTags, t => [t.name, t.id].join(', ')))}</textarea></label>
+    ${punchNativeOk() || 'NDEFReader' in window ? '<button class="btn sm" id="prTagNow">感应标签取得 ID</button>' : ''}
+  </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="prSave">保存</button></div>`);
+  const add = (id, line) => { const el = $(id); el.value = (el.value.trim() ? el.value.trim() + '\n' : '') + line; };
+  if ($('#prHere')) $('#prHere').onclick = async () => { const v = await punchGather(['gps']), g = v.gps || {}; if (!(g.lat != null)) return toast(g.error || '定位失败', 'error'); add('#prSites', `地点, ${(+g.lat).toFixed(6)}, ${(+g.lng).toFixed(6)}, 150`); toast('已加入目前位置，误差约 ' + Math.round(g.accuracy || 0) + ' ' + punchUnitM()); };
+  if ($('#prWifiNow')) $('#prWifiNow').onclick = async () => { const v = await punchGather(['wifi']), w = v.wifi || {}; if (!w.ssid && !w.bssid) return toast(w.error || '读不到 Wi-Fi', 'error'); add('#prWifiList', `Wi-Fi, ${w.ssid || ''}${w.bssid ? ', ' + w.bssid : ''}`); };
+  if ($('#prTagNow')) $('#prTagNow').onclick = async () => { toast('请把手机靠近 NFC 标签'); const v = await punchGather(['nfc']), n = v.nfc || {}; if (!n.id) return toast(n.error || '没有感应到标签', 'error'); add('#prTags', `标签, ${n.id}`); };
+  const rows = id => $(id).value.split('\n').map(l => l.split(/[,，]/).map(x => x.trim())).filter(a => a.some(Boolean));
+  $('#prSave').onclick = async () => {
+    const body = {enabled: $('#prOn').checked, methods: {gps: $('#prGps').checked, wifi: $('#prWifi').checked, nfc: $('#prNfc').checked}, maxAccuracy: +$('#prAcc').value || 100,
+      sites: rows('#prSites').map(a => ({name: a[0], lat: +a[1], lng: +a[2], radius: +a[3] || 150})),
+      wifi: rows('#prWifiList').map(a => ({name: a[0], ssid: a[1] || '', bssid: a[2] || ''})),
+      nfcTags: rows('#prTags').map(a => ({name: a.length > 1 ? a[0] : '', id: a.length > 1 ? a[1] : a[0]}))};
+    try {
+      const r2 = await api('PUT', '/api/settings/punch-rules', body); closeModal(); await reload();
+      toast(r2.punchRules.enabled ? (r2.active.length ? '打卡验证已启用：' + r2.active.map(k => PUNCH_M[k]).join('、') : '已保存，但还没有可生效的验证项目') : '打卡验证已关闭');
+      if (typeof renderPunch === 'function') renderPunch();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+}
+async function doPunch(methods, nextType){
+  const btns = document.querySelectorAll('[data-punch-go]'); btns.forEach(b => b.disabled = true);
+  try {
+    let verify;
+    if (methods.length) { if (methods.includes('nfc')) toast('请把手机靠近打卡 NFC 标签'); else toast('正在取得位置…'); verify = await punchGather(methods); }
+    const rec = await api('POST', '/api/punch', verify ? {verify} : {});
+    await reload(); toast((nextType === 'in' ? '已上班打卡' : '已下班打卡') + (rec.method ? '（' + punchMethodText(rec) + '）' : '')); renderPunch();
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btns.forEach(b => b.disabled = false); }
+}
 function pagePunch(){ $('#view').innerHTML=pageHead('上下班打卡','全员打卡；工时依工时设置换算，超出弹性范围需申请加班')+'<div id="punchBody"></div>';renderPunch(); }
 function renderPunch(){
   const body=$('#punchBody'); if(!body)return; const td=today();
@@ -20177,18 +20280,25 @@ function renderPunch(){
   const ots=(db.overtimeRequests||[]), myOts=ots.filter(o=>o.creatorId===ME.id);
   const cur=o=>o.approval&&Array.isArray(o.approval.steps)?o.approval.steps[o.approval.current]:null;
   const toApprove=ots.filter(o=>o.status==='待审批'&&cur(o)&&(cur(o).approvers||[]).includes(ME.username)&&o.creatorId!==ME.id);
+  // GPS and Wi-Fi are read together without user action; NFC needs a tap, so it is its own button unless it is the only method.
+  const act=punchRulesUi().active||[], autoM=act.filter(k=>k!=='nfc'), mainM=autoM.length?autoM:act;
   body.innerHTML=`
   <div class="card"><div class="card-body" style="text-align:center">
     <p style="font-size:26px;font-weight:700;margin:4px 0">${t(new Date().toISOString())}</p>
     <p class="sub-t">今日已打卡 ${todayP.length} 次 · 计入工时 ${(worked/60).toFixed(2)} 小时</p>
-    <button class="btn primary" id="punchBtn" style="min-width:160px">${nextType==='in'?'上班打卡':'下班打卡'}</button>
-    <div style="margin-top:10px">${todayP.map(p=>`${p.type==='in'?'上班':'下班'} ${t(p.at)}`).join('　') || '<span class="sub-t">今天还没有打卡记录</span>'}</div>
+    ${act.length?`<p class="sub-t">打卡需要验证：${act.map(k=>PUNCH_M[k]).join(' 或 ')}</p>`:''}
+    <button class="btn primary" id="punchBtn" data-punch-go style="min-width:160px">${nextType==='in'?'上班打卡':'下班打卡'}</button>
+    ${act.includes('nfc')&&autoM.length?`<button class="btn" id="punchNfcBtn" data-punch-go style="margin-left:8px">改用 NFC 感应打卡</button>`:''}
+    ${ME.role==='admin'?`<div style="margin-top:8px"><button class="btn sm" id="punchRulesBtn">${ic('settings')}打卡验证设置</button></div>`:''}
+    <div style="margin-top:10px">${todayP.map(p=>`${p.type==='in'?'上班':'下班'} ${t(p.at)}${p.method?` <span class="sub-t">(${esc(punchMethodText(p))})</span>`:''}`).join('　') || '<span class="sub-t">今天还没有打卡记录</span>'}</div>
   </div></div>
   <div class="card"><div class="card-head"><h3>加班申请</h3><button class="btn primary" id="otAddBtn">${ic('plus')}申请加班</button></div><div class="card-body">
     ${toApprove.length?`<h4>待我审批（${toApprove.length}）</h4>`+toApprove.map(o=>otRow(o,true)).join(''):''}
     <h4>我的加班申请</h4>${myOts.length?myOts.map(o=>otRow(o,false)).join(''):'<p class="sub-t">暂无加班申请，可事后补填</p>'}
   </div></div>`;
-  $('#punchBtn').onclick=async()=>{try{await api('POST','/api/punch',{});await reload();toast(nextType==='in'?'已上班打卡':'已下班打卡');renderPunch();}catch(e){toast(e.message,'error');}};
+  $('#punchBtn').onclick=()=>doPunch(mainM,nextType);
+  if($('#punchNfcBtn'))$('#punchNfcBtn').onclick=()=>doPunch(['nfc'],nextType);
+  if($('#punchRulesBtn'))$('#punchRulesBtn').onclick=()=>punchRulesModal();
   $('#otAddBtn').onclick=()=>{
     formModal({title:'申请加班（可事后补填）',data:{startAt:td+'T18:00',endAt:td+'T20:00'},fields:[
       {n:'startAt',l:'开始时间',type:'datetime-local',req:1},{n:'endAt',l:'结束时间',type:'datetime-local',req:1},
