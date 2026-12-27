@@ -18415,5 +18415,12 @@
   "与维修工单原币": "no coincide con la moneda de la orden de reparación",
   "请先在财务流水中核对": "revise primero el libro de finanzas",
   "未标币种的历史销售已按": "Las ventas anteriores sin moneda ya se interpretan como",
-  "不能改成其他币种": "y no se pueden cambiar a otra moneda"
+  "不能改成其他币种": "y no se pueden cambiar a otra moneda",
+  "群机器人支持": "Los bots de grupo admiten",
+  "或公司邮箱": "o un buzón de la empresa",
+  "网址": "URL",
+  "应用程序密码": "Contraseña de aplicación",
+  "身份证字号格式不正确": "Número de identificación no válido",
+  "个英文字母加": "letra seguida de",
+  "外籍员工请先切换国籍": "para personal extranjero, cambie primero la nacionalidad"
 }
