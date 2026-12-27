@@ -7447,7 +7447,7 @@ function orderInvoiceMeta(kind, o) {
   };
 }
 function invCurrencyOf(inv) {
-  if (!inv) return 'CNY';
+  if (!inv) return (typeof baseCurrency==='function'?baseCurrency():'CNY');
   if (inv.currency) return inv.currency;
   const links = typeof invoiceLinksOf === 'function' ? invoiceLinksOf(inv) : [];
   for (const l of links) {
@@ -7455,7 +7455,7 @@ function invCurrencyOf(inv) {
     const o = col ? byId(db[col] || [], l.orderId) : null;
     if (o) return o.currency || (typeof currencyFor === 'function' ? currencyFor(l.orderKind, o) : 'CNY');
   }
-  return inv.dir === 'out' && typeof salesCurrency === 'function' ? salesCurrency() : 'CNY';
+  return inv.dir === 'out' && typeof salesCurrency === 'function' ? salesCurrency() : (typeof baseCurrency==='function'?baseCurrency():'CNY');
 }
 function orderInvoiceBanner(kind, o) {
   const m = orderInvoiceMeta(kind, o);
@@ -7645,7 +7645,7 @@ function statementData(name, from, to, priceBy, dateBy = 'order', payFilter = 'a
       const repairPays = includeRepairs ? (db.finance || []).filter(f => repairNos.has(f.ref) && f.category === '维修收款') : [];
       const repairRefunds = includeRepairs ? (db.finance || []).filter(f => repairNos.has(f.ref) && f.category === '维修退款') : [];
       const openBal = accCur === primaryCur ? partyOpenBal : 0;
-      const open = openBal + sum(orders.filter(o => o._d < from), o=>o._amount) + sum(repairsAll.filter(r => r.date < from), r => toAccCur(r.totalAmount)) - sum(pays.filter(f => f.date < from), payAmt) - sum(repairPays.filter(f => f.date < from), repairPaid) + sum(repairRefunds.filter(f => f.date < from), f => toAccCur(f.amount)) - sum(pps.filter(p => p.date < from), p => +p.amount || 0) - sum(rets.filter(o => o._d < from), o=>o._amount) + sum(refunds.filter(f => f.date < from), payAmt);
+      const open = openBal + sum(orders.filter(o => o._d < from), o=>o._amount) + sum(repairsAll.filter(r => r.date < from), r => toAccCur(r.totalAmount)) - sum(pays.filter(f => f.date < from), payAmt) - sum(repairPays.filter(f => f.date < from), repairPaid) + sum(repairRefunds.filter(f => f.date < from), f => toAccCur(f.amount, f.currency || baseCur)) - sum(pps.filter(p => p.date < from), p => +p.amount || 0) - sum(rets.filter(o => o._d < from), o=>o._amount) + sum(refunds.filter(f => f.date < from), payAmt);
       const inP = x => (x._d || x.date) >= from && (x._d || x.date) <= to;
       const repairFeeDesc = r => {
         const ps = [];
@@ -7683,7 +7683,7 @@ function statementData(name, from, to, priceBy, dateBy = 'order', payFilter = 'a
         ...repairsAll.filter(inP).map(r => ({date:r.date, orderDate:String(r.date || '').slice(0, 10), stockDate:repairStockDate(r), orderKind:'repair', orderId:r.id, isOrderRow:true, no:r.no, refNo:r.stockDocNo || '', text:repairFeeDesc(r), add:toAccCur(r.totalAmount), sub:0, _ord:0, payMeta:_payMeta('repair', r), invMeta:null})),
         ...pays.filter(inP).map(f => { const refOrd = orderByNo.get(f.ref); return {date:f.date, orderDate:String(f.date || '').slice(0, 10), stockDate:'', orderKind:refOrd ? kind : '', orderId:refOrd ? refOrd.id : '', isOrderRow:false, no:f.ref, refNo:'', text:C.payWord + '（' + acctName(f) + '）', add:0, sub:payAmt(f), _ord:2, payMeta:null, invMeta:null}; }),
         ...repairPays.filter(inP).map(f => { const refRep = repairByNo.get(f.ref); return {date:f.date, orderDate:String(f.date || '').slice(0, 10), stockDate:'', orderKind:refRep ? 'repair' : '', orderId:refRep ? refRep.id : '', isOrderRow:false, no:f.ref, refNo:'', text:'维修收款（' + acctName(f) + curNote + '）', add:0, sub:repairPaid(f), _ord:2, payMeta:null, invMeta:null}; }),
-        ...repairRefunds.filter(inP).map(f => { const refRep = repairByNo.get(f.ref); return {date:f.date, orderDate:String(f.date || '').slice(0, 10), stockDate:'', orderKind:refRep ? 'repair' : '', orderId:refRep ? refRep.id : '', isOrderRow:false, no:f.ref, refNo:'', text:'维修退款（' + acctName(f) + (accCur !== 'CNY' ? '，原币 CNY 折算' : '') + '）', add:toAccCur(f.amount), sub:0, _ord:4, payMeta:null, invMeta:null}; }),
+        ...repairRefunds.filter(inP).map(f => { const refRep = repairByNo.get(f.ref); return {date:f.date, orderDate:String(f.date || '').slice(0, 10), stockDate:'', orderKind:refRep ? 'repair' : '', orderId:refRep ? refRep.id : '', isOrderRow:false, no:f.ref, refNo:'', text:'维修退款（' + acctName(f) + ((f.currency || baseCur) !== accCur ? '，原币 ' + (f.currency || baseCur) + ' 折算' : '') + '）', add:toAccCur(f.amount, f.currency || baseCur), sub:0, _ord:4, payMeta:null, invMeta:null}; }),
         ...ppEvRows,
         ...rets.filter(inP).map(o => ({date:o._d, orderDate:o._orderDate || String(o.date || '').slice(0, 10), stockDate:o._stockDate || '', orderKind:kind + 'Return', orderId:o.id, isOrderRow:true, no:o.no, refNo:o._refNo || '', text:R.doc, add:0, sub:o._amount, _ord:1, payMeta:null, invMeta:_invMeta(kind + 'Return', o)})),
         ...refunds.filter(inP).map(f => { const refRet = retByNo.get(f.ref); return {date:f.date, orderDate:String(f.date || '').slice(0, 10), stockDate:'', orderKind:refRet ? (kind + 'Return') : '', orderId:refRet ? refRet.id : '', isOrderRow:false, no:f.ref, refNo:'', text:(pendingRetNos.has(f.ref) ? '预退款（退货未过账 · ' : '退款（') + acctName(f) + '）', add:payAmt(f), sub:0, _ord:4, payMeta:null, invMeta:null}; })].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (a._ord - b._ord) || String(a.no || '').localeCompare(String(b.no || '')) || String(a.refNo || '').localeCompare(String(b.refNo || '')));
@@ -11256,7 +11256,7 @@ function ecommerceSchema() {
   return {head,optional:['付款状态','币种','外部店铺ID','图片链接'],perLine:['外部订单号','明细标识','数量','单价'],
     perOrder:['订单状态','付款时间','订单实付金额','收货人','手机号','详细地址','售后状态'],sku:['商家SKU','外部SKU']};
 }
-// fork: Taiwan sample buyer/address in the generic import template (數字與縣市為示範，非真實資料).
+// fork: Taiwan sample buyer/address in the generic import template (made-up example values).
 function ecSampleBuyer() {
   return (typeof db === 'object' && db && db.settings && db.settings.dataTw)
     ? [(typeof sampleText === 'function' ? sampleText('王小明') : '王小明'), '0912345678', '\u53f0\u5317\u5e02', '\u53f0\u5317\u5e02', '\u4fe1\u7fa9\u5340', '\u7bc4\u4f8b\u8def 100 \u865f']
@@ -13952,7 +13952,7 @@ function orderView(kind, id) {
     const effAmt = +sum(linked.filter(x => ['已开具', '已收票'].includes(x.status)), x => invoiceOrderShare(x, kind, o.id)).toFixed(2);
     const draftAmt = +sum(linked.filter(x => !['已开具', '已收票'].includes(x.status)), x => invoiceOrderShare(x, kind, o.id)).toFixed(2);
     const remAmt = Math.max(0, +(orderTotal(o) - effAmt - draftAmt).toFixed(2));
-    const curCode = dir === 'out' ? currencyFor(kind, o) : 'CNY';
+    const curCode = dir === 'out' ? currencyFor(kind, o) : (typeof baseCurrency==='function'?baseCurrency():'CNY');
     const goInv = () => {
       closeModal();
       ui.finTab = 'inv';
@@ -15455,7 +15455,7 @@ function payDel(kind, oid, fid) {
     expectedAmount: +f.amount || 0,
     expectedVersion: +(f.version || 0),
     expectedAccount: f.account || '',
-    expectedCurrency: f.currency || 'CNY',
+    expectedCurrency: f.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY'),
     expectedOrderStatus: o.status || '',
     removeKey: uid()
   };
@@ -18091,7 +18091,7 @@ function repairView(id) {
   const partsHtml = (o.parts || []).length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>配件商品</th><th style="width:64px">单位</th><th class="num">数量</th><th class="num">单价</th><th class="num">小计</th><th>保修期</th>${editable ? '<th style="width:140px">操作</th>' : ''}</tr></thead><tbody>${o.parts.map((i, idx) => `<tr><td>${esc(i.name || (byId(db.products, i.productId) || {}).name || i.productId)}</td><td>${esc(i.unit || '-')}</td><td class="num">${i.uqty ?? i.qty}</td><td class="num">${money(i.price || 0)}</td><td class="num">${money(i.amount || 0)}</td><td>${esc(i.warranty || '-')}</td>${editable ? `<td><div class="ops"><button type="button" class="tbtn" data-rp-pe="${idx}">改价/保修</button><button type="button" class="tbtn danger-text" data-rp-pd="${idx}">删除退料</button></div></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<div class="sub-t">暂未领用配件</div>';
   const logsHtml = (o.logs || []).length ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${[...o.logs].reverse().map(l => `<div style="font-size:12px;padding:6px 8px;border-radius:6px;background:var(--panel2)"><b>${esc(l.action)}</b> · ${esc(l.by)} <span class="sub-t">${esc(fmtRepairTime(l.at))}</span>${l.note ? `<div class="sub-t">${esc(l.note)}</div>` : ''}</div>`).join('')}</div>` : '';
   const payLogs = (db.finance || []).filter(f => f.ref === o.no && ['维修收款', '维修退款'].includes(f.category));
-  const rCur = o.currency || 'CNY';
+  const rCur = o.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY');
   const payLogsHtml = payLogs.length ? `<div class="line-head" style="margin-top:12px"><b>收款 / 退款记录</b></div><div class="table-wrap"><table class="tbl compact"><thead><tr><th>日期</th><th>类型</th><th>账户</th><th class="num">金额</th><th>备注</th><th>经办人</th>${(isAdmin() || can('finance')) && o.status !== '已作废' ? '<th>操作</th>' : ''}</tr></thead><tbody>${payLogs.map(f => `<tr><td>${esc(f.date || '')}</td><td><span class="badge ${f.category === '维修退款' ? 'orange' : 'green'} plain">${esc(f.category)}</span></td><td>${esc(acctName(f))}</td><td class="num ${f.category === '维修退款' ? 'neg' : 'pos'}">${f.category === '维修退款' ? '-' : '+'}${money(f.amount || 0, financeCurrency(f))}</td><td>${esc(f.note || '-')}</td><td>${esc(f.operator || '-')}</td>${(isAdmin() || can('finance')) && o.status !== '已作废' ? `<td>${f.category === '维修收款' ? `<button type="button" class="tbtn danger-text" data-rp-pay-del="${esc(f.id)}">撤销收款</button>` : `<button type="button" class="tbtn danger-text" data-rp-refund-del="${esc(f.id)}">冲销退款</button>`}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '';
   const approvePayload = () => approvedEditReason ? { approvedEdit: true, approveReason: approvedEditReason } : {};
   openModal(`${modalHead('维修工单 · ' + esc(o.no) + ' ' + repairBadge(o.status))}
@@ -18494,7 +18494,7 @@ function pageRepairs() {
       { t: '客户', r: r => `<b>${esc(r.customerName || '-')}</b><div class="sub-t">${esc(r.phone || '')}</div>` },
       { t: '维修设备 / 故障', r: r => `<b>${esc(r.deviceName)}</b>${r.deviceModel ? ' · ' + esc(r.deviceModel) : ''}${r.serialNo ? `<div class="sub-t">SN: ${esc(r.serialNo)}</div>` : ''}<div class="sub-t">${esc(r.faultDesc || '')}</div>` },
       { t: '维修员', r: r => esc(r.technician || '-') },
-      { t: '费用 / 已收', cls: 'num', r: r => `<b>${money(r.totalAmount || 0, r.currency || 'CNY')}</b><div class="sub-t pos">已收 ${money(r.paid || 0, r.currency || 'CNY')}</div>`, s: r => r.totalAmount || 0 },
+      { t: '费用 / 已收', cls: 'num', r: r => `<b>${money(r.totalAmount || 0, r.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY'))}</b><div class="sub-t pos">已收 ${money(r.paid || 0, r.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY'))}</div>`, s: r => r.totalAmount || 0 },
       { t: '状态', r: r => repairBadge(r.status), s: r => REPAIR_STATUS_ORDER[r.status] ?? 2 },
       { t: '操作', r: r => `<div class="ops">${tbtn('流转/详情', 'repairView', r.id, 'primary')}</div>` }
     ]
@@ -19232,7 +19232,7 @@ function pageFinance() {
     const groupByCur = (rows, field) => {
       const m = new Map();
       rows.forEach(r => { const c = invCurrencyOf(r); m.set(c, +((m.get(c) || 0) + (+r[field] || 0)).toFixed(2)); });
-      if (!m.size) return money(0, 'CNY');
+      if (!m.size) return money(0, (typeof baseCurrency==='function'?baseCurrency():'CNY'));
       return [...m.entries()].map(([c, v]) => money(v, c)).join(' / ');
     };
     const effOut = outInvs.filter(x => x.status === '已开具');
@@ -19280,14 +19280,14 @@ function pageFinance() {
         if (!items.length) { box.innerHTML = '<div class="empty">当前没有待开票 / 待收票订单</div>'; return; }
         box.innerHTML = `<div class="sub-t" style="margin-bottom:8px">共 ${items.length} 单未足额开票；已登记待处理部分请优先「续办待开票」，避免重复新建。</div>
           <div class="table-wrap"><table class="tbl compact"><thead><tr><th>方向</th><th>单号</th><th>日期</th><th>往来单位</th><th class="num">订单金额</th><th class="num">已生效</th><th class="num">已登记待办</th><th class="num">仍需新登记</th><th>操作</th></tr></thead><tbody>
-          ${items.map((it, idx) => { const cur = it.currency || 'CNY'; const drafted = +it.draftedPendingAmount || 0; const netRem = it.netUnregisteredAmount != null ? +it.netUnregisteredAmount : Math.max(0, +((+it.pendingAmount || 0) - drafted).toFixed(2)); const draftId = (it.draftInvoiceIds || [])[0] || ''; return `<tr><td>${badge(it.dir === 'out' ? '应开销项' : '待收进项', it.dir === 'out' ? 'blue' : 'orange')}${it.invoiceReq && it.invoiceReq !== '需要开票' ? ` <span class="badge orange plain">${esc(it.invoiceReq)}</span>` : ''}</td><td><b>${esc(it.orderNo)}</b></td><td>${esc(it.date)}</td><td>${esc(it.partyName)}</td><td class="num">${money(it.orderAmount, cur)}</td><td class="num">${money(it.invoicedAmount || 0, cur)}</td><td class="num">${drafted > 0 ? `<span style="color:var(--orange)">${money(drafted, cur)}</span>` : '-'}</td><td class="num"><b>${money(netRem, cur)}</b></td><td><div class="ops">${draftId ? `<button class="tbtn primary" data-inv-resume="${esc(draftId)}">${it.dir === 'in' ? '续办待收票' : '续办待开票'}</button>` : ''}${netRem > 0.001 ? `<button class="tbtn ${draftId ? '' : 'primary'}" data-inv-quick="${idx}">快捷登记发票</button>` : (!draftId ? '<span class="sub-t">已覆盖</span>' : '')}</div></td></tr>`; }).join('')}
+          ${items.map((it, idx) => { const cur = it.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY'); const drafted = +it.draftedPendingAmount || 0; const netRem = it.netUnregisteredAmount != null ? +it.netUnregisteredAmount : Math.max(0, +((+it.pendingAmount || 0) - drafted).toFixed(2)); const draftId = (it.draftInvoiceIds || [])[0] || ''; return `<tr><td>${badge(it.dir === 'out' ? '应开销项' : '待收进项', it.dir === 'out' ? 'blue' : 'orange')}${it.invoiceReq && it.invoiceReq !== '需要开票' ? ` <span class="badge orange plain">${esc(it.invoiceReq)}</span>` : ''}</td><td><b>${esc(it.orderNo)}</b></td><td>${esc(it.date)}</td><td>${esc(it.partyName)}</td><td class="num">${money(it.orderAmount, cur)}</td><td class="num">${money(it.invoicedAmount || 0, cur)}</td><td class="num">${drafted > 0 ? `<span style="color:var(--orange)">${money(drafted, cur)}</span>` : '-'}</td><td class="num"><b>${money(netRem, cur)}</b></td><td><div class="ops">${draftId ? `<button class="tbtn primary" data-inv-resume="${esc(draftId)}">${it.dir === 'in' ? '续办待收票' : '续办待开票'}</button>` : ''}${netRem > 0.001 ? `<button class="tbtn ${draftId ? '' : 'primary'}" data-inv-quick="${idx}">快捷登记发票</button>` : (!draftId ? '<span class="sub-t">已覆盖</span>' : '')}</div></td></tr>`; }).join('')}
           </tbody></table></div>`;
         box.onclick = e => {
           const rb = e.target.closest('[data-inv-resume]');
           if (rb) { invModal(rb.dataset.invResume); return; }
           const b = e.target.closest('[data-inv-quick]'); if (!b) return;
           const it = items[+b.dataset.invQuick]; if (!it) return;
-          const cur = it.currency || 'CNY';
+          const cur = it.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY');
           const netRem = it.netUnregisteredAmount != null ? +it.netUnregisteredAmount : Math.max(0, +it.pendingAmount || 0);
           invModal({
             dir: it.dir, currency: cur, invType: invTypeDefault(), date: today(),
@@ -19550,13 +19550,13 @@ function invModal(id) {
   const x = typeof id === 'string' ? byId(db.invoices || [], id) : null;
   const d0 = x ? { ...x } : { dir:'out', invType:invTypeDefault(), date:today(), taxRate:defaultTaxRate(), status:'待开具', ...(isPreset ? id : {}) };
   if (isPreset && d0.dir === 'in' && !id.status) d0.status = '待收票';
-  const invOrdCurrency = (ok, o) => ok === 'grain' ? 'CNY' : (typeof currencyFor === 'function' ? currencyFor(ok, o || {}) : (o?.currency || 'CNY'));
+  const invOrdCurrency = (ok, o) => ok === 'grain' ? (typeof baseCurrency==='function'?baseCurrency():'CNY') : (typeof currencyFor === 'function' ? currencyFor(ok, o || {}) : (o?.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY')));
   const initLinks = x ? invoiceLinksOf(x).map(l => ({ ...l })) : (isPreset && d0.orderId && d0.orderKind ? [{ orderKind: d0.orderKind, orderId: d0.orderId, orderNo: d0.orderNo || '' }] : []);
   const findLinkOrd = l => {
     const col = l.orderKind === 'grain' ? 'grainDocs' : (ORD[l.orderKind]?.db);
     return col ? byId(db[col] || [], l.orderId) : null;
   };
-  const initCur = (initLinks.length && findLinkOrd(initLinks[0]) ? invOrdCurrency(initLinks[0].orderKind, findLinkOrd(initLinks[0])) : '') || d0.currency || (d0.dir === 'in' ? 'CNY' : salesCurrency());
+  const initCur = (initLinks.length && findLinkOrd(initLinks[0]) ? invOrdCurrency(initLinks[0].orderKind, findLinkOrd(initLinks[0])) : '') || d0.currency || (d0.dir === 'in' ? (typeof baseCurrency==='function'?baseCurrency():'CNY') : salesCurrency());
   const curOpts = Object.keys(typeof CURRENCIES !== 'undefined' ? CURRENCIES : { CNY: ['人民币', '¥', 'zh-CN'] });
   if (!curOpts.includes(initCur)) curOpts.unshift(initCur);
   const curLabel = c => (typeof CURRENCIES !== 'undefined' && CURRENCIES[c]) ? `${CURRENCIES[c][0]} ${c}` : c;
@@ -19567,7 +19567,7 @@ function invModal(id) {
       : [...db.purchases.map(o => ({k:'purchase', o})), ...db.purchaseReturns.map(o => ({k:'purchaseReturn', o})), ...(db.grainDocs || []).filter(o => o.dir !== 'out').map(o => ({k:'grain', o}))];
     return '<option value="">不关联订单</option>' + src.filter(r => r.o.status !== '已作废' && r.o.status !== '已驳回' && !(['sales', 'purchase'].includes(r.k) && r.o.status === '待审核' && orderApproveOn(r.k))).map(r => {
       const val = r.k + '|' + r.o.id;
-      const ordCur = typeof invOrdCurrency === 'function' ? invOrdCurrency(r.k, r.o) : (r.k === 'grain' ? 'CNY' : (typeof currencyFor === 'function' ? currencyFor(r.k, r.o || {}) : (r.o?.currency || 'CNY')));
+      const ordCur = typeof invOrdCurrency === 'function' ? invOrdCurrency(r.k, r.o) : (r.k === 'grain' ? (typeof baseCurrency==='function'?baseCurrency():'CNY') : (typeof currencyFor === 'function' ? currencyFor(r.k, r.o || {}) : (r.o?.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY'))));
       const label = `${r.o.no} · ${r.k === 'grain' ? r.o.farmerName : partyName(r.k, r.o)} · ${money(r.k === 'grain' ? r.o.totalAmount : orderTotal(r.o), ordCur)}`;
       return `<option value="${esc(val)}" ${d0.orderId === r.o.id && d0.orderKind === r.k ? 'selected' : ''}>${esc(label)}</option>`;
     }).join('');
@@ -19614,7 +19614,7 @@ function invModal(id) {
       const lo = linkOrderObj(selectedLinks[0]);
       if (lo) return invOrdCurrency(selectedLinks[0].orderKind, lo);
     }
-    return $('#ivCurrency')?.value || d0.currency || ($('#ivDir')?.value === 'in' ? 'CNY' : salesCurrency());
+    return $('#ivCurrency')?.value || d0.currency || ($('#ivDir')?.value === 'in' ? (typeof baseCurrency==='function'?baseCurrency():'CNY') : salesCurrency());
   };
   const syncInvCurUI = () => {
     const cur = resolveInvCur();
@@ -19679,7 +19679,7 @@ function invModal(id) {
     if ($('#ivNote')) $('#ivNote').value = '';
     if ($('#ivPartyName')) $('#ivPartyName').value = '';
     if ($('#ivTaxId')) $('#ivTaxId').value = '';
-    if ($('#ivCurrency')) { $('#ivCurrency').disabled = false; $('#ivCurrency').value = dir === 'in' ? 'CNY' : salesCurrency(); }
+    if ($('#ivCurrency')) { $('#ivCurrency').disabled = false; $('#ivCurrency').value = dir === 'in' ? (typeof baseCurrency==='function'?baseCurrency():'CNY') : salesCurrency(); }
     if (typeof pendingInvFiles !== 'undefined') pendingInvFiles.length = 0;
     if ($('#ivAutoHint')) $('#ivAutoHint').textContent = '已切换方向，已清空原单金额、票号与待传附件';
     if (typeof renderOrderChips === 'function') renderOrderChips();
@@ -19834,8 +19834,8 @@ function invModal(id) {
     } catch (e) {
       if (!x && e?.data?.code === 'INVOICE_DUPLICATE_SAME_PARTY' && e.data.existingInvoice) {
         const ex = e.data.existingInvoice;
-        const exCur = ex.currency || 'CNY';
-        const reqCur = body.currency || 'CNY';
+        const exCur = ex.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY');
+        const reqCur = body.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY');
         const exNos = (ex.orderLinks || []).map(l => l.orderNo).filter(Boolean).join('、') || '暂无';
         if (e.data.currencyMismatch || exCur !== reqCur) {
           return confirmBox(
@@ -19875,7 +19875,7 @@ function invModal(id) {
         const nos = existing.map(inv => inv.invNo || inv.no).filter(Boolean).join('、');
         const byCur = new Map();
         for (const inv of existing) {
-          const ic = inv.currency || 'CNY';
+          const ic = inv.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY');
           const sh = sum(linksToSend.filter(l => invoiceLinksOf(inv).some(x0 => x0.orderKind === l.orderKind && x0.orderId === l.orderId)), l => invoiceOrderShare(inv, l.orderKind, l.orderId));
           byCur.set(ic, +((byCur.get(ic) || 0) + sh).toFixed(2));
         }
