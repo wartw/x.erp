@@ -14774,7 +14774,7 @@ function deliveryDispatchModal(type, id) {
 }
 function shipOps(s, inView) {
   const b = inView ? [] : [tbtn('查看', 'shipView', s.id)];
-  if (inView && s.eorder && !s.eorder.canceled) b.push(tbtn('打印面单', 'labelPrint', s.id));
+  if (inView && s.eorder && !s.eorder.canceled && (typeof cnOn !== 'function' || cnOn())) b.push(tbtn('打印面单', 'labelPrint', s.id));
   if (inView && kdn().ready) b.push(tbtn('查询物流', 'shipTrack', s.id));
   if (s.status === '待对账' && can('ship.edit')) b.push(tbtn('修改', 'shipEdit', s.id), s.eorder ? tbtn('取消面单', 'eorderCancel', s.id, 'danger-text') : tbtn('作废', 'shipVoid', s.id, 'danger-text'));
   if (s.status === '申诉中' && can('ship.bill')) b.push(tbtn('处理申诉', 'shipResolve', s.id, 'primary'));
@@ -15376,7 +15376,8 @@ async function billView(id) {
 const shipOnFinance = () => (db.settings.modules || []).includes('finance') && can('ship.bill');
 
 /* ---------- 快递鸟：电子面单 / 物流轨迹 ---------- */
-const kdn = () => db.settings.kdn || {};
+// fork: 快递鸟 is a mainland-China service; with the China-only switch off it counts as not configured.
+const kdn = () => (typeof cnOn === 'function' && !cnOn()) ? {} : (db.settings.kdn || {});
 const TRACK_COLOR = {'0':'gray', '1':'blue', '2':'blue', '3':'green', '4':'red', '5':'orange', '6':'orange'};
 const trackBadge = s => s.track ? badge(s.track.stateText, TRACK_COLOR[s.track.state] || 'gray') : '<span class="sub-t">-</span>';
 const KDN_CODES = [['ZTO', '中通'], ['YTO', '圆通'], ['YD', '韵达'], ['STO', '申通'], ['JTSD', '极兔'], ['SF', '顺丰'], ['EMS', 'EMS'], ['YZPY', '邮政快递包裹'], ['JD', '京东'], ['DBL', '德邦'], ['HTKY', '百世'], ['ZJS', '宅急送']];
