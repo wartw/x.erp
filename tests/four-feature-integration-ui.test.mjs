@@ -16,7 +16,7 @@ function context(extra={}){
  const node=()=>({value:'',innerHTML:'',dataset:{},style:{},querySelectorAll:()=>[],addEventListener(){},focus(){}});
  const c=vm.createContext({db:{settings:{currency:structuredClone(fx)},products:[],customers:[],suppliers:[]},CATS:[],prefs:{language:'zh-CN',side:'dark'},ME:{name:'业务用户',username:'tester'},PORTAL:null,PORTAL_ADMIN:false,CLIENT_MODE:false,SERVER_ADDR:'test',NATIVE:null,
   $:s=>nodes[s]??(nodes[s]=node()),esc,ic:()=>'',can:()=>true,isAdmin:()=>true,medOn:()=>false,shipOn:()=>false,notifyCard:()=>'',pageHead:()=>'',tabs:()=>'',META:{modules:{}},ui:{setTab:'general'},FEAT_NAMES:{},A:{},
-  toast:(message,type)=>messages.push({message,type}),render(){},applyTheme(){},LS:{get:(k,d)=>storage.has(k)?structuredClone(storage.get(k)):d,set:(k,v)=>storage.set(k,structuredClone(v))},...extra});
+  toast:(message,type)=>messages.push({message,type}),render(){},current:()=>'',restoreDirtySettingsSnapshot(){},applyTheme(){},LS:{get:(k,d)=>storage.has(k)?structuredClone(storage.get(k)):d,set:(k,v)=>storage.set(k,structuredClone(v))},...extra});
  installCurrencyUI(c);vm.runInContext(slice('const catBase =','const units ='),c);
  return {c,nodes,messages,storage};
 }

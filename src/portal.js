@@ -466,7 +466,13 @@ function syncCompanyUsers(c, liveMutation = false, actor = null, targetUsername 
   finally { db.close(); }
 }
 function proxy(req, res, company, companyToken, onOk, extraHeaders = null) {
-  const headers = { ...req.headers, host: '127.0.0.1:' + company.port, 'x-xerp-client-ip': portalClientIp(req), ...(extraHeaders || {}) };
+  // Fork: forward the resolved real client IP (not the proxy/bridge peer) to the account server. Headers the
+  // portal itself vouches for (company code, portal secret) are never taken from the browser.
+  const headers = { ...req.headers, host: '127.0.0.1:' + company.port, 'x-xerp-client-ip': portalClientIp(req) };
+  delete headers['x-xerp-company-code']; delete headers['x-xerp-portal-secret'];
+  Object.assign(headers, extraHeaders || {});
+  // Public links (/r/…, /q/…, /api/public/…) never carry the browser's credentials to the account server.
+  if (!companyToken && extraHeaders) delete headers.authorization;
   if (companyToken) headers.authorization = 'Bearer ' + companyToken;
   const pr = http.request({ host: '127.0.0.1', port: company.port, path: req.url, method: req.method, headers }, r => {
     if (onOk && r.statusCode >= 200 && r.statusCode < 300) {
