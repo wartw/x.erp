@@ -18416,5 +18416,7 @@
   "报价变更自动撤销分享链接": "Auto-revoke share link on quote revision",
   "该流水币种": "The transaction currency",
   "与维修工单原币": "does not match the repair order currency",
-  "请先在财务流水中核对": "please check the finance ledger first"
+  "请先在财务流水中核对": "please check the finance ledger first",
+  "未标币种的历史销售已按": "Untagged past sales are already treated as",
+  "不能改成其他币种": "and cannot be changed to another currency"
 }

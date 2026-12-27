@@ -18413,5 +18413,7 @@
   "报价变更自动撤销分享链接": "Revocación automática de enlace por cambio en cotización",
   "该流水币种": "La moneda del movimiento",
   "与维修工单原币": "no coincide con la moneda de la orden de reparación",
-  "请先在财务流水中核对": "revise primero el libro de finanzas"
+  "请先在财务流水中核对": "revise primero el libro de finanzas",
+  "未标币种的历史销售已按": "Las ventas anteriores sin moneda ya se interpretan como",
+  "不能改成其他币种": "y no se pueden cambiar a otra moneda"
 }

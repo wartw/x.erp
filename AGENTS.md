@@ -102,6 +102,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | v3.0.7 運費與補差取整數、只用本位幣：`splitBase`、`roundBase`、前端 `legBase`；分段運費欄位叫 `baseAmount`／`freightLegTotal`（上游叫 `cnyAmount`／`freightTotalCny`，合併時要改名）；`landedCarrierCny` 存的是本位幣 | `src/server.js`、`src/gap-features.js`、`src/index.html`；`tests/fork-v307-twd.test.mjs` |
 | v3.0.8 對帳單用沖帳金額 `payAmt`（外幣付新台幣訂單）；單據不記上游的 `exchangeRate`；匯入預覽在伺服器認繁體並保留單位／供應商檢查；內建收支科目以簡體儲存、`finCatShown`／`finCatStored` 轉換；`portal.js` 補印隨機初始密碼 | `src/index.html`、`src/server.js`、`src/gap-features.js`、`src/portal.js`；`tests/fork-v308-twd.test.mjs`、`tests/fork-stock-report-templates-76.test.mjs` |
 | 台灣模式的文字補漏（v3.0.8.1）：下拉選單的內建詞用繁體（`UNITS_TW`、`DEPTS_TW`）；列舉值（科目、報銷類別、客戶等級）仍存簡體，輸入框用 `enum`／`enumStored` 顯示繁體並轉回；伺服器存檔時用 `canonFinCat`／`canonWord` 統一；舊資料由 `forkDeptNames()` 整理一次並先備份，還原備份時走同一套 `unifyDoc`；總帳用 `priorWords`／`mappedSubject` 避免把只改寫法的紀錄當成來源變動；匯出用 `exportCells`；推播用 `noticeText`（保留商品與客戶名稱） | `src/index.html`、`src/server.js`、`tests/fork-v3081-tw-text.test.mjs` |
+| v3.1.0 同步時與上游不同、之後同步要保留的地方：發票、報價分享、維修退款的幣別一律退回本位幣（`invoiceCurrencyOf`、`repairMoneyText` 用 `FX.format`、`bsFloorPrice` 以本位幣成本換算）；公開頁（線上報價、自助報修）經 `twPage` 轉繁體；`reload()` 走 `loadData()`（協定 2），帳號切換時清掉 `dataStore`；訂單檢視的附件放在「發票與附件」分頁的 `#ovAttach`（不用上游 `agDocFilesOf` 區塊）；工具列在 ≤1180px 不改直排；快遞鳥面單取消／列印／物流查詢歸 `CN_ROUTES`；行動版 App（`android-mobile/`）更新只認本 fork、四段 versionCode、建置時轉繁體；沒設本位幣時銷售幣別可選任何外幣（上游 3.x 行為） | `src/server.js`、`src/index.html`、`src/currency.js`、`android-mobile/`、`tools/zh-tw-android.mjs`；`tests/fork-version.test.mjs`、`tests/fork-no-paid.test.mjs`、`tests/dot-final-wave2-session-isolation.test.mjs` |
 | 分段運費以本位幣入帳（匯率為「1 外幣 = ? 本位幣」，原幣寫在備註）、工資幣別依匯率表、台灣版國籍預設台灣、到貨核銷可填上架儲位 | `src/server.js` 的 `freight-legs` 路由、`payCurrencies`、`saveEntity` 的員工檢查、`receivePurchaseOrder`；`tests/fork-bins-freight-payroll-twd.test.mjs` |
 
 - 若 upstream 改了這些檔案（尤其 `i18n.js`、`server.js` 的 `VENDOR`、`index.html` 的語言選單、英文詞庫 `i18n-en.json`），**手動合併**：吸收 upstream 的修正，同時保留本 fork 的多語系結構，不要整檔覆蓋。
@@ -141,6 +142,7 @@ This file governs every AI assistant working on this fork. Read it before making
 - 套打模板（preprint）隨啟用機制一併停用：伺服器拒收 `preprint:true` 的模板（403），前端 `hasFeat('preprint')` 永遠為 false。**不可以把它改成免費解鎖**，那等於繞過原作者的付費機制。前端套打的渲染程式碼保留（既有列印測試會用到），但沒有任何開啟途徑。
 
 - 收款助手 App（`payrelay/`，作者用來監聽微信／支付寶到帳以發授權碼）。
+- 雲端 AI 助手與知識庫（`src/ai-helper.js`、`src/help-kb.json`）、鴻蒙原型（`harmony-mobile/`，台灣用不到且無法在 CI 建置）。
 - 連到原作者網站的功能：問題回報（`FEEDBACK_URL`、`fbPost`／`fbTick`、`/api/feedback`、`pageFeedback`）、打賞（`tipModal`、內嵌收款碼 `WECHAT_PAY`、登入頁「請作者喝杯咖啡」）、演示列下載連結，以及 README 的打賞區塊與收款碼圖片。`src/` 內**不得出現 `zhaoyoucai.xyz`**。
 
 ### 版本更新只認本 fork

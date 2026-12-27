@@ -21,7 +21,8 @@ const pkg = (file, kind) => {
   const buf = fs.readFileSync(f);
   return { version: ver, url: base + file, sha256: crypto.createHash('sha256').update(buf).digest('hex'), size: buf.length, file, kind };
 };
-const notes = String(manifest.changelog || '').replace(/^.*?：/, '').split(/[；;]\s*/).map(s => s.replace(/^\d+）\s*/, '').trim()).filter(Boolean);
+// The changelog may use full-width (v3.0.8：1）…；) or half-width (v3.1.0: 1) ...;) punctuation.
+const notes = String(manifest.changelog || '').replace(/^v?[\d.]+\s*[：:]\s*/, '').split(/[；;]\s*/).map(s => s.replace(/^\d+[）)]\s*/, '').trim()).filter(Boolean);
 // Same formula as android/build-android.ps1: a.b.c.d → a*1000000 + b*10000 + c*100 + d (fork revisions use the 4th part).
 const vp = ver.split('.').map(Number), versionCode = (vp[0] || 0) * 1000000 + (vp[1] || 0) * 10000 + (vp[2] || 0) * 100 + (vp[3] || 0);
 const out = {
