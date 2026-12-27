@@ -21275,14 +21275,14 @@ function pageSettings() {
     </div></div>` : ''}
     </div>
     ${isAdmin() && st.currency?.base ? fxRatesCard(st.currency) : ''}
-    ${isAdmin() && !st.currency?.base ? `<div class="card" data-set-scope="company" style="margin-top:16px"><div class="card-head"><h3>采购人民币 / 销售菲币</h3></div><div class="card-body">
-      <p>采购、入库和库存成本：CNY；销售、销售退货、商品售价和标签：PHP。未保存汇率前保持原人民币口径。</p>
-      <p class="sub-t">已有销售金额数字不变；保存后按 PHP 解释。汇率变化只重算成本、利润和跨币种汇总，不改原始单据金额或库存成本。记账凭证使用生成时的汇率，已记账凭证不追改。</p>
+    ${isAdmin() && !st.currency?.base ? `<div class="card" data-set-scope="company" style="margin-top:16px"><div class="card-head"><h3>多币种与汇率（采购 CNY / 销售外币）</h3></div><div class="card-body">
+      <p>采购、入库和库存成本：CNY；销售、销售退货、商品售价和标签可切换为 PHP / USD / EUR 等外币。</p>
+      <p class="sub-t">已有销售金额数字不变；汇率变化只重算成本、利润和跨币种汇总，不改原始单据金额或库存成本。记账凭证使用生成时的汇率，已记账凭证不追改。</p>
       <div class="form-grid"><label class="field"><span>采购 / 入库币种</span><select id="fxPurchase" disabled>${Object.entries(CURRENCIES).map(([c,v])=>`<option value="${c}" ${c==='CNY'?'selected':''}>${c} · ${v[0]}</option>`).join('')}</select></label>
-      <label class="field"><span>销售币种</span><select id="fxSales" disabled>${Object.entries(CURRENCIES).map(([c,v])=>`<option value="${c}" ${c==='PHP'?'selected':''}>${c} · ${v[0]}</option>`).join('')}</select></label>
-      <label class="field"><span>汇率：1 CNY = 多少 PHP（必填）</span><input id="fxRate" type="number" min="0.000001" max="1000000" step="0.000001" value="${st.currency?.cnyToPhp??''}" placeholder="填写实际汇率"></label></div>
-      ${!st.legacySalesPHP?'<label class="chk"><input type="checkbox" id="fxLegacy">已核对全部未标币种的销售、退货、报价和收款均为 PHP。若有人民币或混合币种，请勿勾选。</label>':''}
-      <button class="btn primary" data-act="saveCurrency" id="fxSave">保存币种与汇率</button><p class="sub-t">${st.currency?'当前：1 CNY = '+st.currency.cnyToPhp+' PHP':'尚未启用；请先核对历史销售金额口径并填写汇率。'}</p>
+      <label class="field"><span>销售币种</span><select id="fxSales" ${st.legacySalesPHP?'disabled':''}>${Object.entries(CURRENCIES).filter(([c])=>c!=='CNY').map(([c,v])=>`<option value="${c}" ${c===(st.currency?.sales||'PHP')?'selected':''}>${c} · ${v[0]} (${v[1]})</option>`).join('')}</select></label>
+      <label class="field"><span>汇率：1 CNY = 多少目标外币（必填）</span><input id="fxRate" type="number" min="0.000001" max="1000000" step="0.000001" value="${st.currency?.rate??st.currency?.cnyToPhp??''}" placeholder="如 PHP 填 8，USD 填 0.14"></label></div>
+      ${!st.legacySalesPHP?'<label class="chk"><input type="checkbox" id="fxLegacy">已核对全部未标币种的销售、退货、报价和收款均为所选外币。若有人民币或混合币种，请勿勾选。</label>':''}
+      <button class="btn primary" data-act="saveCurrency" id="fxSave">保存币种与汇率</button><p class="sub-t">${st.currency?'当前：1 CNY = '+(st.currency.rate??st.currency.cnyToPhp)+' '+(st.currency.sales||'PHP'):'尚未启用；请先核对历史销售金额口径并填写汇率。'}</p>
     </div></div>`:''}
     ${isAdmin() ? `<div class="card" data-set-scope="company" style="margin-top:16px"><div class="card-head"><h3>启用的功能模块</h3></div><div class="card-body">
       <p class="sub-t" style="margin-bottom:10px">未启用的模块对所有账号（包括管理员）隐藏，相关接口也会拒绝访问；数据不会删除，重新启用即可恢复。</p>
@@ -25610,7 +25610,7 @@ const A = {
   expFlowModal: () => expFlowModal(),
   fxRatesSave: async () => { const c = db.settings.currency, rates = {}; $$('[data-fx-rate]').forEach(i => { if (i.value.trim()) rates[i.dataset.fxRate] = i.value.trim(); }); const add = $('#fxAddCode')?.value, addRate = $('#fxAddRate')?.value.trim(); if (add && addRate) rates[add] = addRate; await mutate('PUT', '/api/settings', { currency: { base: c.base, sales: $('#fxSalesCur').value, rates, auto: { enabled: $('#fxAuto').checked } } }, '币种与汇率已保存'); },
   fxRatesRefresh: async () => { try { const r = await api('POST', '/api/currency/refresh', {}); await reload(); render(); toast(r.errors?.length ? '部分汇率更新失败：' + r.errors.join('；') : '汇率已更新', r.errors?.length ? 'error' : undefined); } catch (e) { toast(e.message, 'error'); } },
-  saveCurrency: async () => { const rate=$('#fxRate').value; await mutate('PUT','/api/settings',{currency:{purchase:'CNY',sales:'PHP',cnyToPhp:rate},...($('#fxLegacy')?.checked?{confirmLegacySalesPHP:true}:{})},'汇率已保存，成本和利润已按新汇率重算'); },
+  saveCurrency: async () => { const salesCur = $('#fxSales')?.value || 'PHP', rate = $('#fxRate').value; await mutate('PUT','/api/settings',{currency:{ purchase: 'CNY', sales: salesCur, rate, cnyToPhp: rate },...($('#fxLegacy')?.checked?{confirmLegacySalesPHP:true,confirmLegacySalesFX:true}:{})},`汇率已保存（1 CNY = ${rate} ${salesCur}），成本和利润已按新汇率重算`); },
   payRedo: val => { const [kind, oid, fid] = split(val), f = byId(db.finance, fid); confirmBox(`确定撤销这笔 ${f ? money(f.amount, financeCurrency(f)) : ''} 收款，并重新选择账户收款吗？`, async () => { await api('DELETE', `/api/orders/${kind}/${oid}/pays/${fid}`); await reload(); render(); orderAct('pay', kind, oid); toast('原收款已撤销，请选择新账户重新收款'); }); },
   saveCostMethod: () => mutate('PUT', '/api/settings', {costMethod:$('#costMethod').value}, '成本核算口径已保存'),
   updateCheck: () => updateCheck(),

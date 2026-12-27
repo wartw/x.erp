@@ -13036,13 +13036,16 @@ route('PUT', '/api/settings', ctx => {
       const history=[...list('sales'),...list('salesReturns'),...list('quotations'),
         ...list('partyPayments').filter(o=>o.partyType==='customer'),
         ...list('finance').filter(o=>o.partyType==='customer'||['销售收款','销售退款','销售定金','客户预收款'].includes(o.category))];
-      if(history.some(o=>o.currency&&o.currency!=='PHP'))fail('已有明确非 PHP 的销售记录，请先核对原币，不能直接变更',409);
+      // upstream 3.x: the sales currency may be any foreign currency, not only PHP.
+      const targetCur=currency.sales;
+      if(history.some(o=>o.currency&&o.currency!==targetCur))fail('已有明确非 '+targetCur+' 的销售记录，请先核对原币，不能直接变更',409);
       const count=history.filter(o=>!o.currency).length;
-      if(count&&b.confirmLegacySalesPHP!==true)fail('有 '+count+' 条未标币种销售或收款。请先核对历史金额，全部为 PHP 后再确认，人民币或混合币种请勿勾选',409);
-      if(count){s.legacySalesPHP=true;changes.push('已确认未标币种销售及收款按 PHP 解释，原金额不变');}
-    }
+      if(count&&b.confirmLegacySalesPHP!==true&&b.confirmLegacySalesFX!==true)fail('有 '+count+' 条未标币种销售或收款。请先核对历史金额，全部为 '+targetCur+' 后再确认，人民币或混合币种请勿勾选',409);
+      if(count){s.legacySalesPHP=true;changes.push('已确认未标币种销售及收款按 '+targetCur+' 解释，原金额不变');}
+    } else if(s.currency?.sales&&s.currency.sales!==currency.sales)fail('未标币种的历史销售已按 '+s.currency.sales+' 解释，不能改成其他币种',409);
     s.currency=currency;
-    changes.push('采购/入库 CNY，销售 PHP；1 CNY = '+s.currency.cnyToPhp+' PHP');
+    s.historicalRates={...(s.historicalRates||{}),[currency.sales]:currency.rate};
+    changes.push('采购/入库 CNY，销售 '+currency.sales+'；1 CNY = '+currency.rate+' '+currency.sales);
     }
   }
   if ('company' in b) { s.company = str(b.company, 100) || fail('公司名称不能为空'); changes.push('公司名称：' + s.company); }

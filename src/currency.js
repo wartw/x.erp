@@ -30,7 +30,7 @@ function roundCents(cents, code) {
   return (c < 0 ? -1 : 1) * Math.floor((Math.abs(c) + step / 2) / step) * step;
 }
 const roundAmount = (amount, code) => roundCents(Math.round((Number(amount) || 0) * 100), code) / 100;
-const isLegacy = c => !!c && !c.base && c.purchase === 'CNY' && c.sales === 'PHP';
+const isLegacy = c => !!c && !c.base && c.purchase === 'CNY' && !!c.sales && c.sales !== 'CNY';
 function cleanRate(value, label) {
   const v = String(value ?? '').trim();
   if (!/^\d+(?:\.\d{1,6})?$/.test(v) || !(Number(v) > 0 && Number(v) <= 1000000)) throw new Error('汇率须为大于 0、不超过 1000000 且最多六位小数的数值（' + label + '）');
@@ -41,8 +41,11 @@ function cleanRate(value, label) {
 function clean(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('币种设置格式不正确');
   if (!raw.base) {
-    if (raw.purchase !== 'CNY' || raw.sales !== 'PHP') throw new Error('采购/入库币种须为 CNY，销售币种须为 PHP');
-    return { purchase: 'CNY', sales: 'PHP', cnyToPhp: cleanRate(raw.cnyToPhp, '1 CNY = ? PHP') };
+    // Upstream 3.x shape: purchase CNY, sales any other supported currency, one rate (`rate`, older `cnyToPhp`).
+    const salesCur = String(raw.sales || '').toUpperCase();
+    if (String(raw.purchase || 'CNY').toUpperCase() !== 'CNY' || !salesCur || salesCur === 'CNY' || !currencies[salesCur]) throw new Error('采购/入库币种须为 CNY，销售币种须为有效外币（如 PHP / USD / EUR 等）');
+    const r = cleanRate(raw.rate ?? raw.cnyToPhp, '1 CNY = ? ' + salesCur);
+    return { purchase: 'CNY', sales: salesCur, rate: r, cnyToPhp: r };
   }
   const base = String(raw.base).toUpperCase();
   if (!currencies[base]) throw new Error('不支持的本位币：' + base);
@@ -82,9 +85,10 @@ function convertCents(cents, from, to, settings) {
   if (from === to) return cents;
   const c = settings?.currency;
   if (!c?.base) {
-    // Upstream behaviour, unchanged: only CNY <-> PHP with one rate.
-    if (!c || !['CNY','PHP'].includes(from) || !['CNY','PHP'].includes(to)) throw new Error('未配置 '+from+' → '+to+' 汇率');
-    const rate = BigInt(Math.round(clean(c).cnyToPhp * 1000000));
+    // Upstream behaviour: only CNY <-> the configured sales currency, with one rate.
+    const lc = c ? clean(c) : null, pair = lc ? ['CNY', lc.sales] : [];
+    if (!lc || !pair.includes(from) || !pair.includes(to)) throw new Error('未配置 '+from+' → '+to+' 汇率');
+    const rate = BigInt(Math.round(lc.rate * 1000000));
     const num = BigInt(Math.abs(cents)) * (from === 'CNY' ? rate : 1000000n), den = from === 'CNY' ? 1000000n : rate;
     const result = (cents < 0 ? -1 : 1) * Number((num + den / 2n) / den);
     if (!Number.isSafeInteger(result)) throw new Error('换算金额超出精确范围');
