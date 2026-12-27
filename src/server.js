@@ -937,6 +937,15 @@ function seed() {
   ];
   return { products, customers, suppliers, employees, sales, purchases, stockLogs, finance, carriers };
 }
+// Fork: Taiwan national ID check (letter = area code 10-35, second digit 1/2, weighted sum % 10 == 0).
+function twNationalIdOk(v) {
+  const id = String(v || '').trim().toUpperCase();
+  if (!/^[A-Z][12]\d{8}$/.test(id)) return false;
+  const code = 'ABCDEFGHJKLMNPQRSTUVXYWZIO'.indexOf(id[0]) + 10;
+  let sum = Math.floor(code / 10) + (code % 10) * 9;
+  for (let i = 1; i < 9; i++) sum += Number(id[i]) * (9 - i);
+  return (sum + Number(id[9])) % 10 === 0;
+}
 function sanitizeDocRecord(col, rec) {
   const r = { ...rec };
   if (typeof r.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,80}$/.test(r.id)) r.id = uid();
@@ -1897,6 +1906,10 @@ function saveEntity(ctx, col, id, noTx = false) {
         const rawId = String(r.idCard).trim();
         if (mainland) {
           if (!/^\d{15}$|^\d{17}[\dX]$/i.test(rawId)) fail('身份证号格式不正确，应为 15 位或 18 位（海外员工请先切换国籍/地区）');
+          r.idCard = rawId.toUpperCase();
+        } else if (nat === '台湾' || nat === '\u53f0\u7063') {
+          // Fork: Taiwan national ID, one letter + 9 digits with its check digit.
+          if (!twNationalIdOk(rawId)) fail(twD('身份证字号格式不正确，应为 1 个英文字母加 9 位数字（外籍员工请先切换国籍/地区）'));
           r.idCard = rawId.toUpperCase();
         } else {
           if (!/^[A-Za-z0-9\-\s]{4,32}$/.test(rawId)) fail('证件号格式不正确（支持 4～32 位字母、数字、连字符或空格）');
@@ -23570,8 +23583,13 @@ async function sendNotify(url, text) {
   const u = new URL(url);
   if (!/^https?:$/.test(u.protocol)) fail('推送地址必须以 http:// 或 https:// 开头');
   const feishu = /feishu\.cn|larksuite\.com/.test(u.hostname);
+  // Fork: Discord wants `content` (max 2000 chars); Google Chat rejects unknown fields, so it gets `text` only.
+  const discord = /(^|\.)discord(app)?\.com$/.test(u.hostname) && u.pathname.startsWith('/api/webhooks/');
   const body = /qyapi\.weixin\.qq\.com|dingtalk\.com/.test(u.hostname) ? { msgtype: 'text', text: { content: text } }
-    : feishu ? { msg_type: 'text', content: { text } } : { title: twD('x.erp 经营提醒'), text, message: text };
+    : feishu ? { msg_type: 'text', content: { text } }
+    : discord ? { content: text.slice(0, 2000) }
+    : u.hostname === 'chat.googleapis.com' ? { text }
+    : { title: twD('x.erp 经营提醒'), text, message: text };
   let r;
   try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }); }
   catch (e) { fail('推送失败：连不上推送地址（' + (e.cause && e.cause.code || e.message) + '）'); }

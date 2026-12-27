@@ -18418,5 +18418,9 @@
   "与维修工单原币": "does not match the repair order currency",
   "请先在财务流水中核对": "please check the finance ledger first",
   "未标币种的历史销售已按": "Untagged past sales are already treated as",
-  "不能改成其他币种": "and cannot be changed to another currency"
+  "不能改成其他币种": "and cannot be changed to another currency",
+  "群机器人支持": "Group bots support",
+  "或公司邮箱": "or a company mailbox",
+  "网址": "URL",
+  "应用程序密码": "App password"
 }
