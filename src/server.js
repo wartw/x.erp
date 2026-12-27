@@ -925,6 +925,37 @@ function sanitizeDocRecord(col, rec) {
   if (col === 'shipLabels' && typeof r.html === 'string') r.html = sanitizeLabelHtml(r.html);
   return r;
 }
+// Fork: built-in names in one wording per database (Taiwan only); used by the one-time upgrade below and by restore.
+const DEPT_NAMES_TW = new Map(DATA_TW ? ['销售部', '采购部', '仓储部', '财务部', '技术部'].map(x => [x, zhTwText(x)]) : []);
+function unifyDeptNames(o) {
+  const names = DEPT_NAMES_TW; let n = 0;
+  if (Array.isArray(o)) o.forEach(v => { if (v && typeof v === 'object') n += unifyDeptNames(v); });
+  else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) {
+    if ((k === 'dept' || k === 'useDept' || k === 'linkedDept') && names.has(v)) { o[k] = names.get(v); n++; } else if (v && typeof v === 'object') n += unifyDeptNames(v);
+  }
+  return n;
+}
+// Finance / expense categories and customer levels go the other way: stored once, translated on display.
+function unifyDoc(col, o) {
+  if (!DATA_TW) return 0;
+  let n = unifyDeptNames(o); const set = (x, k, v) => { if (x && x[k] && x[k] !== v) { x[k] = v; n++; } };
+  if (col === 'finance' && o.category && !effectiveFinCats(o.type).includes(o.category)) {
+    const c = canonFinCat(o.category);
+    if (!AUTO_CATS.includes(c)) set(o, 'category', c);  // a hand-typed document category stays a manual entry
+  }
+  if (col === 'expenses') for (const l of Array.isArray(o.lines) ? o.lines : []) if (l && l.category) set(l, 'category', canonWord(EXP_CATS, l.category));
+  if (col === 'customers' && o.level) set(o, 'level', canonWord(LEVELS, o.level));
+  return n;
+}
+function unifySettings(s) {
+  const names = DEPT_NAMES_TW; let changed = false;
+  if (Array.isArray(s.departments) && s.departments.some(x => names.has(x))) { s.departments = [...new Set(s.departments.map(x => names.get(x) || x))]; changed = true; }
+  for (const f of Object.values(s)) {
+    const heads = f && typeof f === 'object' && f.deptHeads;
+    if (heads && typeof heads === 'object') for (const [from, to] of names) if (from in heads) { if (!(to in heads)) heads[to] = heads[from]; delete heads[from]; changed = true; }
+  }
+  return changed;
+}
 function writeAll(data) {
   pmRestoring = true;
   openApi?.beginRestore();
@@ -935,7 +966,9 @@ function writeAll(data) {
     for (let i = arr.length - 1; i >= 0; i--) {
       const r = arr[i];
       if (!r || typeof r !== 'object') continue;
-      put(col, sanitizeDocRecord(col, r));
+      const doc = sanitizeDocRecord(col, r);
+      unifyDoc(col, doc);  // Fork: a backup from before the names were unified
+      put(col, doc);
     }
   }
   restoreEcommerce(data.ecommerce);
@@ -8815,6 +8848,7 @@ function restore(ctx) {
       next.hideStockDocPrice=!!inc.hideStockDocPrice;
       next.allowExpiredBatchSale = inc.allowExpiredBatchSale === true;
       for(const k of ['allowNegativeStock','defaultUnit','defaultWh','inventoryMode','pricePrecision','stockWarning','printSettings'])if(Object.hasOwn(inc,k)&&['string','number','boolean'].includes(typeof inc[k]))next[k]=inc[k];
+      unifySettings(next);
       setMeta('settings', next);
     }
     if (fifoOn() && !Array.isArray(src.costLayers)) {
@@ -11986,34 +12020,9 @@ function relabelCurrencyIn(o, from, to) {
 // Traditional names. Rewrites those exact names once (staff, expenses, attendance, approval settings); a backup is written first.
 (function forkDeptNames() {
   if (!DATA_TW || getMeta('deptNames', '') === 'zh-TW') return;
-  const names = new Map(['销售部', '采购部', '仓储部', '财务部', '技术部'].map(x => [x, zhTwText(x)]));
-  const walk = o => {
-    let n = 0;
-    if (Array.isArray(o)) o.forEach(v => { if (v && typeof v === 'object') n += walk(v); });
-    else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) {
-      if ((k === 'dept' || k === 'useDept' || k === 'linkedDept') && names.has(v)) { o[k] = names.get(v); n++; } else if (v && typeof v === 'object') n += walk(v);
-    }
-    return n;
-  };
-  // Built-in finance / expense categories and customer levels go the other way: stored once, translated on display.
-  const canon = (col, o) => {
-    let n = 0; const set = (x, k, v) => { if (x && x[k] && x[k] !== v) { x[k] = v; n++; } };
-    if (col === 'finance' && o.category && !effectiveFinCats(o.type).includes(o.category)) {
-      const c = canonFinCat(o.category);
-      if (!AUTO_CATS.includes(c)) set(o, 'category', c);  // a hand-typed document category stays a manual entry
-    }
-    if (col === 'expenses') for (const l of o.lines || []) if (l && l.category) set(l, 'category', canonWord(EXP_CATS, l.category));
-    if (col === 'customers' && o.level) set(o, 'level', canonWord(LEVELS, o.level));
-    return n;
-  };
   const rows = [];
-  for (const r of db.prepare('SELECT col, id, data FROM docs').all()) { const o = JSON.parse(r.data); if (walk(o) + canon(r.col, o)) rows.push([JSON.stringify(o), r.col, r.id]); }
-  const s = getMeta('settings', {}); let changed = false;
-  if (Array.isArray(s.departments) && s.departments.some(x => names.has(x))) { s.departments = [...new Set(s.departments.map(x => names.get(x) || x))]; changed = true; }
-  for (const f of Object.values(s)) {
-    const heads = f && typeof f === 'object' && f.deptHeads;
-    if (heads && typeof heads === 'object') for (const [from, to] of names) if (from in heads) { if (!(to in heads)) heads[to] = heads[from]; delete heads[from]; changed = true; }
-  }
+  for (const r of db.prepare('SELECT col, id, data FROM docs').all()) { const o = JSON.parse(r.data); if (unifyDoc(r.col, o)) rows.push([JSON.stringify(o), r.col, r.id]); }
+  const s = getMeta('settings', {}), changed = unifySettings(s);
   if (rows.length || changed) {
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     const backup = path.join(BACKUP_DIR, 'pre-dept-names-' + Date.now() + '.db');
@@ -12024,7 +12033,7 @@ function relabelCurrencyIn(o, from, to) {
     catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
     log(`预设部门名称与科目统一：${rows.length} 笔；改前备份 ${backup}`);
   } else setMeta('deptNames', 'zh-TW');
-  try { archive.rewriteAll(o => walk(o) > 0); } catch (e) { log('归档单据改名失败：' + e.message); }
+  try { archive.rewriteAll(o => unifyDeptNames(o) > 0); } catch (e) { log('归档单据改名失败：' + e.message); }
 })();
 // Exchange rates from FinMind (Bank of Taiwan) for a TWD base: only when the administrator turned automatic
 // updates on, or asks for an update; only currency codes are sent.
@@ -12133,7 +12142,7 @@ function purchaseBareQuote(ctx, productId, supplierId, unit) {
   };
 }
 
-gap = require('./gap-features').createGapFeatures({ orderStep: (kind, old) => orderAmountStep(kind, old), baseStep: () => FX.stepCents(BASE_CUR()), baseSym, db, route, tx, get, list, put, del, getMeta, setMeta, uid, fail, audit, str, twD, permKeys: PERM_KEYS, userStoreScope, defaultStoreFor, DEFAULT_WH, canViewOrder, canSeeRequestPrice, purchaseBareQuote, fxSettings, FX, canApproveRequest:canApprovePurchaseRequest, restoring:()=>pmRestoring, unitQty, nextNo, today, isDate, salesShortageDemand, saveOrder, orderAction, maskOrder, maskStockDoc, saveContract, orderTotal, needOrderApprove, contractAccess:canSeeContract, cleanSteps:cleanPurchaseSteps, shortages:pmShortages, classifyImportProduct, createImportedProduct, projectAccess:(ctx,id)=>pmProject(ctx,id,true), linkPurchaseProject:(ctx,o,line,projectId,qty)=>{pmPut('business_allocations',{id:uid(),projectId,sourceType:'purchases',sourceId:o.id,sourceLine:line,qtyUnits:pmQty(qty)});pmPurchaseSync(o);}, orderAccess:(ctx,kind,o)=>{pmBusinessAccess(ctx,o);if(kind==='salesReturn' && !allParties(ctx) && !isOwnOrder(o,ctx) && !canSeeCustomer(get('customers',o.customerId),ctx))fail('无权处理该退货单',403);}, businessVisible:pmBusinessVisible, customerVisible:(ctx,o)=>allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx) });
+gap = require('./gap-features').createGapFeatures({ canonCat: x => canonWord(EXP_CATS, canonFinCat(x)), orderStep: (kind, old) => orderAmountStep(kind, old), baseStep: () => FX.stepCents(BASE_CUR()), baseSym, db, route, tx, get, list, put, del, getMeta, setMeta, uid, fail, audit, str, twD, permKeys: PERM_KEYS, userStoreScope, defaultStoreFor, DEFAULT_WH, canViewOrder, canSeeRequestPrice, purchaseBareQuote, fxSettings, FX, canApproveRequest:canApprovePurchaseRequest, restoring:()=>pmRestoring, unitQty, nextNo, today, isDate, salesShortageDemand, saveOrder, orderAction, maskOrder, maskStockDoc, saveContract, orderTotal, needOrderApprove, contractAccess:canSeeContract, cleanSteps:cleanPurchaseSteps, shortages:pmShortages, classifyImportProduct, createImportedProduct, projectAccess:(ctx,id)=>pmProject(ctx,id,true), linkPurchaseProject:(ctx,o,line,projectId,qty)=>{pmPut('business_allocations',{id:uid(),projectId,sourceType:'purchases',sourceId:o.id,sourceLine:line,qtyUnits:pmQty(qty)});pmPurchaseSync(o);}, orderAccess:(ctx,kind,o)=>{pmBusinessAccess(ctx,o);if(kind==='salesReturn' && !allParties(ctx) && !isOwnOrder(o,ctx) && !canSeeCustomer(get('customers',o.customerId),ctx))fail('无权处理该退货单',403);}, businessVisible:pmBusinessVisible, customerVisible:(ctx,o)=>allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx) });
 
 route('POST', '/api/purchase/quote-preview', ctx => {
   const raw = Array.isArray(ctx.body?.items) ? ctx.body.items : (ctx.body?.productId ? [ctx.body] : []);
