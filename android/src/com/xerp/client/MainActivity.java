@@ -1221,8 +1221,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (punch != null) punch.destroy();
         invalidateAllNativeScans();
+        if (punch != null) punch.destroy();
         releasePrintView(printView);
         if (pendingSave != null) pendingSave.delete();
         if (web != null) web.destroy();
