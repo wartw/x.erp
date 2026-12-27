@@ -137,7 +137,8 @@ test('Dot re-audit 4/4 B04: invModal formats PHP currency consistently across ne
   assert.ok(html.includes("$('#ivNet').textContent = money(net, cur); $('#ivTax').textContent = money(tax, cur);"), 'calc must use resolved original currency');
   assert.ok(html.includes('money(sumOrd, cur)'), 'order chips total must use resolved original currency');
   assert.ok(html.includes('不同币种的订单不能合并关联同一张发票'), 'mixed-currency link must be rejected in invModal');
-  assert.ok(html.includes("const exCur = ex.currency || 'CNY';"), 'duplicate dialog must use existing invoice currency without falling back to body.currency');
+  // fork: an invoice without its own currency falls back to the configurable base currency, not always CNY.
+  assert.ok(html.includes("const exCur = ex.currency || (typeof baseCurrency==='function'?baseCurrency():'CNY');"), 'duplicate dialog must use existing invoice currency without falling back to body.currency');
   assert.ok(html.includes('money(ex.amount, exCur)'), 'duplicate dialog amount must be formatted with exCur');
   assert.ok(html.includes('发票币种不一致，无法追加'), 'cross-currency duplicate must block append with clear message');
 });
