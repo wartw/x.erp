@@ -21014,8 +21014,10 @@ function notifyCard(st) {
   const ml = { enabled: false, host: '', port: 465, user: '', from: '', to: '', hasPass: false, ...(nf.mail || {}) };
   const tg = { enabled: false, chatId: '', chatTitle: '', hasToken: false, ...(nf.telegram || {}) }, ln = { enabled: false, to: '', hasToken: false, ...(nf.line || {}) };
   const LABEL = { lowStock: '库存预警', overdue: '应收逾期', birthday: '生日提醒', pendingApproval: '待审批', daily: '经营日报', license: '证照到期' };
+  // Fork: a Taiwan deployment names the services used there (Slack / Discord / Google Chat, Gmail / Outlook) instead of mainland ones.
+  const twN = !!(db.settings && db.settings.dataTw);
   return `<div class="card" data-set-scope="company" style="margin-top:16px"><div class="card-head"><h3>消息通知</h3><span class="sub-t">每天定时推送到群机器人、邮箱、Telegram、LINE</span></div><div class="card-body">
-    <p class="sub-t" style="margin-bottom:10px">每天早上把要处理的事推给老板、财务或仓管。群机器人支持企业微信、钉钉、飞书，也能填任意接收 JSON 的地址；邮件支持 QQ / 163 / 企业邮箱。需要服务器能连外网。</p>
+    <p class="sub-t" style="margin-bottom:10px">每天早上把要处理的事推给老板、财务或仓管。${twN ? '群机器人支持 Slack、Discord、Google Chat，也能填任意接收 JSON 的地址；邮件支持 Gmail、Outlook 或公司邮箱。' : '群机器人支持企业微信、钉钉、飞书，也能填任意接收 JSON 的地址；邮件支持 QQ / 163 / 企业邮箱。'}需要服务器能连外网。</p>
     <div class="form-grid">
       <label class="field"><span>每天推送时间</span><input type="time" id="nfTime" value="${esc(nf.time || '08:30')}"></label>
       <label class="field"><span>应收逾期天数</span><input type="number" id="nfOd" min="1" max="365" value="${esc(nf.overdueDays || 30)}"></label>
@@ -21024,15 +21026,15 @@ function notifyCard(st) {
         <div class="sub-t" style="width:100%;padding-top:4px">经营日报含：今日销售额、毛利和毛利率、热销商品前 5、今日收款、待收款、缺货商品数；证照到期会提前 60 天提醒商品注册证 / 备案号</div>
       </div></div>
     </div>
-    <div class="setting-row" style="margin-top:10px"><div class="sr-group"><b>群机器人（Webhook）</b><small>企业微信 / 钉钉 / 飞书群机器人，或任意接收 JSON 的地址</small></div><label class="chk"><input type="checkbox" id="nfWhOn" ${wh.enabled ? 'checked' : ''}>启用</label></div>
-    <input id="nfUrl" class="select" style="width:100%;height:36px" value="${esc(wh.url || '')}" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
-    <div class="setting-row" style="margin-top:14px"><div class="sr-group"><b>邮件</b><small>QQ 邮箱：smtp.qq.com，端口 465，密码填「授权码」；收件人多个用逗号分隔</small></div><label class="chk"><input type="checkbox" id="nfMailOn" ${ml.enabled ? 'checked' : ''}>启用</label></div>
+    <div class="setting-row" style="margin-top:10px"><div class="sr-group"><b>群机器人（Webhook）</b><small>${twN ? 'Slack / Discord / Google Chat 的 Webhook 网址，或任意接收 JSON 的地址' : '企业微信 / 钉钉 / 飞书群机器人，或任意接收 JSON 的地址'}</small></div><label class="chk"><input type="checkbox" id="nfWhOn" ${wh.enabled ? 'checked' : ''}>启用</label></div>
+    <input id="nfUrl" class="select" style="width:100%;height:36px" value="${esc(wh.url || '')}" placeholder="${twN ? 'https://hooks.slack.com/services/...' : 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...'}">
+    <div class="setting-row" style="margin-top:14px"><div class="sr-group"><b>邮件</b><small>${twN ? 'Gmail：smtp.gmail.com，端口 465，密码填「应用程序密码」；收件人多个用逗号分隔' : 'QQ 邮箱：smtp.qq.com，端口 465，密码填「授权码」；收件人多个用逗号分隔'}</small></div><label class="chk"><input type="checkbox" id="nfMailOn" ${ml.enabled ? 'checked' : ''}>启用</label></div>
     <div class="form-grid">
-      <label class="field"><span>SMTP 服务器</span><input id="nfHost" value="${esc(ml.host || '')}" placeholder="smtp.qq.com"></label>
+      <label class="field"><span>SMTP 服务器</span><input id="nfHost" value="${esc(ml.host || '')}" placeholder="${twN ? 'smtp.gmail.com' : 'smtp.qq.com'}"></label>
       <label class="field"><span>端口（SSL）</span><input type="number" id="nfPort" value="${esc(ml.port || 465)}"></label>
-      <label class="field"><span>邮箱账号</span><input id="nfUser" value="${esc(ml.user || '')}" placeholder="you@qq.com"></label>
-      <label class="field"><span>授权码${ml.hasPass ? '（已保存，留空不修改）' : ''}</span><input id="nfPass" type="password" autocomplete="new-password" placeholder="${ml.hasPass ? '已保存' : 'QQ 邮箱授权码'}"></label>
-      <label class="field"><span>发件邮箱</span><input id="nfFrom" value="${esc(ml.from || ml.user || '')}" placeholder="you@qq.com"></label>
+      <label class="field"><span>邮箱账号</span><input id="nfUser" value="${esc(ml.user || '')}" placeholder="${twN ? 'you@gmail.com' : 'you@qq.com'}"></label>
+      <label class="field"><span>${twN ? '应用程序密码' : '授权码'}${ml.hasPass ? '（已保存，留空不修改）' : ''}</span><input id="nfPass" type="password" autocomplete="new-password" placeholder="${ml.hasPass ? '已保存' : (twN ? 'Gmail 应用程序密码' : 'QQ 邮箱授权码')}"></label>
+      <label class="field"><span>发件邮箱</span><input id="nfFrom" value="${esc(ml.from || ml.user || '')}" placeholder="${twN ? 'you@gmail.com' : 'you@qq.com'}"></label>
       <label class="field"><span>收件人（逗号分隔）</span><input id="nfTo" value="${esc(ml.to || '')}" placeholder="boss@company.com"></label>
     </div>
     <div class="setting-row" style="margin-top:14px"><div class="sr-group"><b>Telegram</b><small>在 Telegram 找 @BotFather 建立机器人取得 Token；对机器人按「开始」或传一则消息（群组：把机器人加进群并发言），再按「自动设置」</small></div><label class="chk"><input type="checkbox" id="nfTgOn" ${tg.enabled ? 'checked' : ''}>启用</label></div>
@@ -21047,7 +21049,7 @@ function notifyCard(st) {
       <label class="field"><span>接收对象 ID（可留空）</span><input id="nfLineTo" value="${esc(ln.to || '')}" placeholder="留空 = 所有好友；或 U / C / R 开头的 ID"></label>
       <div class="field span2 sub-t" id="nfLineInfo"></div>
     </div>
-    <div class="tip-line" style="margin-top:10px">短信通道需要短信服务商账号（签名和模板要审核），下一步单独接入；现在先用群机器人和邮件，完全免费。</div>
+    ${twN ? '' : '<div class="tip-line" style="margin-top:10px">短信通道需要短信服务商账号（签名和模板要审核），下一步单独接入；现在先用群机器人和邮件，完全免费。</div>'}
     <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center">
       <label class="chk" style="margin-right:auto"><input type="checkbox" id="nfOn" ${nf.enabled ? 'checked' : ''}>开启每日推送</label>
       <label class="chk" style="margin-right:auto"><input type="checkbox" id="nfSkip" ${nf.skipEmpty !== false ? 'checked' : ''}>没有内容时不推送</label>
