@@ -11998,7 +11998,10 @@ function relabelCurrencyIn(o, from, to) {
   // Built-in finance / expense categories and customer levels go the other way: stored once, translated on display.
   const canon = (col, o) => {
     let n = 0; const set = (x, k, v) => { if (x && x[k] && x[k] !== v) { x[k] = v; n++; } };
-    if (col === 'finance' && o.category && !effectiveFinCats(o.type).includes(o.category)) set(o, 'category', canonFinCat(o.category));
+    if (col === 'finance' && o.category && !effectiveFinCats(o.type).includes(o.category)) {
+      const c = canonFinCat(o.category);
+      if (!AUTO_CATS.includes(c)) set(o, 'category', c);  // a hand-typed document category stays a manual entry
+    }
     if (col === 'expenses') for (const l of o.lines || []) if (l && l.category) set(l, 'category', canonWord(EXP_CATS, l.category));
     if (col === 'customers' && o.level) set(o, 'level', canonWord(LEVELS, o.level));
     return n;
@@ -22457,7 +22460,7 @@ const DEMO_BLOCK = [/^PUT \/api\/login-guard$/,/^PUT \/api\/brand$/,/^POST \/api
   /^POST \/api\/ship\/(eorder|track-all)$/, /^POST \/api\/shipments\/[^/]+\/(track|cancel-eorder)$/, /^POST \/api\/(restore|clear)$/,
   /^(PUT|DELETE) \/api\/products\/[^/]+\/image$/, /^POST \/api\/expenses\/[^/]+\/images$/, /^\/api\/cloud\//, /^(POST|PUT) \/api\/offsite-backups(\/|$)/, /^POST \/api\/archive(\/|$)/];  // 商品图片：公开演示里不让传图，免得有人传不合适的图片给别的访客看
 // 在线演示跑在本机 Caddy 后面：只有来自本机的连接才信任 X-Forwarded-For，否则所有访客都是 127.0.0.1，一人输错密码会锁住所有人
-businessExtras=AGRI.create({route,get,list,put,del,tx,fail,uid,str,today,audit,gap,db,RAW,getMeta,setMeta,settings:()=>getMeta('settings',{}),visibleData,canSeeContract,canEditContract:(ctx,o)=>canSeeContract(o,ctx)&&(['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p))),canEditTemplates:ctx=>['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p)),canSeeCustomer,financeAccess:(ctx,o,write)=>financeAttachment({...ctx,params:{...ctx.params,id:o.id}},write),parseUpload:parseDocFileUpload,approveStockDoc,payGrainDoc,maskGrainDoc,unitQty,nextNo,orderTotal,saveContract,saveStockDoc,maskStockDoc,createFarmLog});
+businessExtras=AGRI.create({canonLevel:x=>canonWord(LEVELS,x),route,get,list,put,del,tx,fail,uid,str,today,audit,gap,db,RAW,getMeta,setMeta,settings:()=>getMeta('settings',{}),visibleData,canSeeContract,canEditContract:(ctx,o)=>canSeeContract(o,ctx)&&(['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p))),canEditTemplates:ctx=>['sales','purchase','grain.contract','finance'].some(p=>ctx.perms.has(p)),canSeeCustomer,financeAccess:(ctx,o,write)=>financeAttachment({...ctx,params:{...ctx.params,id:o.id}},write),parseUpload:parseDocFileUpload,approveStockDoc,payGrainDoc,maskGrainDoc,unitQty,nextNo,orderTotal,saveContract,saveStockDoc,maskStockDoc,createFarmLog});
 ecommerceAnalytics = EA.create({ db, route, tx, fail, uid, str, audit, getMeta, setMeta, settings: () => getMeta('settings', {}) });
 function clientIp(req) {
   // Fork: as a portal child the real IP arrives via x-xerp-client-ip (already resolved by the portal).
