@@ -47,7 +47,7 @@ test('existing request editor submits source line IDs through the new sales endp
 });
 test('shortage allocation counts reserved pending stock once and uses a base-unit pool across duplicate product lines',()=>{
  const p={id:'p',unit:'个'},sale={id:'s',status:'待发货',items:[{productId:'p',lineId:'a'},{productId:'p',lineId:'b'}]},doc={wh:'w',dir:'out',status:'待审核',srcOrderKind:'sales',srcOrderId:'other',items:[{productId:'p',qty:4}]};
- const ctx={pmBusinessAccess(){},uxSaleVisible:()=>true,get:(col,id)=>col==='warehouses'?{id}:p,list:()=>[doc],fail:(s)=>{throw Error(s);},orderLineRemaining:()=>[4,4],whQty:()=>10,round4:n=>Math.round(n*1e4)/1e4,sum:(xs,fn)=>xs.reduce((a,x)=>a+fn(x),0),openApi:{fulfillmentPolicy:()=>null,reserved:(_p,_w,owner)=>owner?.id==='other'?0:4}};
+ const ctx={pmBusinessAccess(){},assertStoreAllowed(){},uxSaleVisible:()=>true,get:(col,id)=>col==='warehouses'?{id}:p,list:()=>[doc],fail:(s)=>{throw Error(s);},orderLineRemaining:()=>[4,4],whQty:()=>10,round4:n=>Math.round(n*1e4)/1e4,sum:(xs,fn)=>xs.reduce((a,x)=>a+fn(x),0),openApi:{fulfillmentPolicy:()=>null,reserved:(_p,_w,owner)=>owner?.id==='other'?0:4}};
  vm.createContext(ctx);vm.runInContext(fn(server,'salesShortageDemand','createShipments'),ctx);
  const items=ctx.salesShortageDemand({perms:new Set(['sales'])},sale,'w');assert.equal(items.length,1);assert.equal(items[0].sourceLineId,'b');assert.equal(items[0].qty,2);
 });

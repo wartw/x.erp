@@ -1908,8 +1908,8 @@ function saveEntity(ctx, col, id, noTx = false) {
           if (!/^\d{15}$|^\d{17}[\dX]$/i.test(rawId)) fail('身份证号格式不正确，应为 15 位或 18 位（海外员工请先切换国籍/地区）');
           r.idCard = rawId.toUpperCase();
         } else if (nat === '台湾' || nat === '\u53f0\u7063') {
-          // Fork: Taiwan national ID, one letter + 9 digits with its check digit.
-          if (!twNationalIdOk(rawId)) fail(twD('身份证字号格式不正确，应为 1 个英文字母加 9 位数字（外籍员工请先切换国籍/地区）'));
+          // Fork: Taiwan national ID, one letter + 9 digits with its check digit; an unchanged stored value is not re-checked.
+          if (!twNationalIdOk(rawId) && !(rec && String(rec.idCard || '').trim().toUpperCase() === rawId.toUpperCase())) fail(twD('身份证字号格式不正确，应为 1 个英文字母加 9 位数字（外籍员工请先切换国籍/地区）'));
           r.idCard = rawId.toUpperCase();
         } else {
           if (!/^[A-Za-z0-9\-\s]{4,32}$/.test(rawId)) fail('证件号格式不正确（支持 4～32 位字母、数字、连字符或空格）');
@@ -5633,6 +5633,7 @@ function registerSalesDispatch(ctx, saleId, docId, raw) {
   const sale = get('sales', saleId) || fail('销售单不存在', 404);
   const doc = get('stockDocs', docId) || fail('请选择关联出库单');
   pmBusinessAccess(ctx, sale); pmBusinessAccess(ctx, doc);
+  assertStoreAllowed(ctx, sale.storeId || sale.wh, '销售单');  // fork: store scope on both the seller and the warehouse path
   const seller = ctx.perms.has('sales') && uxSaleVisible(ctx, sale);
   const warehouse = ctx.perms.has('inv.out') && (doc.creatorId === ctx.user.id || ctx.perms.has('inv.others'));
   if (!seller && !warehouse) fail('无权登记该销售单的快递单号', 403);
@@ -5677,6 +5678,7 @@ function salesDispatchSummary(ctx,sale,index=dispatchIndex()){
 }
 function salesShortageDemand(ctx, sale, warehouseId, covered = {}) {
   pmBusinessAccess(ctx, sale);
+  assertStoreAllowed(ctx, sale.storeId || sale.wh, '销售单');  // fork: also on the warehouse (inv.out) path
   if (ctx.salesRequestSource!==sale.id && !(ctx.perms.has('sales') && uxSaleVisible(ctx,sale)) && !(ctx.perms.has('inv.out') && sale.status==='待发货')) fail('无权查看该销售单缺货',403);
   if (!['待审核','待发货'].includes(sale.status) || sale.earlyClosed || openApi?.fulfillmentPolicy(sale)?.frozen) fail('该销售单不能生成缺货申请',409);
   const wh=get('warehouses',warehouseId)||fail('请选择需求仓库');
@@ -16120,6 +16122,7 @@ route('POST','/api/orders/sales/:id/dispatch',ctx=>tx(()=>registerSalesDispatch(
 // is left for the user to pick. Returns prefill data only, it does not create an order.
 route('GET','/api/orders/sales/:id/purchase-prefill',ctx=>{
   const o=get('sales',ctx.params.id)||fail('销售单不存在',404);
+  assertStoreAllowed(ctx,o.storeId||o.wh,'销售单');  // fork: other stores' orders stay hidden
   if(!allParties(ctx)&&!isOwnOrder(o,ctx)&&!canSeeCustomer(get('customers',o.customerId),ctx))fail('只能操作自己负责的单据',403);
   const items=(o.items||[]).filter(i=>i.productId).map(i=>{const p=get('products',i.productId)||{};return {productId:i.productId,sourceSalesLineId:i.lineId,name:p.name||'',unit:p.unit||i.unit||DEF_UNIT,qty:i.rate?(i.uqty??i.qty):i.qty,price:i.cost!=null?i.cost:(p.cost||0),note:str(i.note||'',500)};});
   const remark='来源销售单 '+o.no+(o.remark?('；'+o.remark):'');
@@ -23816,6 +23819,8 @@ function uxCleanMaster(ctx, col, record, previous) {
   }
 }
 function uxSaleVisible(ctx,o) {
+  // Fork: a store-scoped user sees only orders of their stores, the same rule as the order list.
+  const sc = userStoreScope(ctx); if (o && sc && !sc.has(o.storeId || o.wh)) return false;
   return !!o && pmBusinessVisible(ctx,o) && (ctx.user.role==='admin'||allParties(ctx)||isOwnOrder(o,ctx)||canSeeCustomer(get('customers',o.customerId),ctx));
 }
 function uxQuoteVisible(ctx,o) { return uxSaleVisible(ctx,{...o,customerId:o.customerId}); }

@@ -861,7 +861,7 @@ exports.createGapFeatures = function (d) {
     const ship=d.orderAction({...ctx,body:{...(b.fulfillment||{}),shipKey:b.idempotencyKey}},'sales',full.id,'ship',true);
     audit(ctx,'保存并发货',full.no);return ship;
   }),{perm:'sales'});
-  function salesRecord(ctx,id){const o=get('sales',id)||fail('订单不存在',404);if(!d.businessVisible(ctx,o)||!d.customerVisible(ctx,o))fail('无权查看订单',403);return o;}
+  function salesRecord(ctx,id){const o=get('sales',id)||fail('订单不存在',404),sc=d.userStoreScope?d.userStoreScope(ctx):null;if(sc&&!sc.has(o.storeId||o.wh))fail('无权查看订单',403);if(!d.businessVisible(ctx,o)||!d.customerVisible(ctx,o))fail('无权查看订单',403);return o;}
   function contractPreview(ctx,id){
     const o=salesRecord(ctx,id);if(o.status==='已作废')fail('作废订单不能生成合同');
     const customer=get('customers',o.customerId)||fail('客户不存在'),tpl=ctx.body.tplId?get('contractTpls',ctx.body.tplId)||fail('模板不存在'):null;
