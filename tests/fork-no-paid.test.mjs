@@ -33,6 +33,11 @@ test('no upstream author endpoints: feedback, donation and update source point o
   assert.doesNotMatch(android, /zhaoyoucai\.xyz/);
   assert.match(android, /UPDATE_REPO = "wartw\/x\.erp"/);
   assert.match(android, /url\.startsWith\(UPDATE_PKG_PREFIX\)/);
+  // fork: the 行動版 app (android-mobile, upstream 3.1.0) follows the same rule.
+  const mobile = fs.readFileSync(new URL('../android-mobile/src/com/xerp/mobile/MainActivity.java', import.meta.url), 'utf8');
+  assert.doesNotMatch(mobile, /zhaoyoucai\.xyz/);
+  assert.match(mobile, /UPDATE_REPO = "wartw\/x\.erp"/);
+  assert.match(mobile, /url\.startsWith\(UPDATE_PKG_PREFIX\)/);
   const manifest = JSON.parse(fs.readFileSync(new URL('../updates.json', import.meta.url), 'utf8'));
   for (const p of Object.values(manifest.packages)) {
     for (const u of [p.url, ...(p.offline || [])].filter(Boolean)) assert.ok(u.startsWith('https://github.com/wartw/x.erp/releases/download/'), u);

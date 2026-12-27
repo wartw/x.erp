@@ -79,7 +79,7 @@ after(async () => { await stop(); db?.close(); fs.rmSync(TMP, {recursive:true, f
 test('无激活直接可用：未登录仍为 401，启用模块即可查看生产订单', async () => {
   await rejected(401, 'GET', '/api/production-orders', undefined, null);
   const response = await ok('GET', '/api/data');
-  assert.ok(!response.settings.features.includes('production'));
+  assert.ok(!(response.settings.features || []).includes('production'));  // fork: no feature activation at all
   assert.equal(response.meta.modules.production, '生产制造');
   assert.equal(db.prepare("SELECT value FROM meta WHERE key='features'").get(), undefined);
   assert.deepEqual(await ok('GET', '/api/production-orders'), []);
@@ -95,7 +95,7 @@ test('普通用户无需激活：有正常权限可建单、领料、完工并�
   assert.ok((await data(token)).productionOrders.some(x => x.id === o.id));
   o = await issue(o, {}, token); assert.equal(o.status, '生产中');
   o = await complete(o, {}, token); assert.equal(o.status, '已完成');
-  assert.ok(!(await ok('GET', '/api/data', undefined, token)).settings.features.includes('production'));
+  assert.ok(!((await ok('GET', '/api/data', undefined, token)).settings.features || []).includes('production'));
   assert.equal(db.prepare("SELECT value FROM meta WHERE key='features'").get(), undefined);
 });
 
@@ -343,7 +343,7 @@ test('备份/恢复包含订单与幂等记录，恢复后重试不会重复创�
 
 test('服务重启后无需激活，订单、幂等仍有效', async () => {
   await stop(); await start();
-  assert.ok(!(await ok('GET', '/api/data')).settings.features.includes('production'));
+  assert.ok(!((await ok('GET', '/api/data')).settings.features || []).includes('production'));
   const before = snapshot(); assert.equal((await ok('POST', '/api/production-orders', mainBody)).id, mainOrder.id); assert.deepEqual(snapshot(), before);
 });
 

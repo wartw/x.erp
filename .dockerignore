@@ -20,5 +20,8 @@
 !src/auth-policy.js
 !src/client-ip.js
 !src/social-login.js
+!src/public-image-sanitize.js
+!src/qr-svg.js
+!src/xlsx-cell-patch.js
 !src/index.html
 !src/vendor/

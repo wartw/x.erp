@@ -14,7 +14,7 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CATALOG = path.join(ROOT, 'tools', 'android-zh-TW.json');
 export const KEEP = new Set(['盘点中', '在库', '示例']);
-const APPS = ['android', 'android-scanner'];
+const APPS = ['android', 'android-scanner', 'android-mobile'];
 const HAN = /[一-鿿]+/g;
 const LITERAL = /"((?:[^"\\\n]|\\.)*)"/g;
 

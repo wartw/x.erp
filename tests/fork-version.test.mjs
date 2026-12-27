@@ -20,7 +20,7 @@ test('version is identical in server, UI, fnOS manifest and both Android manifes
 });
 
 test('versionCode formula is the four-part one everywhere', () => {
-  for (const f of ['android/build-android.ps1', 'android-scanner/build-scanner.ps1'])
+  for (const f of ['android/build-android.ps1', 'android-scanner/build-scanner.ps1', 'android-mobile/build-mobile.ps1'])
     assert.match(read(f), /\$VersionCode = \$v\[0\] \* 1000000 \+ \$v\[1\] \* 10000 \+ \$v\[2\] \* 100 \+ \$\(if \(\$v\.Count -gt 3\) \{ \$v\[3\] \} else \{ 0 \}\)/, f);
   assert.match(read('tools/updates.mjs'), /\(vp\[0\] \|\| 0\) \* 1000000 \+ \(vp\[1\] \|\| 0\) \* 10000 \+ \(vp\[2\] \|\| 0\) \* 100 \+ \(vp\[3\] \|\| 0\)/);
   assert.ok(code('2.21.5') < code('2.21.5.1') && code('2.21.5.1') < code('2.21.6') && 22105 < code('2.21.5.1'), 'revisions sort between upstream releases; old codes upgrade');
@@ -36,6 +36,8 @@ test('update comparison handles the fourth part (server, fnpack, Android)', () =
   assert.ok(cmpVer('2.21.5.1', '2.21.5.2') < 0);
   assert.match(read('tools/fnpack.mjs'), /i < Math\.max\(x\.length, y\.length, 3\)/);
   assert.match(read('android/src/com/xerp/client/MainActivity.java'), /i < Math\.max\(Math\.max\(x\.length, y\.length\), 3\)/);
+  assert.match(read('android-mobile/src/com/xerp/mobile/MainActivity.java'), /i < Math\.max\(Math\.max\(x\.length, y\.length\), 3\)/);
+  assert.match(read('android-mobile/build-mobile.sh'), /v\[0\]\*1000000\+v\[1\]\*10000\+v\[2\]\*100\+v\[3\]/);
 });
 
 test('update check accepts the four-part versions of this fork', async t => {
