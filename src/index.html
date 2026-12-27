@@ -11256,12 +11256,18 @@ function ecommerceSchema() {
   return {head,optional:['付款状态','币种','外部店铺ID','图片链接'],perLine:['外部订单号','明细标识','数量','单价'],
     perOrder:['订单状态','付款时间','订单实付金额','收货人','手机号','详细地址','售后状态'],sku:['商家SKU','外部SKU']};
 }
+// fork: Taiwan sample buyer/address in the generic import template (數字與縣市為示範，非真實資料).
+function ecSampleBuyer() {
+  return (typeof db === 'object' && db && db.settings && db.settings.dataTw)
+    ? [(typeof sampleText === 'function' ? sampleText('王小明') : '王小明'), '0912345678', '\u53f0\u5317\u5e02', '\u53f0\u5317\u5e02', '\u4fe1\u7fa9\u5340', '\u7bc4\u4f8b\u8def 100 \u865f']
+    : ['张三', '13800000000', '浙江省', '杭州市', '西湖区', '示例路1号'];
+}
 function ecommerceTemplateRows() {
   const head=[...ecommerceSchema().head,'图片链接'];
   const common = ['待发货', today() + ' 10:00:00'];
   return [head,
-    ['123456789012345678', '123456789012345679', ...common, 'A1001', '', '示例商品A', '500ml', 2, '个', 50, 0, 5, 8, 123, '张三', '13800000000', '浙江省', '杭州市', '西湖区', '示例路1号', '工作日送达', '', '无售后',''],
-    ['123456789012345678', '123456789012345680', ...common, 'A1002', '', '示例商品B', '', 1, '个', 20, 0, 5, 8, 123, '张三', '13800000000', '浙江省', '杭州市', '西湖区', '示例路1号', '工作日送达', '', '无售后','']];
+    ['123456789012345678', '123456789012345679', ...common, 'A1001', '', '示例商品A', '500ml', 2, '个', 50, 0, 5, 8, 123, ...ecSampleBuyer(), '工作日送达', '', '无售后',''],
+    ['123456789012345678', '123456789012345680', ...common, 'A1002', '', '示例商品B', '', 1, '个', 20, 0, 5, 8, 123, ...ecSampleBuyer(), '工作日送达', '', '无售后','']];
 }
 async function ecommerceTemplate() {
   const name = ecommercePlatform($('#ecPlatform')?.value || 'taobao'), rows = ecommerceTemplateRows();
