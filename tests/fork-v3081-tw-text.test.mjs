@@ -58,6 +58,36 @@ test('department names, categories and customer levels are unified once, with a 
   });
   assert.equal(fs.readdirSync(path.join(dir, 'backups')).filter(f => f.startsWith('pre-dept-names-')).length, 1);
 });
+test('unifying the wording does not reopen ledger vouchers, and an older backup is unified on restore', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-tw-')), port = 37000 + process.pid % 900; t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let k = 0, book, before, old; const key = () => 'ledger-key-000000-' + (++k);
+  const list = async ok => (await ok('GET', `/api/accounting/books/${book.id}/vouchers`)).map(v => [v.id, v.status, v.lines.map(l => [l.subjectCode, l.debitCents, l.creditCents])]).sort();
+  const gen = ok => ok('POST', `/api/accounting/books/${book.id}/generate`, { idempotencyKey: key() });
+  await run(dir, port, async ok => {
+    book = await ok('POST', '/api/accounting/books', { idempotencyKey: key(), code: 'M1', name: '主帳', startDate: '2026-12-01', independentReview: false });
+    await ok('POST', `/api/accounting/books/${book.id}/periods`, { idempotencyKey: key(), start: '2026-12-01', end: '2026-12-31' });
+    book = await ok('PUT', `/api/accounting/books/${book.id}`, { idempotencyKey: key(), version: book.version, categoryMap: { 工資: '6001' } });
+  });
+  // The state an earlier version left behind: Traditional categories, and events hashed with them.
+  const db = new DatabaseSync(path.join(dir, 'erp.db')), put = db.prepare('INSERT INTO docs(col,id,data) VALUES(?,?,?)');
+  put.run('finance', 'f1', JSON.stringify({ id: 'f1', type: 'expense', category: '工資', amount: 100, date: '2026-12-20', method: '现金', account: 'cash' })); put.run('employees', 'e1', JSON.stringify({ id: 'e1', name: '甲', dept: '销售部', status: '在职' })); db.close();
+  await run(dir, port, async ok => {  // already unified once, so this start leaves the rows alone
+    assert.equal((await gen(ok)).created, 1); const v = (await ok('GET', `/api/accounting/books/${book.id}/vouchers`))[0];
+    assert.ok(v.lines.some(l => l.subjectCode === '6001'), JSON.stringify(v.lines));
+    await ok('POST', `/api/accounting/vouchers/${v.id}/actions/approve`, { idempotencyKey: key(), version: v.version });
+    before = await list(ok); old = await ok('GET', '/api/backup');
+  });
+  const again = new DatabaseSync(path.join(dir, 'erp.db')); again.prepare("DELETE FROM meta WHERE key='deptNames'").run(); again.close();
+  await run(dir, port, async ok => {
+    assert.equal((await ok('GET', '/api/data')).data.finance[0].category, '工资');
+    assert.equal((await gen(ok)).created, 0); assert.deepEqual(await list(ok), before, 'the approved voucher stays');
+    await ok('POST', '/api/finance', { type: 'expense', category: '工資', amount: 7, date: '2026-12-21', method: '现金' }); await gen(ok);
+    assert.ok((await ok('GET', `/api/accounting/books/${book.id}/vouchers`)).some(v => v.lines.some(l => l.subjectCode === '6001' && l.debitCents === 700)), 'the category mapping still applies');
+    await ok('POST', '/api/restore', old); const { data } = await ok('GET', '/api/data');
+    assert.equal(data.finance[0].category, '工资'); assert.equal(data.employees.find(e => e.id === 'e1').dept, '銷售部');
+    assert.equal((await gen(ok)).created, 0); assert.deepEqual(await list(ok), before);
+  });
+});
 test('Excel files with pictures are written in Traditional', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xerp-tw-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   await run(dir, 39900 + process.pid % 90, async (ok, raw) => {

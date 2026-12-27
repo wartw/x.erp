@@ -183,6 +183,16 @@ exports.createAccounting = function(d) {
     if(col==='partyPayments')return {currency:o.currency||(o.partyType==='customer'?fx.sales(settings()):BASE()),col,id:o.id,date:o.date,active:true,partyType:o.partyType,partyId:o.partyId,amount:(o.appliedOrders|| (o.appliedOrderId?[{amount:o.amount}]:[])).reduce((a,x)=>a+x.amount,0)};
     if(col==='acctTransfers')return {col,id:o.id,date:o.date,active:true,from:o.from,to:o.to,amount:o.amount};
   }
+  // Fork: the upgrade unifies the wording of built-in categories. A record that only changed that way is not a changed
+  // source, so approved and posted vouchers stay as they are, and category mappings match either wording.
+  const cat=x=>d.canonCat?d.canonCat(x):x;
+  function priorWords(s,p){
+    const w=(now,was)=>was!==undefined&&now!==was&&cat(now)===cat(was)?was:now;
+    if(s.col==='finance')return {...s,category:w(s.category,p.category)};
+    if(s.col==='expenses'&&Array.isArray(s.lines)&&Array.isArray(p.lines))return {...s,lines:s.lines.map((l,i)=>l&&p.lines[i]?{...l,category:w(l.category,p.lines[i].category)}:l)};
+    return s;
+  }
+  const mappedSubject=(book,name)=>{const map=book.categoryMap||{};return map[name]??map[Object.keys(map).find(k=>cat(k)===cat(name))];};
   function capture(col,o,latest){
     if(!kinds.includes(col)||d.restoring()||!list('glBooks').length)return;
     // Ordinary stock logs already have stockDocs events. Only standalone adjustments originate here.
@@ -191,6 +201,7 @@ exports.createAccounting = function(d) {
     const sourceKey=col+':'+o.id,prior=latest?latest.get(sourceKey):list('glEvents').filter(e=>e.sourceKey===sourceKey).sort((a,b)=>b.revision-a.revision)[0];
     const digest=hash(s);
     if(prior?.hash===digest||!prior&&!s.active)return;
+    if(prior?.snapshot&&['finance','expenses'].includes(col)&&hash(priorWords(s,prior.snapshot))===prior.hash)return;
     // Lock currency and rate at the business event, outside the revision hash.
     const parent=col==='stockDocs'&&o.srcOrderKind==='salesReturn'?get('salesReturns',o.srcOrderId):s.order;
     const salesDoc=col==='stockDocs'&&['sales','salesReturn'].includes(o.srcOrderKind);
@@ -270,7 +281,7 @@ exports.createAccounting = function(d) {
       bookRow('bank',incoming?amount:0,incoming?0:amount,{accountId:s.account},bank(s.account));
       // Party-payment cash and its allocation are separate facts, even when collected against an order.
       let role=['农产品收购','外协加工费'].includes(s.category)?'payable':s.category==='销售定金'?'preReceipt':s.partyType==='customer'?'preReceipt':s.partyType==='supplier'?'prepay':s.category==='销售收款'?'receivable':s.category==='销售退款'?'receivable':s.category==='采购付款'?'payable':s.category==='采购退款'?'payable':s.exp?'otherPayable':s.category==='备用金发放'?'advance':incoming?'revenue':'expense';
-      bookRow(role,incoming?0:amount,incoming?amount:0,aux,book.categoryMap[s.category]);
+      bookRow(role,incoming?0:amount,incoming?amount:0,aux,mappedSubject(book,s.category));
     }else if(s.col==='expenses'){
       const amount=m.cents(s.amount);row('expense',amount,0);row('otherPayable',0,amount);
     }else if(s.col==='partyPayments'){
