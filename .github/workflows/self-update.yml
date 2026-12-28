@@ -22,19 +22,19 @@ jobs:
       - name: 容器內一鍵更新、失敗退回
         run: |
           set -euo pipefail
-          docker run -d --name x --restart unless-stopped -p 8686:8686 -v xdata:/data -v "$RUNNER_TEMP/pkg:/pkg:ro" -e XERP_ADMIN_PASSWORD=ci-pass-123 \
+          docker run -d --name xerp-su --restart unless-stopped -p 8686:8686 -v xdata:/data -v "$RUNNER_TEMP/pkg:/pkg:ro" -e XERP_ADMIN_PASSWORD=ci-pass-123 \
             -e XERP_UPDATE_ALLOW_LOCAL=1 -e XERP_UPDATE_URL=http://127.0.0.1:8799/updates.json xerp:test
-          docker exec -d x node /pkg/serve.mjs /pkg
-          node tests/self-update-drive.mjs run http://127.0.0.1:8686 ci-pass-123 || { docker logs x; exit 1; }
-          test "$(docker inspect -f '{{.RestartCount}}' x)" = 0
+          docker exec -d xerp-su node /pkg/serve.mjs /pkg
+          node tests/self-update-drive.mjs run http://127.0.0.1:8686 ci-pass-123 || { docker logs xerp-su; exit 1; }
+          test "$(docker inspect -f '{{.RestartCount}}' xerp-su)" = 0
       - name: 重啟與重建容器後仍是新版；停止時間正常
         run: |
           set -euo pipefail
-          s=$(date +%s); docker stop x; e=$(date +%s); echo "stop took $((e-s))s"; test $((e-s)) -lt 9
-          docker rm x; docker run -d --name x -p 8686:8686 -v xdata:/data xerp:test
+          s=$(date +%s); docker stop xerp-su; e=$(date +%s); echo "stop took $((e-s))s"; test $((e-s)) -lt 9
+          docker rm xerp-su; docker run -d --name xerp-su -p 8686:8686 -v xdata:/data xerp:test
           for i in $(seq 60); do curl -sf http://127.0.0.1:8686/api/ping && break; sleep 1; done
-          curl -sf http://127.0.0.1:8686/api/ping | grep -q '"version":"99.0.0.1"' || { docker logs x; exit 1; }
-          docker logs x | tail -20
+          curl -sf http://127.0.0.1:8686/api/ping | grep -q '"version":"99.0.0.1"' || { docker logs xerp-su; exit 1; }
+          docker logs xerp-su | tail -20
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
