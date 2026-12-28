@@ -21849,7 +21849,7 @@ function pageReports() {
   const storeCompareHtml = whs().length > 1 ? (() => {
     const allS = validSales().filter(dateIn).filter(o => months.includes(monthKey(o.date)) && (!personal || isMyRptOrder(o)));
     const allSR = (db.salesReturns || []).filter(dateIn).filter(o => o.status !== '已作废' && months.includes(monthKey(o.date)) && (!personal || isMyRptOrder(o)));
-    return `<div class="card mb"><div class="card-head"><h3>多门店 / 仓库经营对比</h3></div><div class="card-body"><div class="table-wrap"><table class="tbl compact"><thead><tr><th>门店 / 仓库</th><th class="num">销售单数</th><th class="num">销售额</th><th class="num">退货额</th><th class="num">净销售额</th><th class="num">已收款</th><th class="num">当前库存数</th>${showGp ? '<th class="num">库存货值(${typeof baseCurrency === 'function' ? baseCurrency() : 'CNY'})</th>' : ''}</tr></thead><tbody>${whs().map(w => {
+    return `<div class="card mb"><div class="card-head"><h3>多门店 / 仓库经营对比</h3></div><div class="card-body"><div class="table-wrap"><table class="tbl compact"><thead><tr><th>门店 / 仓库</th><th class="num">销售单数</th><th class="num">销售额</th><th class="num">退货额</th><th class="num">净销售额</th><th class="num">已收款</th><th class="num">当前库存数</th>${showGp ? '<th class="num">库存货值(' + (typeof baseCurrency === 'function' ? baseCurrency() : 'CNY') + ')</th>' : ''}</tr></thead><tbody>${whs().map(w => {
       const ws = allS.filter(o => (o.storeId || o.wh) === w.id), wsr = allSR.filter(o => (o.storeId || o.wh) === w.id);
       const sAmt = sum(ws, o => { const r = rptTryConv(orderTotal(o), currencyFor('sales', o), sCur, o); return r.ok ? r.val : 0; });
       const rAmt = sum(wsr, o => { const r = rptTryConv(orderTotal(o), currencyFor('salesReturn', o), sCur, o); return r.ok ? r.val : 0; });
