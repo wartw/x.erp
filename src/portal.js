@@ -85,6 +85,7 @@ const userByName = name => reg.prepare('SELECT * FROM users WHERE username = ?')
 if (process.argv.includes('--base-currency')) process.env.XERP_BASE_CURRENCY = process.argv[process.argv.indexOf('--base-currency') + 1] || '';
 // Fork: --data-locale zh-TW (Traditional names for system-written data) reaches the company servers the same way.
 if (process.argv.includes('--data-locale')) process.env.XERP_DATA_LOCALE = process.argv[process.argv.indexOf('--data-locale') + 1] || '';
+const LINK_GONE = process.env.XERP_DATA_LOCALE === 'zh-TW' ? '\u9023\u7d50\u4e0d\u5b58\u5728\u6216\u5df2\u505c\u7528' : '链接不存在或账套已停用';  // read by customers
 const ADMIN_ROLE_NAME = process.env.XERP_DATA_LOCALE === 'zh-TW' ? '\u7ba1\u7406\u54e1' : '\u7ba1\u7406\u5458';
 const AUTHF = require('./auth-factors');
 const AUTHPOL = require('./auth-policy');  // Fork: when a second factor is required at sign-in.
@@ -1132,7 +1133,7 @@ const server = http.createServer(async (req, res) => {
       const kind = mPubShort[1], cCode = decodeURIComponent(mPubShort[2]), tok = mPubShort[3], rest = mPubShort[4] || '';
       const target = companyByCode(cCode);
       if (!target || !target.enabled) {
-        const msg = '链接不存在或账套已停用';
+        const msg = LINK_GONE;
         if ((req.headers.accept || '').includes('application/json') || url.searchParams.get('format') === 'json') return json(res, 404, { error: msg });
         res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(`<!doctype html><meta charset="utf-8"><title>404</title><p style="font-family:system-ui;padding:24px">${msg}</p>`);
@@ -1147,7 +1148,7 @@ const server = http.createServer(async (req, res) => {
       if (mPubScoped) {
         const cCode = decodeURIComponent(mPubScoped[1]);
         const target = companyByCode(cCode);
-        if (!target || !target.enabled) return json(res, 404, { error: '账套不存在或已停用' });
+        if (!target || !target.enabled) return json(res, 404, { error: LINK_GONE });
         req.url = '/api/public' + mPubScoped[2] + url.search;
         return proxy(req, res, target, null, null, { 'x-xerp-company-code': target.code });
       }
