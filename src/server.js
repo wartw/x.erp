@@ -15256,6 +15256,9 @@ route('POST', '/api/categories/batch-delete', batchDeleteCategories, { perm: 'pr
 route('PUT', '/api/departments', ctx => namedList(ctx, { key: 'departments', col: 'employees', field: 'dept', label: '部门', unit: '名员工', empty: '未分配部门' }), { perm: 'hr' });
 
 /* ---------- #33 日历日程 & #34 待办清单 ---------- */
+// Fork: built-in help (src/help-tw.json). Read from disk once; nothing is sent anywhere.
+let helpCache = null;
+route('GET', '/api/help', () => helpCache || (helpCache = { entries: JSON.parse(fs.readFileSync(path.join(__dirname, 'help-tw.json'), 'utf8')) }));
 route('POST', '/api/schedules', ctx => tx(() => {
   const title = str(ctx.body.title, 120) || fail('请填写日程标题');
   const date = str(ctx.body.date, 20);

@@ -19052,5 +19052,11 @@
   "实际收付金额不能为负数": "El monto real no puede ser negativo",
   "实结与抹零合计必须大于": "El pago real más redondeo debe ser mayor que",
   "必须填写原因": "requiere un motivo",
-  "标准": "estándar"
+  "标准": "estándar",
+  "使用说明": "Ayuda",
+  "输入关键字查找操作步骤": "Escriba una palabra clave para encontrar los pasos",
+  "刚才的页面": "Página anterior",
+  "前往": "Ir a",
+  "找不到相关说明": "No hay ayuda coincidente",
+  "换个简短的关键字试试": "pruebe con una palabra más corta"
 }

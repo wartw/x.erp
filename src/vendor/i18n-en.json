@@ -19055,5 +19055,11 @@
   "实际收付金额不能为负数": "Actual payment amount cannot be negative",
   "实结与抹零合计必须大于": "Actual payment plus round-off must exceed",
   "必须填写原因": "require a reason",
-  "标准": "standard"
+  "标准": "standard",
+  "使用说明": "Help",
+  "输入关键字查找操作步骤": "Type a keyword to find the steps",
+  "刚才的页面": "Previous page",
+  "前往": "Go to",
+  "找不到相关说明": "No matching help",
+  "换个简短的关键字试试": "try a shorter keyword"
 }

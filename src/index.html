@@ -24392,6 +24392,55 @@ function expVoid(id) {
   const o = byId(db.expenses, id); closeModal();
   formModal({title:'作废报销单 · ' + o.no, okText:'确认作废', fields:[{n:'reason', l:'作废原因（选填）', span:1}], onSubmit:v => mutate('POST', `/api/expenses/${id}/void`, v, '报销单已作废')});
 }
+// Fork: built-in help. Entries come from src/help-tw.json (Traditional Chinese only), searched in the browser.
+function helpSearch(entries, q) {
+  const norm = v => String(v || '').toLowerCase().replace(/\s+/g, ' ');
+  const words = norm(q).split(' ').filter(Boolean);
+  if (!words.length) return entries;
+  return entries.map(e => {
+    const title = norm(e.title), keys = norm(e.keys) + ' ' + norm(e.cat), body = norm((e.steps || []).join(' '));
+    let score = 0;
+    for (const w of words) {
+      const s = title.includes(w) ? 5 : keys.includes(w) ? 4 : body.includes(w) ? 1 : 0;
+      if (!s) return null;
+      score += s;
+    }
+    return { e, score };
+  }).filter(Boolean).sort((a, b) => b.score - a.score).map(x => x.e);
+}
+let _helpEntries = null, _helpFrom = '';
+function helpOpen() { const p = current(); _helpFrom = p !== 'help' ? p : ''; ui.helpQ = ''; ui.helpCat = _helpFrom ? '@' : ''; go('help'); }
+async function pageHelp() {
+  $('#view').innerHTML = pageHead('使用说明', '输入关键字查找操作步骤') + '<div id="helpBody"><div class="card"><div class="empty">加载中…</div></div></div>';
+  if (!_helpEntries) {
+    try { _helpEntries = (await api('GET', '/api/help')).entries; }
+    catch (e) { if ($('#helpBody')) $('#helpBody').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; }
+  }
+  if (!$('#helpBody')) return;
+  const cats = [...new Set(_helpEntries.map(e => e.cat))], here = _helpEntries.filter(e => _helpFrom && e.page === _helpFrom);
+  if (ui.helpCat === '@' && !here.length) ui.helpCat = '';
+  $('#helpBody').innerHTML = `<div class="card"><div class="card-body">
+    <input id="helpQ" class="select" type="search" style="width:100%;max-width:520px;height:42px;padding:0 12px" placeholder="例如：退货、盘点、备份" value="${esc(ui.helpQ || '')}">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${[...(here.length ? [['@', '刚才的页面']] : []), ['', '全部'], ...cats.map(c => [c, c])].map(([k, l]) => `<button type="button" class="btn sm" data-help-cat="${esc(k)}"${k && k !== '@' ? ' translate="no"' : ''}>${esc(l)}</button>`).join('')}</div>
+  </div></div><div class="card" style="margin-top:12px"><div class="card-body" id="helpList"></div></div>`;
+  const draw = () => {
+    const q = (ui.helpQ || '').trim(), c = ui.helpCat || '';
+    // A search always covers every topic.
+    const rows = q ? helpSearch(_helpEntries, q) : c === '@' ? here : c ? _helpEntries.filter(e => e.cat === c) : _helpEntries;
+    $$('[data-help-cat]').forEach(b => b.classList.toggle('primary', !q && b.dataset.helpCat === c));
+    let last = '';
+    $('#helpList').innerHTML = rows.map(e => {
+      const head = !q && !c && e.cat !== last ? `<h3 translate="no" style="margin:14px 0 4px">${esc(last = e.cat)}</h3>` : '';
+      const p = e.page && PAGES[e.page], can = p && visiblePage(p);
+      return `${head}<details class="help-item" data-help-id="${esc(e.id)}" style="border-bottom:1px solid var(--border)"${rows.length <= 2 ? ' open' : ''}><summary translate="no" style="padding:11px 2px;cursor:pointer;font-weight:600">${esc(e.title)}</summary>
+        <ol translate="no" style="margin:0 0 10px;padding-left:22px;line-height:1.9">${e.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+        ${can ? `<button type="button" class="btn sm" style="margin-bottom:12px" data-act="go" data-id="${esc(p.id)}">前往 ${esc(p.label)}</button>` : ''}</details>`;
+    }).join('') || '<div class="empty">找不到相关说明，换个简短的关键字试试</div>';
+  };
+  $('#helpQ').oninput = e => { ui.helpQ = e.target.value; draw(); };
+  $$('[data-help-cat]').forEach(b => b.onclick = () => { ui.helpCat = b.dataset.helpCat; ui.helpQ = ''; $('#helpQ').value = ''; draw(); });
+  draw();
+}
 const NAV = [
   {id:'dashboard', label:'工作台', icon:'dashboard', fn:pageDashboard, perm:'dashboard'},
   {group:'业务管理'},
@@ -24420,7 +24469,8 @@ const NAV = [
   {id:'employees', label:'人事管理', icon:'id', fn:pageEmployees, perm:'hr'},
   {id:'reports', label:'统计报表', icon:'chart', fn:pageReports, perm:'reports'},
   {group:'系统'},
-  {id:'settings', label:'系统设置', icon:'settings', fn:pageSettings}
+  {id:'settings', label:'系统设置', icon:'settings', fn:pageSettings},
+  {id:'help', label:'使用说明', icon:'info', fn:pageHelp}
 ];
 const PAGES = Object.fromEntries(NAV.filter(n => n.id).map(n => [n.id, n]));
 const visiblePage = n => (n.id === 'dashboard' && typeof isMobileEdition === 'function' && isMobileEdition() && mobHomeMode() === 'grid') || ((!n.adminOnly || isAdmin()) && (!n.demoHide || !window.XERP_DEMO) && (!n.mod || (db.settings.modules || []).includes(n.mod)) && (!n.perm || [].concat(n.perm).some(can) || (n.id === 'expenses' && ((db.expenses || []).length > 0 || (db.advances || []).length > 0))));
@@ -24530,6 +24580,7 @@ function mobBaseHub() {
     PAGES.suppliers && visiblePage(PAGES.suppliers) ? ['供应商管理', 'truck', 'go', 'suppliers'] : null,
     PAGES.finance && visiblePage(PAGES.finance) ? ['结算账户', 'wallet', 'mobTile', 'accounts'] : null,
     ['系统设置', 'settings', 'go', 'settings'],
+    ['使用说明', 'info', 'go', 'help'],
     isMobileEdition() && (isAdmin() || can('dashboard')) ? [mobHomeMode() === 'grid' ? '切换经典工作台' : '切换宫格首页', 'chart', 'mobHomeMode', mobHomeMode() === 'grid' ? 'classic' : 'grid'] : null,
     PORTAL_COMPANIES.length > 1 ? ['切换公司账套', 'warehouse', 'mobSwitchCo', ''] : null,
     NATIVE ? ['切换服务器', 'cloud', 'nativeServer', ''] : null,
@@ -24571,7 +24622,7 @@ function render() {
   if (!_lastSafeHash) _lastSafeHash = location.hash || ('#/' + p);
   if (p !== lastPageId) { lastPageId = p; window.scrollTo(0, 0); }
   // 分组标题只在组内有可见菜单时显示；桌面端拆分常用核心 + 可折叠行业与扩展 + 本地视角预设
-  const NAV_CORE_IDS = new Set(['dashboard','inventory','products','sales','purchase','customers','suppliers','finance','reports','settings','cloud','feedback']);
+  const NAV_CORE_IDS = new Set(['dashboard','inventory','products','sales','purchase','customers','suppliers','finance','reports','settings','help']);
   const NAV_ROLE_PRESETS = {
     all: { label: '全部模块视角', ids: null },
     boss: { label: '老板视角', ids: ['dashboard','sales','purchase','inventory','finance','reports','customers','suppliers','settings'] },
@@ -24594,7 +24645,7 @@ function render() {
       const presetKey = NAV_ROLE_PRESETS[prefs.navRolePreset] ? prefs.navRolePreset : 'all';
       const presetIds = NAV_ROLE_PRESETS[presetKey].ids;
       const visPages = NAV.filter(n => !n.group && visiblePage(n));
-      const coreSet = presetIds ? new Set(presetIds) : NAV_CORE_IDS;
+      const coreSet = presetIds ? new Set([...presetIds, 'help']) : NAV_CORE_IDS;
       const corePages = visPages.filter(n => coreSet.has(n.id));
       const extPages = visPages.filter(n => !coreSet.has(n.id));
       const extOpen = !!prefs.navExtOpen || extPages.some(n => n.id === p);
@@ -25611,7 +25662,7 @@ function uxRenderHelpers(){
   }
   if($('#prLines'))uxRequestEditor();
   if(!$('#uxHelpTools')){
-    const bar=$('.topbar')||$('#conn')?.parentElement;if(bar){const tools=document.createElement('span');tools.className='ops';tools.id='uxHelpTools';tools.innerHTML='<button class="btn sm" id="uxSearchButton">搜索</button><button class="btn sm" id="uxNotices">提示记录</button><button class="btn sm" id="uxKeyboard">快捷键</button>';bar.append(tools);$('#uxSearchButton').onclick=()=>uxSearchPrompt();$('#uxNotices').onclick=()=>uxOverlay('最近提示',uxNoticeHistory.map(x=>'<p>'+esc(x.at)+' '+esc(x.message)+'</p>').join('')||'<p>没有提示</p>');$('#uxKeyboard').onclick=()=>uxOverlay('快捷键','<p>Ctrl / Cmd + S：保存当前表单</p><p>Ctrl / Cmd + Shift + Enter：保存并打印</p><p>Alt + N：新建当前业务单据</p><p>Ctrl / Cmd + K：全局搜索</p><p>Esc：关闭当前弹窗（未保存会提示）</p>');}
+    const bar=$('.topbar')||$('#conn')?.parentElement;if(bar){const tools=document.createElement('span');tools.className='ops';tools.id='uxHelpTools';tools.innerHTML='<button class="btn sm" id="uxSearchButton">搜索</button><button class="btn sm" id="uxNotices">提示记录</button><button class="btn sm" id="uxKeyboard">快捷键</button><button class="btn sm" id="uxHelp">使用说明</button>';bar.append(tools);$('#uxHelp').onclick=()=>helpOpen();$('#uxSearchButton').onclick=()=>uxSearchPrompt();$('#uxNotices').onclick=()=>uxOverlay('最近提示',uxNoticeHistory.map(x=>'<p>'+esc(x.at)+' '+esc(x.message)+'</p>').join('')||'<p>没有提示</p>');$('#uxKeyboard').onclick=()=>uxOverlay('快捷键','<p>Ctrl / Cmd + S：保存当前表单</p><p>Ctrl / Cmd + Shift + Enter：保存并打印</p><p>Alt + N：新建当前业务单据</p><p>Ctrl / Cmd + K：全局搜索</p><p>Esc：关闭当前弹窗（未保存会提示）</p>');}
   }
 }
 if (typeof window !== 'undefined' && !window._xerpMobTbResizeBound) { window._xerpMobTbResizeBound = true; let _mobTbRz = null; window.addEventListener('resize', () => { clearTimeout(_mobTbRz); _mobTbRz = setTimeout(() => { if (typeof uxEnhanceMobileToolbars === 'function') uxEnhanceMobileToolbars(); }, 120); }); }
