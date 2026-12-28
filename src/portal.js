@@ -7,6 +7,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const { keyCompany, transportAllowed } = require('./open-api');
+const { parseMinPwdLen, parseSessionDays, parseCorsConfig, applySecurityHeaders } = require('./security-config');
 const { DatabaseSync } = require('node:sqlite');
 
 const argv = process.argv.slice(2);
@@ -16,10 +17,12 @@ const PORT = +arg('port', process.env.ERP_PORTAL_PORT || 8686);
 const BASE_PORT = Math.max(1, +arg('base-port', process.env.ERP_BASE_PORT || 9001));
 const EXPLICIT_HOST = String(arg('host', process.env.ERP_HOST || '') || '').trim();
 const SERVER = path.resolve(__dirname, 'server.js');
-const SESSION_DAYS = 7;
 // Fork: per-run secret shared with company children, so only the portal (for the maintenance admin) can set a
 // company's module cap via the child's /api/module-cap. Never leaves this process except to our own children.
 const PORTAL_SECRET = crypto.randomBytes(32).toString('hex');
+const MIN_PWD_LEN = parseMinPwdLen();
+const SESSION_DAYS = parseSessionDays(process.env, 7);
+const CORS_CFG = parseCorsConfig();
 fs.mkdirSync(DATA_DIR, { recursive: true });
 // Fork: one-click update. The process the platform starts only supervises; the portal itself runs as its child.
 const SELFUP = require('./self-update');
@@ -629,6 +632,10 @@ function recordPortalLoginFail(key) {
 
 let setupBlocked=false;
 const server = http.createServer(async (req, res) => {
+  applySecurityHeaders(req, res, CORS_CFG);
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Plugin-Token');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   if(setupBlocked){
     if(req.method==='GET'&&req.url==='/api/portal/info')return json(res,200,{portal:true,ready:false,companies:[]});
     return json(res,503,{error:'管理员密码文件无效，请联系管理员查看日志'});
@@ -1017,7 +1024,7 @@ const server = http.createServer(async (req, res) => {
       const isNewUser = !user;
       const newPwd = String(b.password || '');
       if (isNewUser) {
-        if (newPwd.length < 6) return json(res, 400, { error: '新账号需要设置至少 6 位密码' });
+        if (newPwd.length < MIN_PWD_LEN) return json(res, 400, { error: `新账号需要设置至少 ${MIN_PWD_LEN} 位密码` });
       }
       if (newPwd && pwdProblem(newPwd)) return json(res, 400, { error: pwdProblem(newPwd) });
       const roleMode = b.role === 'admin' ? 'admin' : b.role === 'user' ? 'user' : 'keep';
@@ -1115,7 +1122,7 @@ const server = http.createServer(async (req, res) => {
       if (newPwd && pwdProblem(newPwd)) return json(res, 400, { error: pwdProblem(newPwd) });
       if (!user) {
         const pwd = newPwd;
-        if (pwd.length < 6) return json(res, 400, { error: '新账号需要设置至少 6 位密码' });
+        if (pwd.length < MIN_PWD_LEN) return json(res, 400, { error: `新账号需要设置至少 ${MIN_PWD_LEN} 位密码` });
         const p = hashPwd(pwd);
         reg.prepare('INSERT INTO users (id, username, name, salt, hash, admin, created) VALUES (?,?,?,?,?,0,?)')
           .run(uid('gu'), username, String(b.name || '').trim() || username, p.salt, p.hash, new Date().toISOString());
@@ -1266,7 +1273,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 function resetAdminPassword(pwd) {
-  if (!pwd || pwd.length < 6) return;
+  if (!pwd || pwd.length < MIN_PWD_LEN) throw Error(`管理员密码长度不足（当前安全策略要求至少 ${MIN_PWD_LEN} 位），已保留初始化文件`);
   const p = hashPwd(pwd);
   const adm = userByName('admin');
   let changed = false, failed=false;
@@ -1303,8 +1310,8 @@ async function boot() {
       break;
     }
   }
-  if(pwdReadErr||(adminPwd.length<6&&pwdFiles.some(f=>f&&fs.existsSync(f)))){
-    log('管理员密码文件无效，已停止启动');
+  if(pwdReadErr||(adminPwd.length<MIN_PWD_LEN&&pwdFiles.some(f=>f&&fs.existsSync(f)))){
+    log(`管理员密码文件无效（当前安全策略要求至少 ${MIN_PWD_LEN} 位），已保留密码文件并停止启动`);
     // Provide diagnostics without initializing any database or enabling login.
     setupBlocked=true;
     return listenPortal();
@@ -1312,7 +1319,7 @@ async function boot() {
   const initOk = initCompany(def, adminPwd);
   if(!initOk)throw Error('默认账套初始化失败，已保留密码文件');
   migrateDefaultUsers(def);
-  if (adminPwd.length >= 6) resetAdminPassword(adminPwd);
+  if (adminPwd.length >= MIN_PWD_LEN) resetAdminPassword(adminPwd);
   if (!pwdReadErr && initOk) {
     for (const f of pwdFiles) { try { if (f && fs.existsSync(f)) fs.unlinkSync(f); } catch (e) {} }
   }
