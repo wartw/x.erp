@@ -20,6 +20,7 @@
 
 **版本與發佈**
 - 應用內檢查更新只看本儲存庫的 `updates.json` 與 Release；由管理員輸入密碼確認後可**一鍵更新**（Docker、飛牛、Windows），不會自動安裝
+- **使用說明**：系統內建可搜尋的操作說明，全部在本機，不連外、不使用 AI。
 - **安全設定**（v3.1.1 起）：可用環境變數設定密碼最短長度、登入天數與允許的跨來源網站，見 [docs/SECURITY_HARDENING.md](docs/SECURITY_HARDENING.md)。
 - Docker 映像（`ghcr.io/wartw/xerp`）、飛牛 fnOS、Windows、Android 安裝包都由本儲存庫的 GitHub Actions 建置發佈
 - 版本號：剛同步原作者時用他的三段版號（例如 `v2.22.1`），之後本 fork 自己的修訂加第四段（`v2.22.1.1`、`v2.22.1.2`⋯）

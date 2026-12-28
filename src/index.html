@@ -627,6 +627,7 @@ html.mobile .spec-sub{display:block;margin-top:2px}
 }
 </style>
 <style>
+.ec-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.ec-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.ec-head{text-align:center;font-size:12px;color:var(--muted);margin-bottom:4px}.ec-day{display:flex;flex-direction:column;gap:2px;min-height:92px;padding:5px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit;text-align:left;cursor:pointer;min-width:0;overflow:hidden}.ec-day.off{visibility:hidden}.ec-day.on{border-color:var(--primary);background:var(--primary-soft)}.ec-n{display:flex;justify-content:space-between;gap:4px;font-size:12px;font-weight:600}.ec-n small{font-weight:400;color:var(--muted)}.ec-day.now .ec-n{color:var(--primary)}.ec-it{font-size:11.5px;line-height:1.5;padding:0 5px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--gray-soft)}.ec-it.blue{background:var(--blue-soft)}.ec-it.orange{background:var(--orange-soft)}.ec-it.purple{background:var(--purple-soft)}.ec-it.wait{opacity:.65;outline:1px dashed var(--border)}.ec-more{font-size:11px;color:var(--muted)}.ec-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border)}.ec-row:last-child{border-bottom:0}@media(max-width:700px){.ec-day{min-height:58px;padding:3px}.ec-n small{display:none}.ec-it{padding:0 2px;font-size:10px}}
 .ux-order-tools{padding:8px 0;gap:8px;flex-wrap:wrap}.ux-settings-nav{display:flex;gap:8px;flex-wrap:wrap;position:sticky;top:0;background:var(--panel);padding:12px;z-index:3}.ux-settings-nav span{margin-left:auto}.card details>summary{cursor:pointer;font-weight:600;padding:16px}.toast.error{max-width:min(680px,94vw);white-space:pre-wrap;align-items:flex-start}.toast.error button{flex:none;margin-left:12px}
 .ops-more{position:relative;display:inline-block}
 .ops-more>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:2px;user-select:none}
@@ -904,7 +905,7 @@ html.mobile-edition .mob-hub-btn svg.i{width:19px;height:19px;color:var(--mob-te
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.1.1</a> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.1.1.1</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -21189,10 +21190,11 @@ function pageEmployees() {
     ${kpi('月薪资基数', payCurrencyTotals(on), 'coin', 'green')}
     ${kpi('已生成工资表', (db.payrolls || []).length + ' 期', 'chart', 'blue')}
   </div>
-  ${tabs('hrTab', [['list', '员工档案'], ['att', '考勤打卡 / 奖惩'], ['leave', `请假与审批${(db.leaves || []).filter(l => l.status === '待审批').length ? ' (' + (db.leaves || []).filter(l => l.status === '待审批').length + ')' : ''}`], ['pay', '月度工资表']])}
+  ${tabs('hrTab', [['list', '员工档案'], ['cal', '员工行事历'], ['att', '考勤打卡 / 奖惩'], ['leave', `请假与审批${(db.leaves || []).filter(l => l.status === '待审批').length ? ' (' + (db.leaves || []).filter(l => l.status === '待审批').length + ')' : ''}`], ['pay', '月度工资表']])}
   <div id="hrBody"></div>`;
   const hrBody = $('#hrBody');
   if (ui.hrTab === 'leave') return renderLeaves(hrBody);
+  if (ui.hrTab === 'cal') return renderEmpCal(hrBody, false);
   if (ui.hrTab === 'att') {
     const atts = db.attendance || [];
     const af = [{key:'month', label:'全部月份', options:lastMonths(12).reverse(), test:(a, v) => String(a.date || '').startsWith(v)}];
@@ -24392,6 +24394,143 @@ function expVoid(id) {
   const o = byId(db.expenses, id); closeModal();
   formModal({title:'作废报销单 · ' + o.no, okText:'确认作废', fields:[{n:'reason', l:'作废原因（选填）', span:1}], onSubmit:v => mutate('POST', `/api/expenses/${id}/void`, v, '报销单已作废')});
 }
+// Fork: employee calendar - entries, leave, overtime, clock-in and (for yourself) todos on one month view.
+const EMP_CAL_KINDS = {event:['行程','blue'], leave:['请假','orange'], deputy:['代理','purple'], ot:['加班','purple'], punch:['打卡','green'], todo:['待办','gray'], schedule:['提醒','gray']};
+function empCalItems(emp, from, to, src, me) {
+  // Returns {date: [items]} for one employee; every multi-day item is repeated on each day.
+  const out = {}, day = v => String(v || '').slice(0, 10), hm = v => String(v || '').slice(11, 16), self = !!me && emp.userId === me;
+  const next = d => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
+  const add = (a, b, it) => {
+    const s = day(a), e = day(b) || s; if (!s) return;
+    for (let d = s < from ? from : s; d <= e && d <= to; d = next(d)) {
+      const t0 = d === s ? hm(a) : '', t1 = d === e ? hm(b) : '';
+      (out[d] || (out[d] = [])).push({...it, t0, time: t0 && t0 === t1 ? t0 : t0 && t1 ? t0 + '–' + t1 : t0 ? t0 + ' 起' : t1 ? '至 ' + t1 : ''});
+    }
+  };
+  const isEmp = x => x.empId ? x.empId === emp.id : !!emp.userId && (x.userId || x.creatorId) === emp.userId;
+  (src.empEvents || []).filter(x => x.empId === emp.id).forEach(x => add(x.startAt, x.endAt, {kind:'event', id:x.id, title:x.masked ? '私人行程' : x.title, sub:x.category || '', rec:x}));
+  (src.leaves || []).filter(l => l.status !== '已驳回').forEach(l => {
+    const a = l.startAt || l.startDate, b = l.endAt || l.endDate, wait = l.status !== '已批准';
+    if (isEmp(l)) add(a, b, {kind:'leave', id:l.id, title:l.type, wait});
+    else if (l.deputyId === emp.id) add(a, b, {kind:'deputy', id:l.id, title:l.empName, wait});
+  });
+  (src.overtimeRequests || []).filter(o => o.status !== '已驳回' && isEmp(o)).forEach(o => add(o.startAt, o.endAt, {kind:'ot', id:o.id, title:o.no || '', wait:o.status !== '已批准'}));
+  const local = v => { const t = new Date(v); return isNaN(t) ? '' : String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); };
+  (src.punches || []).filter(p => p.date >= from && p.date <= to && isEmp(p)).forEach(p => add(p.date + 'T' + local(p.at), p.date + 'T' + local(p.at), {kind:'punch', id:p.id, title:p.type === 'in' ? '上班' : '下班'}));
+  if (self) {
+    (src.todos || []).filter(t => !t.done && t.dueDate && t.creatorId === me).forEach(t => add(t.dueDate, t.dueDate, {kind:'todo', id:t.id, title:t.title}));
+    (src.schedules || []).filter(s => !s.done && (s.scope === 'team' || s.creatorId === me)).forEach(s => add(s.date + (s.time ? 'T' + s.time : ''), s.date, {kind:'schedule', id:s.id, title:s.title}));
+  }
+  for (const d in out) out[d].sort((a, b) => (a.t0 || '').localeCompare(b.t0 || ''));
+  return out;
+}
+function empCalOverlaps(items, startAt, endAt, skipId) {
+  // Entries and leave that overlap the wanted time; date-only values cover the whole day.
+  const lo = v => v.length > 10 ? v : v + 'T00:00', hi = v => v.length > 10 ? v : v + 'T24:00';
+  return items.filter(x => x.id !== skipId && lo(x.startAt || x.startDate).slice(0, 16) < hi(endAt) && lo(startAt) < hi(x.endAt || x.endDate).slice(0, 16));
+}
+function empEventModal(emp, rec, date) {
+  const mine = emp.userId === ME.id, d = date || today();
+  let warned = '';
+  const data = rec ? {...rec, allDay:rec.allDay ? '1' : '', private:rec.private ? '1' : '', startAt:rec.allDay ? rec.startAt + 'T09:00' : rec.startAt, endAt:rec.allDay ? rec.endAt + 'T18:00' : rec.endAt} : {category:'会议', allDay:'', private:'', startAt:d + 'T09:00', endAt:d + 'T10:00'};
+  formModal({title:(rec ? '编辑行程' : '新增行程') + ' · ' + emp.name, data, fields:[
+    {n:'title', l:'行程标题', req:1, span:1}, {n:'category', l:'类别', type:'select', opts:['会议', '外勤', '出差', '培训', '排班', '其他']},
+    {n:'allDay', l:'时段', type:'select', opts:[['', '指定时间'], ['1', '整天']]},
+    {n:'startAt', l:'开始时间', type:'datetime-local', req:1}, {n:'endAt', l:'结束时间', type:'datetime-local', req:1},
+    {n:'place', l:'地点（选填）'}, ...(mine ? [{n:'private', l:'公开范围', type:'select', opts:[['', '本人与人事可见内容'], ['1', '私人（人事只看到忙碌）']]}] : []),
+    {n:'note', l:'备注', type:'textarea', span:1}
+  ], onSubmit: v => {
+    const body = {...v, startAt:v.allDay ? String(v.startAt).slice(0, 10) : v.startAt, endAt:v.allDay ? String(v.endAt).slice(0, 10) : v.endAt, ...(rec ? {version:rec.version} : {empId:emp.id})};
+    const save = () => mutate(rec ? 'PUT' : 'POST', '/api/emp-events' + (rec ? '/' + rec.id : ''), body, '行程已保存');
+    const busy = body.startAt && body.endAt ? empCalOverlaps([...(db.empEvents || []).filter(x => x.empId === emp.id), ...(db.leaves || []).filter(l => l.status !== '已驳回' && (l.empId ? l.empId === emp.id : l.creatorId === emp.userId))], body.startAt, body.endAt, rec?.id) : [];
+    // Keep the form open: the first press only warns, the same times pressed again are saved.
+    const key = body.startAt + '|' + body.endAt;
+    if (!busy.length || warned === key) return save();
+    warned = key; toast(`这段时间已有 ${busy.length} 笔行程或请假，再按一次保存即可照样加入`, 'error');
+  }});
+}
+function renderEmpCal(body, self) {
+  const own = (db.myEmployee || [])[0], staff = self ? [] : (db.employees || []).filter(e => e.status !== '离职');
+  const emp = self ? (own ? {...own, userId:ME.id} : null) : (byId(staff, ui.empCalId) || staff.find(e => own && e.id === own.id) || staff[0]);
+  if (!emp) { body.innerHTML = `<div class="card"><div class="empty">${self ? '您的账号还没有对应的员工档案，请联系人事在「员工档案」指定您的登录账号' : '请先在员工档案新增员工'}</div></div>`; return; }
+  const td = today(), ym = ui.empCalYm || td.slice(0, 7), [Y, M] = ym.split('-').map(Number), days = new Date(Y, M, 0).getDate(), pad2 = n => String(n).padStart(2, '0');
+  const sel = ui.empCalDay && ui.empCalDay.startsWith(ym) ? ui.empCalDay : td.startsWith(ym) ? td : ym + '-01';
+  const map = empCalItems(emp, ym + '-01', ym + '-' + pad2(days), db, ME.id), label = it => EMP_CAL_KINDS[it.kind][0];
+  const names = it => it.kind === 'event' && !it.rec.masked || it.kind === 'todo' || it.kind === 'schedule' || it.kind === 'deputy' ? ' translate="no"' : '';
+  const cells = Array.from({length:new Date(Y, M - 1, 1).getDay()}, () => '<div class="ec-day off"></div>');
+  for (let d = 1; d <= days; d++) {
+    const ds = ym + '-' + pad2(d), its = (map[ds] || []).filter(x => x.kind !== 'punch'), pun = (map[ds] || []).filter(x => x.kind === 'punch');
+    cells.push(`<button type="button" class="ec-day${ds === sel ? ' on' : ''}${ds === td ? ' now' : ''}" data-ec-day="${ds}"><span class="ec-n">${d}${pun.length ? `<small>${esc(pun[0].t0)}${pun.length > 1 ? '–' + esc(pun[pun.length - 1].t0) : ''}</small>` : ''}</span>${its.slice(0, 3).map(x => `<span class="ec-it ${EMP_CAL_KINDS[x.kind][1]}${x.wait ? ' wait' : ''}"><span${names(x)}>${esc(x.title || label(x))}</span></span>`).join('')}${its.length > 3 ? `<span class="ec-more">+${its.length - 3}</span>` : ''}</button>`);
+  }
+  const rows = (map[sel] || []).map(x => {
+    const r = x.rec, edit = r && !r.masked && (self ? r.creatorId === ME.id || can('hr') : true);
+    return `<div class="ec-row">${badge(label(x), EMP_CAL_KINDS[x.kind][1])}<div style="flex:1;min-width:0"><b${names(x)}>${esc(x.title || label(x))}</b>${x.wait ? ' ' + badge('待审批', 'orange plain') : ''}${r && r.private ? ' ' + badge('私人', 'gray plain') : ''}<div class="sub-t">${esc(x.time || (x.kind === 'punch' ? '' : '整天'))}${r && !r.masked ? ` · ${esc(r.category)}${r.place ? ` · <span translate="no">${esc(r.place)}</span>` : ''}` : ''}</div>${r && r.note ? `<div class="sub-t" translate="no" style="white-space:pre-wrap">${esc(r.note)}</div>` : ''}${r && !r.masked && r.creatorId !== emp.userId ? `<div class="sub-t">由 <span translate="no">${esc(r.creator)}</span> 安排</div>` : ''}</div>${edit ? `<button type="button" class="tbtn" data-ec-edit="${esc(r.id)}">编辑</button><button type="button" class="tbtn danger-text" data-ec-del="${esc(r.id)}">删除</button>` : ''}</div>`;
+  }).join('');
+  body.innerHTML = `<div class="card"><div class="card-body">
+    <div class="ec-bar">${self ? '' : `<select id="ecEmp" class="select" aria-label="员工">${staff.map(e => `<option value="${esc(e.id)}" translate="no"${e.id === emp.id ? ' selected' : ''}>${esc(e.name)}${e.dept ? ' · ' + esc(e.dept) : ''}</option>`).join('')}</select>`}
+      <button type="button" class="btn sm" id="ecPrev">‹ 上月</button><b>${Y} 年 ${M} 月</b><button type="button" class="btn sm" id="ecNext">下月 ›</button><button type="button" class="btn sm" id="ecToday">今天</button>
+      <button type="button" class="btn primary" id="ecAdd" style="margin-left:auto">${ic('plus')}新增行程</button></div>
+    <div class="ec-grid ec-head"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+    <div class="ec-grid">${cells.join('')}</div></div></div>
+  <div class="card" style="margin-top:12px"><div class="card-head"><h3>${esc(sel)}</h3></div><div class="card-body">${rows || '<div class="empty">这一天没有安排</div>'}</div></div>`;
+  const again = () => renderEmpCal(body, self), shift = n => { const t = new Date(Y, M - 1 + n, 1); ui.empCalYm = t.getFullYear() + '-' + pad2(t.getMonth() + 1); ui.empCalDay = ''; again(); };
+  $('#ecPrev').onclick = () => shift(-1); $('#ecNext').onclick = () => shift(1); $('#ecToday').onclick = () => { ui.empCalYm = ''; ui.empCalDay = td; again(); };
+  if ($('#ecEmp')) $('#ecEmp').onchange = e => { ui.empCalId = e.target.value; again(); };
+  $('#ecAdd').onclick = () => empEventModal(emp, null, sel);
+  $$('[data-ec-day]').forEach(b => b.onclick = () => { ui.empCalDay = b.dataset.ecDay; again(); });
+  $$('[data-ec-edit]').forEach(b => b.onclick = () => empEventModal(emp, byId(db.empEvents, b.dataset.ecEdit)));
+  $$('[data-ec-del]').forEach(b => b.onclick = () => confirmBox('删除这笔行程？', () => mutate('DELETE', '/api/emp-events/' + b.dataset.ecDel, undefined, '行程已删除')));
+}
+function pageMyCalendar() { $('#view').innerHTML = pageHead('我的行事历', '行程、请假、加班、打卡与待办都在同一个月历') + '<div id="myCalBody"></div>'; renderEmpCal($('#myCalBody'), true); }
+// Fork: built-in help. Entries come from src/help-tw.json (Traditional Chinese only), searched in the browser.
+function helpSearch(entries, q) {
+  const norm = v => String(v || '').toLowerCase().replace(/\s+/g, ' ');
+  const words = norm(q).split(' ').filter(Boolean);
+  if (!words.length) return entries;
+  return entries.map(e => {
+    const title = norm(e.title), keys = norm(e.keys) + ' ' + norm(e.cat), body = norm((e.steps || []).join(' '));
+    let score = 0;
+    for (const w of words) {
+      const s = title.includes(w) ? 5 : keys.includes(w) ? 4 : body.includes(w) ? 1 : 0;
+      if (!s) return null;
+      score += s;
+    }
+    return { e, score };
+  }).filter(Boolean).sort((a, b) => b.score - a.score).map(x => x.e);
+}
+let _helpEntries = null, _helpFrom = '';
+function helpOpen() { const p = current(); _helpFrom = p !== 'help' ? p : ''; ui.helpQ = ''; ui.helpCat = _helpFrom ? '@' : ''; go('help'); }
+async function pageHelp() {
+  $('#view').innerHTML = pageHead('使用说明', '输入关键字查找操作步骤') + '<div id="helpBody"><div class="card"><div class="empty">加载中…</div></div></div>';
+  if (!_helpEntries) {
+    try { _helpEntries = (await api('GET', '/api/help')).entries; }
+    catch (e) { if ($('#helpBody')) $('#helpBody').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; }
+  }
+  if (!$('#helpBody')) return;
+  const cats = [...new Set(_helpEntries.map(e => e.cat))], here = _helpEntries.filter(e => _helpFrom && e.page === _helpFrom);
+  if (ui.helpCat === '@' && !here.length) ui.helpCat = '';
+  $('#helpBody').innerHTML = `<div class="card"><div class="card-body">
+    <input id="helpQ" class="select" type="search" style="width:100%;max-width:520px;height:42px;padding:0 12px" placeholder="例如：退货、盘点、备份" value="${esc(ui.helpQ || '')}">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${[...(here.length ? [['@', '刚才的页面']] : []), ['', '全部'], ...cats.map(c => [c, c])].map(([k, l]) => `<button type="button" class="btn sm" data-help-cat="${esc(k)}"${k && k !== '@' ? ' translate="no"' : ''}>${esc(l)}</button>`).join('')}</div>
+  </div></div><div class="card" style="margin-top:12px"><div class="card-body" id="helpList"></div></div>`;
+  const draw = () => {
+    const q = (ui.helpQ || '').trim(), c = ui.helpCat || '';
+    // A search always covers every topic.
+    const rows = q ? helpSearch(_helpEntries, q) : c === '@' ? here : c ? _helpEntries.filter(e => e.cat === c) : _helpEntries;
+    $$('[data-help-cat]').forEach(b => b.classList.toggle('primary', !q && b.dataset.helpCat === c));
+    let last = '';
+    $('#helpList').innerHTML = rows.map(e => {
+      const head = !q && !c && e.cat !== last ? `<h3 translate="no" style="margin:14px 0 4px">${esc(last = e.cat)}</h3>` : '';
+      const p = e.page && PAGES[e.page], can = p && visiblePage(p);
+      return `${head}<details class="help-item" data-help-id="${esc(e.id)}" style="border-bottom:1px solid var(--border)"${rows.length <= 2 ? ' open' : ''}><summary translate="no" style="padding:11px 2px;cursor:pointer;font-weight:600">${esc(e.title)}</summary>
+        <ol translate="no" style="margin:0 0 10px;padding-left:22px;line-height:1.9">${e.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+        ${can ? `<button type="button" class="btn sm" style="margin-bottom:12px" data-act="go" data-id="${esc(p.id)}">前往 ${esc(p.label)}</button>` : ''}</details>`;
+    }).join('') || '<div class="empty">找不到相关说明，换个简短的关键字试试</div>';
+  };
+  $('#helpQ').oninput = e => { ui.helpQ = e.target.value; draw(); };
+  $$('[data-help-cat]').forEach(b => b.onclick = () => { ui.helpCat = b.dataset.helpCat; ui.helpQ = ''; $('#helpQ').value = ''; draw(); });
+  draw();
+}
 const NAV = [
   {id:'dashboard', label:'工作台', icon:'dashboard', fn:pageDashboard, perm:'dashboard'},
   {group:'业务管理'},
@@ -24416,11 +24555,13 @@ const NAV = [
   {id:'expenses', label:'报销管理', icon:'coin', fn:pageExpenses, badge:expCount, perm:['expense', 'exp.approve', 'exp.flow', 'finance']},
   {id:'punch',label:'上下班打卡',icon:'clock',fn:pagePunch,mod:'hr'},
   {id:'myLeaves',label:'我的请假',icon:'calendar',fn:pageMyLeaves,mod:'hr'},
+  {id:'myCalendar',label:'我的行事历',icon:'calendar',fn:pageMyCalendar,mod:'hr'},
   {id:'office', label:'行政办公', icon:'file', fn:pageOffice, mod:'hr'},
   {id:'employees', label:'人事管理', icon:'id', fn:pageEmployees, perm:'hr'},
   {id:'reports', label:'统计报表', icon:'chart', fn:pageReports, perm:'reports'},
   {group:'系统'},
-  {id:'settings', label:'系统设置', icon:'settings', fn:pageSettings}
+  {id:'settings', label:'系统设置', icon:'settings', fn:pageSettings},
+  {id:'help', label:'使用说明', icon:'info', fn:pageHelp}
 ];
 const PAGES = Object.fromEntries(NAV.filter(n => n.id).map(n => [n.id, n]));
 const visiblePage = n => (n.id === 'dashboard' && typeof isMobileEdition === 'function' && isMobileEdition() && mobHomeMode() === 'grid') || ((!n.adminOnly || isAdmin()) && (!n.demoHide || !window.XERP_DEMO) && (!n.mod || (db.settings.modules || []).includes(n.mod)) && (!n.perm || [].concat(n.perm).some(can) || (n.id === 'expenses' && ((db.expenses || []).length > 0 || (db.advances || []).length > 0))));
@@ -24530,6 +24671,7 @@ function mobBaseHub() {
     PAGES.suppliers && visiblePage(PAGES.suppliers) ? ['供应商管理', 'truck', 'go', 'suppliers'] : null,
     PAGES.finance && visiblePage(PAGES.finance) ? ['结算账户', 'wallet', 'mobTile', 'accounts'] : null,
     ['系统设置', 'settings', 'go', 'settings'],
+    ['使用说明', 'info', 'go', 'help'],
     isMobileEdition() && (isAdmin() || can('dashboard')) ? [mobHomeMode() === 'grid' ? '切换经典工作台' : '切换宫格首页', 'chart', 'mobHomeMode', mobHomeMode() === 'grid' ? 'classic' : 'grid'] : null,
     PORTAL_COMPANIES.length > 1 ? ['切换公司账套', 'warehouse', 'mobSwitchCo', ''] : null,
     NATIVE ? ['切换服务器', 'cloud', 'nativeServer', ''] : null,
@@ -24571,7 +24713,7 @@ function render() {
   if (!_lastSafeHash) _lastSafeHash = location.hash || ('#/' + p);
   if (p !== lastPageId) { lastPageId = p; window.scrollTo(0, 0); }
   // 分组标题只在组内有可见菜单时显示；桌面端拆分常用核心 + 可折叠行业与扩展 + 本地视角预设
-  const NAV_CORE_IDS = new Set(['dashboard','inventory','products','sales','purchase','customers','suppliers','finance','reports','settings','cloud','feedback']);
+  const NAV_CORE_IDS = new Set(['dashboard','inventory','products','sales','purchase','customers','suppliers','finance','reports','settings','help']);
   const NAV_ROLE_PRESETS = {
     all: { label: '全部模块视角', ids: null },
     boss: { label: '老板视角', ids: ['dashboard','sales','purchase','inventory','finance','reports','customers','suppliers','settings'] },
@@ -24594,7 +24736,7 @@ function render() {
       const presetKey = NAV_ROLE_PRESETS[prefs.navRolePreset] ? prefs.navRolePreset : 'all';
       const presetIds = NAV_ROLE_PRESETS[presetKey].ids;
       const visPages = NAV.filter(n => !n.group && visiblePage(n));
-      const coreSet = presetIds ? new Set(presetIds) : NAV_CORE_IDS;
+      const coreSet = presetIds ? new Set([...presetIds, 'help']) : NAV_CORE_IDS;
       const corePages = visPages.filter(n => coreSet.has(n.id));
       const extPages = visPages.filter(n => !coreSet.has(n.id));
       const extOpen = !!prefs.navExtOpen || extPages.some(n => n.id === p);
@@ -25611,7 +25753,7 @@ function uxRenderHelpers(){
   }
   if($('#prLines'))uxRequestEditor();
   if(!$('#uxHelpTools')){
-    const bar=$('.topbar')||$('#conn')?.parentElement;if(bar){const tools=document.createElement('span');tools.className='ops';tools.id='uxHelpTools';tools.innerHTML='<button class="btn sm" id="uxSearchButton">搜索</button><button class="btn sm" id="uxNotices">提示记录</button><button class="btn sm" id="uxKeyboard">快捷键</button>';bar.append(tools);$('#uxSearchButton').onclick=()=>uxSearchPrompt();$('#uxNotices').onclick=()=>uxOverlay('最近提示',uxNoticeHistory.map(x=>'<p>'+esc(x.at)+' '+esc(x.message)+'</p>').join('')||'<p>没有提示</p>');$('#uxKeyboard').onclick=()=>uxOverlay('快捷键','<p>Ctrl / Cmd + S：保存当前表单</p><p>Ctrl / Cmd + Shift + Enter：保存并打印</p><p>Alt + N：新建当前业务单据</p><p>Ctrl / Cmd + K：全局搜索</p><p>Esc：关闭当前弹窗（未保存会提示）</p>');}
+    const bar=$('.topbar')||$('#conn')?.parentElement;if(bar){const tools=document.createElement('span');tools.className='ops';tools.id='uxHelpTools';tools.innerHTML='<button class="btn sm" id="uxSearchButton">搜索</button><button class="btn sm" id="uxNotices">提示记录</button><button class="btn sm" id="uxKeyboard">快捷键</button><button class="btn sm" id="uxHelp">使用说明</button>';bar.append(tools);$('#uxHelp').onclick=()=>helpOpen();$('#uxSearchButton').onclick=()=>uxSearchPrompt();$('#uxNotices').onclick=()=>uxOverlay('最近提示',uxNoticeHistory.map(x=>'<p>'+esc(x.at)+' '+esc(x.message)+'</p>').join('')||'<p>没有提示</p>');$('#uxKeyboard').onclick=()=>uxOverlay('快捷键','<p>Ctrl / Cmd + S：保存当前表单</p><p>Ctrl / Cmd + Shift + Enter：保存并打印</p><p>Alt + N：新建当前业务单据</p><p>Ctrl / Cmd + K：全局搜索</p><p>Esc：关闭当前弹窗（未保存会提示）</p>');}
   }
 }
 if (typeof window !== 'undefined' && !window._xerpMobTbResizeBound) { window._xerpMobTbResizeBound = true; let _mobTbRz = null; window.addEventListener('resize', () => { clearTimeout(_mobTbRz); _mobTbRz = setTimeout(() => { if (typeof uxEnhanceMobileToolbars === 'function') uxEnhanceMobileToolbars(); }, 120); }); }

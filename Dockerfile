@@ -6,7 +6,7 @@
 FROM node:22-alpine
 
 WORKDIR /app
-COPY src/server.js src/portal.js src/open-api.js src/gap-features.js src/tax-money.js src/currency.js src/security-config.js src/accounting.js src/agri-grain.js src/ecommerce-analytics.js src/backup-offsite.js src/notify-chat.js src/zip-lite.js src/login-guard.js src/branding.js src/maintenance-admin.js src/client-ip.js src/archive.js src/auth-factors.js src/auth-policy.js src/social-login.js src/public-image-sanitize.js src/qr-svg.js src/self-update.js src/xlsx-cell-patch.js src/index.html ./
+COPY src/server.js src/portal.js src/open-api.js src/gap-features.js src/tax-money.js src/currency.js src/security-config.js src/accounting.js src/agri-grain.js src/ecommerce-analytics.js src/backup-offsite.js src/notify-chat.js src/zip-lite.js src/login-guard.js src/branding.js src/maintenance-admin.js src/client-ip.js src/archive.js src/auth-factors.js src/auth-policy.js src/social-login.js src/public-image-sanitize.js src/qr-svg.js src/self-update.js src/xlsx-cell-patch.js src/help-tw.json src/index.html ./
 COPY src/vendor ./vendor
 COPY extensions ./extensions
 
