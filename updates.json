@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.1.0",
-  "publishedAt": "2026-12-28T09:04:27+08:00",
+  "publishedAt": "2026-12-28T09:04:45+08:00",
   "notes": [
     "新增客戶自助報修(掃 QR Code 填單 / 附照片), 確認受理後才建維修工單",
     "報價單可產生線上檢視連結給客戶, 也能轉成專案 / 採購申請或合約",
@@ -11,6 +11,22 @@
     "打卡可要求 GPS / 公司 Wi-Fi / NFC 驗證, 限定門店帳號看不到別店銷售單, 維修進度頁不再顯示內部備註."
   ],
   "packages": {
+    "fnos": {
+      "version": "3.1.0",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.1.0/xerp-3.1.0.fpk",
+      "sha256": "f7d1e7505e87f979eaa5c206064dc5107d092fd8553d7e4363325166142b4f73",
+      "size": 2796074,
+      "file": "xerp-3.1.0.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "3.1.0",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.1.0/xerp-3.1.0-windows-x64-setup.exe",
+      "sha256": "61a804565930c1b289a103dd70c5314cce5289d93c076bcbd9a9600bdf5e7000",
+      "size": 25148572,
+      "file": "xerp-3.1.0-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "3.1.0",
       "url": "https://github.com/wartw/x.erp/releases/download/v3.1.0/xerp-3.1.0-android.apk",
@@ -34,7 +50,8 @@
       "kind": "docker",
       "image": "ghcr.io/wartw/xerp:3.1.0",
       "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v3.1.0/xerp-3.1.0-docker-amd64.tar.gz"
+        "https://github.com/wartw/x.erp/releases/download/v3.1.0/xerp-3.1.0-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v3.1.0/xerp-3.1.0-docker-arm64.tar.gz"
       ],
       "note": "也可以下载离线包 docker load"
     }
