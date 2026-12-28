@@ -1,5 +1,5 @@
 appname               = xerp
-version               = 3.1.0.2
+version               = 3.1.1
 display_name          = x.erp
 desc                  = 轻量级企业资源计划（ERP）系统：商品与库存、销售、采购、客户/供应商往来、财务收支、人事与经营报表，多账号权限与操作日志，数据保存在 NAS 本地并每日自动备份。
 platform              = all
@@ -12,4 +12,4 @@ checkport             = true
 ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = xerp.Application
-changelog             = v3.1.0.2: 1) 新增一鍵更新: 管理員在系統設定確認後, 自動備份, 更換程式並重新啟動, 失敗會還原並退回原版; 2) 線上報價與報修頁不再改動公司, 客戶與商品名稱; 3) 客戶看到的錯誤訊息與自動備註改為繁體.
+changelog             = v3.1.1: 1) 同步原作者 v3.1.1; 2) 商品匯入可選目標倉庫並先預覽, 工作台指標卡可自訂, 報銷單可暫存草稿並附 PDF, 糧食退貨支援正磅差, 尾款可手動抹零; 3) 退貨, 套裝批號, 採購計畫核銷, 報銷沖抵與日報匯率等審計修復; 4) 新增密碼長度, 登入天數與跨來源的安全設定.
