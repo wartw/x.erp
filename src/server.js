@@ -7943,7 +7943,7 @@ function visibleData(ctx) {
     || (l.approval && Array.isArray(l.approval.steps) && l.approval.steps.some(s => (s.approvers || []).includes(ctx.user.username))));
   // Fork (req 15): punches/overtime — HR sees all; everyone else sees their own, and approvers see what awaits them.
   // Fork: employee calendar. HR sees everyone, but a private entry of someone else only shows as busy time.
-  const myEmp = list('employees').find(e => e.userId === ctx.user.id);
+  const myEmp = listV('employees').find(e => e.userId === ctx.user.id);
   data.myEmployee = myEmp ? [{ id: myEmp.id, name: myEmp.name }] : [];
   data.empEvents = data.empEvents.filter(x => P.has('hr') || (myEmp && x.empId === myEmp.id)).map(x => empEventView(x, myEmp));
   if (data.punches) data.punches = data.punches.filter(p => P.has('hr') || p.userId === ctx.user.id);
