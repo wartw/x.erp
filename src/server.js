@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '3.1.1';
+const VERSION = '3.1.1.1';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
@@ -422,7 +422,7 @@ function attendancePayrollGuard(old,next) {
 function audit(ctx, action, detail = '') { S.audit.run(new Date().toISOString(), ctx.user ? ctx.user.name : '-', action, String(detail).slice(0, 300), ctx.ip || ''); }
 
 /* ================= 业务常量 ================= */
-const COLS = ['documentFiles','priceMonitors','priceRules','kits','contractConfirmations','orderDrafts', 'quotations', 'bankStatements', 'exchanges', 'productFields', 'returnReasons', 'gapRequests', 'demandUnits', 'purchaseRequests', 'purchaseRequestLinks', 'planReceiptLinks', 'purchaseBatches', 'landedCostAdjustments', 'glBooks', 'glSubjects', 'glPeriods', 'glVouchers', 'glEvents', 'glMappings', 'products', 'customers', 'suppliers', 'employees', 'sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'warehouses', 'warehouseBins', 'transferDocs', 'batches', 'serials', 'carriers', 'shipments', 'shipBills', 'shipLabels', 'accounts', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'projects', 'deliveries', 'invoices', 'grainDocs', 'grainVehicles', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'contractTpls', 'attendance', 'leaves', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'fieldPlots', 'farmLogs', 'repairOrders', 'repairIntakeEntries', 'repairIntakes', 'productionOrders', 'productionRequests', 'outsourceOrders', 'mesWorkOrders', 'mesReports', 'schedules', 'todos', 'priceMonitors', 'adminSeals', 'adminSealLogs', 'adminVehicles', 'adminVehicleLogs'];
+const COLS = ['documentFiles','priceMonitors','priceRules','kits','contractConfirmations','orderDrafts', 'quotations', 'bankStatements', 'exchanges', 'productFields', 'returnReasons', 'gapRequests', 'demandUnits', 'purchaseRequests', 'purchaseRequestLinks', 'planReceiptLinks', 'purchaseBatches', 'landedCostAdjustments', 'glBooks', 'glSubjects', 'glPeriods', 'glVouchers', 'glEvents', 'glMappings', 'products', 'customers', 'suppliers', 'employees', 'sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'warehouses', 'warehouseBins', 'transferDocs', 'batches', 'serials', 'carriers', 'shipments', 'shipBills', 'shipLabels', 'accounts', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'projects', 'deliveries', 'invoices', 'grainDocs', 'grainVehicles', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'contractTpls', 'attendance', 'leaves', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'fieldPlots', 'farmLogs', 'repairOrders', 'repairIntakeEntries', 'repairIntakes', 'productionOrders', 'productionRequests', 'outsourceOrders', 'mesWorkOrders', 'mesReports', 'schedules', 'todos', 'empEvents', 'priceMonitors', 'adminSeals', 'adminSealLogs', 'adminVehicles', 'adminVehicleLogs'];
 const DATED = ['sales', 'purchases', 'salesReturns', 'purchaseReturns', 'stockLogs', 'stockDocs', 'checkDocs', 'finance', 'transferDocs', 'shipments', 'shipBills', 'acctTransfers', 'expenses', 'advances', 'partyPayments', 'deliveries', 'invoices', 'grainDocs', 'grainTransports', 'grainReturns', 'grainConfirmations', 'dryingSettlements', 'grainSettlements', 'contracts', 'attendance', 'punches', 'overtimeRequests', 'payrolls', 'fixedAssets', 'engJobs', 'farmLogs', 'repairOrders', 'productionOrders', 'outsourceOrders'];
 const CATS = ['电子产品', '办公用品', '家居用品', '食品饮料'];
 const LEVELS = ['VIP', 'A级', 'B级', 'C级'];
@@ -2189,6 +2189,7 @@ function deleteEntity(ctx, col, id) {
       }
     }
     del(col, id);
+    if (col === 'employees') list('empEvents').filter(x => x.empId === id).forEach(x => del('empEvents', x.id));
     if (col === 'customers' && rec.linkedSupplierId) {
       const sup = get('suppliers', rec.linkedSupplierId);
       if (sup && sup.linkedCustomerId === id) { delete sup.linkedCustomerId; put('suppliers', sup); }
@@ -7820,6 +7821,7 @@ function visibleData(ctx) {
     mesReports: P.has('production.view'),
     schedules: true,
     todos: true,
+    empEvents: true,
     adminSeals: true,
     adminSealLogs: true,
     adminVehicles: true,
@@ -7940,6 +7942,10 @@ function visibleData(ctx) {
     || (l.deputyId && get('employees', l.deputyId)?.userId === ctx.user.id)
     || (l.approval && Array.isArray(l.approval.steps) && l.approval.steps.some(s => (s.approvers || []).includes(ctx.user.username))));
   // Fork (req 15): punches/overtime — HR sees all; everyone else sees their own, and approvers see what awaits them.
+  // Fork: employee calendar. HR sees everyone, but a private entry of someone else only shows as busy time.
+  const myEmp = list('employees').find(e => e.userId === ctx.user.id);
+  data.myEmployee = myEmp ? [{ id: myEmp.id, name: myEmp.name }] : [];
+  data.empEvents = data.empEvents.filter(x => P.has('hr') || (myEmp && x.empId === myEmp.id)).map(x => empEventView(x, myEmp));
   if (data.punches) data.punches = data.punches.filter(p => P.has('hr') || p.userId === ctx.user.id);
   if (data.overtimeRequests) data.overtimeRequests = data.overtimeRequests.filter(o => P.has('hr') || o.userId === ctx.user.id
     || (o.approval && Array.isArray(o.approval.steps) && o.approval.steps.some(s => (s.approvers || []).includes(ctx.user.username))));
@@ -15259,6 +15265,61 @@ route('PUT', '/api/departments', ctx => namedList(ctx, { key: 'departments', col
 // Fork: built-in help (src/help-tw.json). Read from disk once; nothing is sent anywhere.
 let helpCache = null;
 route('GET', '/api/help', () => helpCache || (helpCache = { entries: JSON.parse(fs.readFileSync(path.join(__dirname, 'help-tw.json'), 'utf8')) }));
+// Fork: employee calendar. Everyone keeps their own (through the account linked to the employee); HR can plan for anyone.
+// Private entries can only be opened, changed or created by their owner; entries planned by HR are read-only for the employee.
+const EMP_EVENT_CATS = ['会议', '外勤', '出差', '培训', '排班', '其他'];
+function empEventView(x, myEmp) {
+  return x.private && !(myEmp && x.empId === myEmp.id) ? { id: x.id, empId: x.empId, startAt: x.startAt, endAt: x.endAt, allDay: x.allDay, private: true, masked: true, title: '' } : x;
+}
+function empEventAccess(ctx, empId) {
+  if (!enabledModules().includes('hr')) fail('人事模块未启用', 403);
+  const own = list('employees').find(e => e.userId === ctx.user.id), hr = ctx.perms.has('hr');
+  const emp = empId ? list('employees').find(e => e.id === empId) : own;
+  if (!emp) { if (empId && hr) fail('员工不存在', 404); fail('您的账号还没有对应的员工档案，请联系人事设置', empId ? 403 : 400); }
+  const mine = !!own && own.id === emp.id;
+  if (!mine && !hr) fail('只能管理自己的行事历', 403);
+  return { emp, own, mine, hr };
+}
+function cleanEmpEvent(b, mine) {
+  const allDay = b.allDay === true || b.allDay === '1';
+  const at = (v, label) => {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:T(([01]\d|2[0-3]):[0-5]\d))?$/.exec(String(v || ''));
+    if (!m || !isDate(m[1]) || (!allDay && !m[2])) fail(label + '不正确');
+    return allDay ? m[1] : m[1] + 'T' + m[2];
+  };
+  const startAt = at(b.startAt, '开始时间'), endAt = at(b.endAt, '结束时间');
+  if (allDay ? endAt < startAt : endAt <= startAt) fail('结束时间必须晚于开始时间');
+  if (Date.parse(endAt.slice(0, 10)) - Date.parse(startAt.slice(0, 10)) > 366 * 864e5) fail('单笔行程最长一年');
+  const isPrivate = b.private === true || b.private === '1';
+  if (isPrivate && !mine) fail('只有本人可以建立私人行程');
+  const category = canonWord(EMP_EVENT_CATS, str(b.category, 20));
+  return { title: str(b.title, 120) || fail('请填写行程标题'), category: EMP_EVENT_CATS.includes(category) ? category : '其他', allDay, startAt, endAt, place: str(b.place, 120), note: str(b.note, 1000), private: isPrivate };
+}
+function empEventForWrite(ctx, id) {
+  const old = get('empEvents', id) || fail('行程不存在', 404), acc = empEventAccess(ctx, old.empId);
+  if (!acc.mine && old.private) fail('这是员工的私人行程，不能修改', 403);
+  if (!acc.hr && old.creatorId !== ctx.user.id) fail('这笔行程由人事安排，请联系人事修改', 403);
+  return { old, ...acc };
+}
+route('POST', '/api/emp-events', ctx => tx(() => {
+  const { emp, own, mine } = empEventAccess(ctx, str(ctx.body.empId, 64));
+  if (!mine && emp.status === '离职') fail('该员工已离职，不能安排行程');
+  const rec = { id: uid(), empId: emp.id, ...cleanEmpEvent(ctx.body, mine), version: 1, creatorId: ctx.user.id, creator: ctx.user.name, createdAt: new Date().toISOString() };
+  put('empEvents', rec); audit(ctx, '新增员工行程', `${emp.name} ${rec.startAt.slice(0, 10)}${rec.private ? '' : ' ' + rec.title}`);
+  return empEventView(rec, own);
+}));
+route('PUT', '/api/emp-events/:id', ctx => tx(() => {
+  const { old, emp, own, mine } = empEventForWrite(ctx, ctx.params.id);
+  if (ctx.body.version != null && Number(ctx.body.version) !== old.version) fail('行程已被修改，请刷新后重试', 409);
+  const next = { ...old, ...cleanEmpEvent({ ...old, ...ctx.body }, mine), version: (old.version || 1) + 1, updatedAt: new Date().toISOString(), updater: ctx.user.name };
+  put('empEvents', next); audit(ctx, '修改员工行程', `${emp.name} ${next.startAt.slice(0, 10)}${next.private ? '' : ' ' + next.title}`);
+  return empEventView(next, own);
+}));
+route('DELETE', '/api/emp-events/:id', ctx => tx(() => {
+  const { old, emp } = empEventForWrite(ctx, ctx.params.id);
+  del('empEvents', old.id); audit(ctx, '删除员工行程', `${emp.name} ${old.startAt.slice(0, 10)}${old.private ? '' : ' ' + old.title}`);
+  return { ok: true };
+}));
 route('POST', '/api/schedules', ctx => tx(() => {
   const title = str(ctx.body.title, 120) || fail('请填写日程标题');
   const date = str(ctx.body.date, 20);
