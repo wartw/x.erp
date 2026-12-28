@@ -22,6 +22,7 @@
 !src/social-login.js
 !src/public-image-sanitize.js
 !src/qr-svg.js
+!src/self-update.js
 !src/xlsx-cell-patch.js
 !src/index.html
 !src/vendor/

@@ -21,6 +21,9 @@ const SESSION_DAYS = 7;
 // company's module cap via the child's /api/module-cap. Never leaves this process except to our own children.
 const PORTAL_SECRET = crypto.randomBytes(32).toString('hex');
 fs.mkdirSync(DATA_DIR, { recursive: true });
+// Fork: one-click update. The process the platform starts only supervises; the portal itself runs as its child.
+const SELFUP = require('./self-update');
+if (SELFUP.supervise({ builtin: __dirname, dataDir: DATA_DIR })) return;
 const log = (...m) => console.log(new Date().toLocaleString('zh-CN', { hour12: false }), ...m);
 
 const reg = new DatabaseSync(path.join(DATA_DIR, 'registry.db'));
@@ -134,6 +137,10 @@ const memberships = uid => reg.prepare('SELECT c.* FROM members m JOIN companies
 const companyDb = c => { const db = new DatabaseSync(path.join(c.dir, 'erp.db')); db.exec('PRAGMA busy_timeout=5000'); return db; };
 const childOf = new Map();
 let stopping = false;
+const selfUpdate = SELFUP.createSelfUpdate({ appDir: __dirname, dataDir: DATA_DIR, log: (...a) => log(...a), health: () => Promise.all(reg.prepare('SELECT code, port FROM companies WHERE enabled = 1').all().map(async c => {
+  try { const r = await (await fetch(`http://127.0.0.1:${c.port}/api/ping`, { signal: AbortSignal.timeout(5000) })).json(); return { code: c.code, ok: r.app === 'XERP', version: r.version }; }
+  catch (e) { return { code: c.code, ok: false }; }
+})) });
 
 function ensureCompanyUser(c, u, role, roleId = null) {
   const db = companyDb(c);
@@ -626,6 +633,7 @@ const server = http.createServer(async (req, res) => {
     if(req.method==='GET'&&req.url==='/api/portal/info')return json(res,200,{portal:true,ready:false,companies:[]});
     return json(res,503,{error:'管理员密码文件无效，请联系管理员查看日志'});
   }
+  if (selfUpdate.held()) { res.setHeader('Retry-After', '5'); return json(res, 503, { error: '系统正在更新，请稍候', updating: true }); }  // nothing is written until the new version is confirmed
   let url;
   try { url = new URL(req.url, 'http://localhost'); }
   catch (e) { res.writeHead(400, { 'Content-Type': 'text/plain' }); return res.end('bad url'); }
@@ -811,6 +819,24 @@ const server = http.createServer(async (req, res) => {
       if (!me.admin) return json(res, 403, { error: '需要全局管理员权限' });
       if (process.env.XERP_DEMO === '1') return json(res, 403, { error: '演示环境不能修改' });
       try { const r = brand.save(await body(req)); log('修改品牌与登录页', me.username); return json(res, 200, r); } catch (e) { return json(res, e.status || 400, { error: e.message }); }
+    }
+    if ((p === '/api/portal/update' && req.method === 'GET') || (p === '/api/portal/update/install' && req.method === 'POST')) {
+      const me = sess && reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id);
+      if (!me) return json(res, 401, { error: '登录已失效' });
+      if (!me.admin) return json(res, 403, { error: '需要全局管理员权限' });
+      if (req.method === 'GET') {
+        const st = selfUpdate.status();
+        if (url.searchParams.get('check') === '1' && st.supported) { try { Object.assign(st, await selfUpdate.check()); } catch (e) { st.checkError = e.message; } }
+        return json(res, 200, st);
+      }
+      // Replacing the program is asked for with the password again, so an unattended or stolen session cannot do it.
+      const b = await body(req), key = 'update|' + me.id;
+      if (!checkPortalLoginLimit(key, LOGIN_LIMIT)) return json(res, 429, { error: '密码错误次数过多，请 15 分钟后再试' });
+      const a = Buffer.from(hashPwd(String(b.password || ''), me.salt).hash, 'hex'), h = Buffer.from(me.hash || '', 'hex');
+      if (a.length !== h.length || !crypto.timingSafeEqual(a, h)) { recordPortalLoginFail(key); return json(res, 403, { error: '密码不正确' }); }
+      loginFails.delete(key);
+      try { return json(res, 200, await selfUpdate.install(String(b.version || ''), me.username)); }
+      catch (e) { log('一键更新未执行：' + e.message); return json(res, 409, { error: e.message }); }
     }
     if (p === '/api/portal/login-guard' && (req.method === 'GET' || req.method === 'PUT')) {
       if (!sess) return json(res, 401, { error: '登录已失效' });
@@ -1322,17 +1348,19 @@ function listenPortal(){
     activeListenHost = listenHost;
     log('x.erp 网关已启动（' + (listenHost === '::' ? 'IPv4/IPv6 双栈，公网 IPv6 已开启' : '仅 IPv4 ' + listenHost + '，公网 IPv6 已关闭') + '），端口 ' + PORT + '，账套端口从 ' + BASE_PORT + ' 起');
     // Fork: the company server that made the first password runs before its output is relayed, so show it here.
+    selfUpdate.listening().catch(e => log('更新检查失败：' + e.message));
     try { const pw = fs.readFileSync(path.join(DATA_DIR, 'initial-admin-password.txt'), 'utf8').trim(); if (pw) log('管理员初始密码：账号 admin，密码 ' + pw + '（首次登录后须修改，修改后自动删除）'); } catch { /* none */ }
   });
 }
+const shutdownPortal = () => {
+  if (stopping) return;
+  log('网关停止');
+  stopChildren();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1000).unref();
+};
+selfUpdate.onStop(shutdownPortal);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
-  try {
-    process.on(sig, () => {
-      log('网关停止');
-      stopChildren();
-      server.close(() => process.exit(0));
-      setTimeout(() => process.exit(0), 1000).unref();
-    });
-  } catch (e) {}
+  try { process.on(sig, shutdownPortal); } catch (e) {}
 }
 boot().catch(e => { log('启动失败：' + e.message); process.exit(1); });

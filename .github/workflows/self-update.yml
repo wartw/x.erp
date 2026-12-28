@@ -1,0 +1,62 @@
+# 一鍵更新的實機檢查（本 fork）：在真的 Docker 容器與 Windows 上，各做一次成功的更新與一次會失敗、必須退回的更新。
+# 只測試，不發布任何東西。
+name: self-update
+on:
+  pull_request:
+    paths: ['src/self-update.js', 'src/portal.js', 'Dockerfile', 'tools/pack-app.mjs', 'tests/self-update-drive.mjs', '.github/workflows/self-update.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: 建置映像與測試套件
+        run: |
+          docker build -t xerp:test .
+          node tests/self-update-drive.mjs pack "$RUNNER_TEMP/pkg"
+      - name: 容器內一鍵更新、失敗退回
+        run: |
+          set -euo pipefail
+          docker run -d --name xerp-su --restart unless-stopped -p 8686:8686 -v xdata:/data -v "$RUNNER_TEMP/pkg:/pkg:ro" -e XERP_ADMIN_PASSWORD=ci-pass-123 \
+            -e XERP_UPDATE_ALLOW_LOCAL=1 -e XERP_UPDATE_URL=http://127.0.0.1:8799/updates.json xerp:test
+          docker exec -d xerp-su node /pkg/serve.mjs /pkg
+          node tests/self-update-drive.mjs run http://127.0.0.1:8686 ci-pass-123 || { docker logs xerp-su; exit 1; }
+          test "$(docker inspect -f '{{.RestartCount}}' xerp-su)" = 0
+      - name: 重啟與重建容器後仍是新版；停止時間正常
+        run: |
+          set -euo pipefail
+          s=$(date +%s); docker stop xerp-su; e=$(date +%s); echo "stop took $((e-s))s"; test $((e-s)) -lt 9
+          docker rm xerp-su; docker run -d --name xerp-su -p 8686:8686 -v xdata:/data xerp:test
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8686/api/ping && break; sleep 1; done
+          curl -sf http://127.0.0.1:8686/api/ping | grep -q '"version":"99.0.0.1"' || { docker logs xerp-su; exit 1; }
+          docker logs xerp-su | tail -20
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: 一鍵更新、失敗退回、重啟
+        shell: bash
+        env:
+          XERP_ADMIN_PASSWORD: ci-pass-123
+          XERP_UPDATE_ALLOW_LOCAL: '1'
+          XERP_UPDATE_URL: http://127.0.0.1:8799/updates.json
+        run: |
+          set -euo pipefail
+          T=$(cygpath -m "$RUNNER_TEMP"); node tests/self-update-drive.mjs pack "$T/pkg"
+          mkdir -p "$T/app"; for f in $(sed -n 's/^COPY //p' Dockerfile | sed 's/ [^ ]*$//'); do cp -r "$f" "$T/app/"; done
+          node "$T/pkg/serve.mjs" "$T/pkg" &
+          node "$T/app/portal.js" --data "$T/data" --port 8686 --base-currency TWD --data-locale zh-TW > "$T/log.txt" 2>&1 &
+          node tests/self-update-drive.mjs run http://127.0.0.1:8686 ci-pass-123 || { cat "$T/log.txt"; exit 1; }
+          cat "$T/log.txt"; test -d "$T/app/app-updates/99.0.0.1"; test ! -e "$T/data/app-updates"
+          powershell -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { \$_.CommandLine -match 'portal.js|server.js' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }"; sleep 3
+          node "$T/app/portal.js" --data "$T/data" --port 8686 --base-currency TWD --data-locale zh-TW > "$T/log2.txt" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8686/api/ping && break; sleep 1; done
+          curl -sf http://127.0.0.1:8686/api/ping | grep -q '"version":"99.0.0.1"' || { cat "$T/log2.txt"; exit 1; }

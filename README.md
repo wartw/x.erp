@@ -19,7 +19,7 @@
 - 資料不經過任何第三方伺服器；對外連線只有自己開啟的功能：匯率自動更新（只送出幣別代碼）、訊息通知（群機器人、郵件、Telegram、LINE）、Cloudflare Turnstile 人機驗證
 
 **版本與發佈**
-- 應用內檢查更新只看本儲存庫的 `updates.json` 與 Release，只下載不自動安裝
+- 應用內檢查更新只看本儲存庫的 `updates.json` 與 Release；由管理員輸入密碼確認後可**一鍵更新**（Docker、飛牛、Windows），不會自動安裝
 - Docker 映像（`ghcr.io/wartw/xerp`）、飛牛 fnOS、Windows、Android 安裝包都由本儲存庫的 GitHub Actions 建置發佈
 - 版本號：剛同步原作者時用他的三段版號（例如 `v2.22.1`），之後本 fork 自己的修訂加第四段（`v2.22.1.1`、`v2.22.1.2`⋯）
 
@@ -145,6 +145,7 @@ docker run -d --name xerp --restart unless-stopped \
 
 或者用儲存庫裡的 [`docker-compose.yml`](docker-compose.yml)：`docker compose up -d`。瀏覽器開啟 `http://NAS地址:8686`，帳號 `admin`，密碼是 `XERP_ADMIN_PASSWORD`（**請務必設定**；不設定時預設 `admin123` 只能在伺服器本機登入，從 NAS 以外的電腦會被拒絕。忘記或沒設定時，在資料資料夾放一個 `admin-password.txt`，內容寫新密碼，重啟容器即可重設；`XERP_ADMIN_PASSWORD` 只在第一次啟動時生效）。
 
+- **一鍵更新**（v3.1.0.2 起）：系統設定 → 常規設定 → 版本更新 → 檢查更新，不用拉映像或重建容器。說明見 [docs/self-update.md](docs/self-update.md)
 - **升級**：`docker pull ghcr.io/wartw/xerp:latest` 後重建容器（compose：`docker compose pull && docker compose up -d`）
 - **連不上 ghcr.io 時**：到 [Releases](https://github.com/wartw/x.erp/releases/latest) 下載離線映像包 `xerp-<版本>-docker-amd64.tar.gz`（ARM 裝置用 `arm64`），執行 `docker load -i xerp-<版本>-docker-amd64.tar.gz` 匯入，之後同上
 - **環境變數**：`XERP_ADMIN_PASSWORD` 首次啟動的管理員密碼（本 fork 已移除匿名使用統計）；`TZ` 預設 `Asia/Shanghai`，台灣請設 `Asia/Taipei`

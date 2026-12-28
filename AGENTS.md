@@ -151,6 +151,7 @@ This file governs every AI assistant working on this fork. Read it before making
 
 - 伺服器只從 `https://raw.githubusercontent.com/wartw/x.erp/main/updates.json` 讀版本清單（可用 `XERP_UPDATE_REPO` 覆蓋），安裝包網址必須以 `https://github.com/wartw/x.erp/releases/download/` 開頭（`UPDATE_PKG_PREFIX`）；Android 客戶端 `MainActivity.java` 同樣規則。
 - 根目錄 `updates.json` 只能列本 fork 自己發布的安裝包。**同步 upstream 時不要採用原作者的 `updates.json`**，否則使用者會被引導安裝含付費功能與遙測的原版。它由 `release-manifests` 工作流程自動產生，不需手動編輯。
+- **一鍵更新**（`src/self-update.js`，v3.1.0.2）：平台啟動的 `portal.js` 只當監督程序，真正的服務是它的子程序。套件是 Release 的 `xerp-app-<版本>.json.gz`（`tools/pack-app.mjs`，檔案清單取自 `Dockerfile` 的 `COPY`；**新增程式檔要加進 Dockerfile**），解到 `<資料>/app-updates/<版本>`（Windows 是安裝目錄，因為服務以 SYSTEM 執行、ProgramData 一般使用者可寫）。順序：下載、核對 SHA-256、試開新版 → 停機 → 複製資料庫 → 試跑（這段期間一律回 503，不可寫入）→ 回報正常才開放；失敗就還原資料庫並退回。不可改成自動安裝、不可放寬網址與校驗、安裝必須是全域管理員並再輸入密碼。`XERP_SELF_UPDATE=0` 可關閉。測試：`tests/fork-self-update.test.mjs`，實機檢查：`.github/workflows/self-update.yml`。
 
 ### 版本號規則（四段）
 
