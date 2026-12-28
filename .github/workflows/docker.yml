@@ -106,3 +106,6 @@ jobs:
           # fork: the browser extension (Chrome / Edge, load unpacked) as its own Release asset
           node tools/pack-extension.mjs "xerp-order-importer-$VER.zip"
           node tools/upload-release.mjs "$TAG" "xerp-order-importer-$VER.zip"
+          # fork: program files for one-click update (src/self-update.js)
+          node tools/pack-app.mjs "xerp-app-$VER.json.gz"
+          node tools/upload-release.mjs "$TAG" "xerp-app-$VER.json.gz"

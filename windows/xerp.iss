@@ -51,6 +51,9 @@ Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescriptio
 [Run]
 Filename: "http://127.0.0.1:{code:GetPort}/"; Description: "打开 x.erp"; Flags: postinstall shellexec nowait skipifsilent; Check: ServiceStarted
 
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\app-updates"
+
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\xerp-service.ps1"" -Action uninstall -AppDir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "StopXerp"
 

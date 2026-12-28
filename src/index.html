@@ -884,7 +884,7 @@ html.mobile-edition .mob-hub-btn svg.i{width:19px;height:19px;color:var(--mob-te
   <aside class="sidebar">
     <div class="brand"><div class="logo" id="sLogo">E</div><span class="brand-name" id="sName">x.erp</span></div>
     <nav id="nav"></nav>
-<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.1.0.1</a> · 数据保存在服务器</div>
+<div class="side-foot"><a href="javascript:void 0" id="sideVer" data-act="about" translate="no" style="color:inherit">v3.1.0.2</a> · 数据保存在服务器</div>
   </aside>
   <div class="backdrop" data-act="toggleSide"></div>
   <div class="main">
@@ -20941,13 +20941,54 @@ function updateRender(r) {
   } else {
     actions = `<div class="tip-line">当前平台没有可直接下载的安装包，请按官网说明手动更新。</div>`;
   }
+  const self = r.self;
+  if (self && self.supported && self.hasUpdate && self.ready && self.latest === r.latest) {
+    actions = `<div style="margin-top:8px"><button class="btn primary" data-act="selfUpdate" data-id="${esc(r.latest)}">${ic('refresh')}一键更新</button></div>
+      <p class="sub-t" style="margin-top:8px">会自动备份资料库、更换程序并重新启动，期间约 1～3 分钟不能使用；新版本启动失败会还原资料并退回目前版本。</p>
+      <details style="margin-top:8px"><summary class="sub-t" style="cursor:pointer">其他更新方式</summary>${actions}</details>`;
+  } else if (self && self.supported && self.hasUpdate && !self.ready) actions += '<p class="sub-t" style="margin-top:8px">这个版本的一键更新包还没有准备好，请稍后再检查。</p>';
   box.innerHTML = `<div class="tip-line" style="margin-bottom:8px"><b>发现新版本 v${esc(r.latest)}</b>${p && p.size ? ' · ' + updSize(p.size) : ''} · 当前 v${esc(r.current)}</div>${notes}${actions}`;
+}
+// Fork: one-click update (src/self-update.js). The page waits through the restart and reports how it ended.
+function selfUpdate(version) {
+  formModal({ title: '一键更新到 v' + version, okText: '开始更新', data: {}, fields: [
+    { n: 'password', l: '请输入你的登录密码确认', type: 'password', req: 1, span: 1, hint: '更新期间所有账套都会暂停使用，请先通知正在使用的人。' }],
+  onSubmit: async v => {
+    const started = Date.now();
+    const before = (await api('GET', '/api/portal/update')).last;
+    const locked = on => { $('#mask').dataset.locked = on ? '1' : ''; };
+    openModal(`${modalHead('正在更新')}<div class="m-body"><div class="tip-line"><b id="suStage">正在下载并检查新版本…</b></div><p class="sub-t" style="margin-top:10px">请不要关闭服务器。这个页面会在完成后自动重新载入。</p></div>`);
+    locked(true);
+    try { await api('POST', '/api/portal/update/install', { version, password: v.password }); }
+    catch (e) { locked(false); closeModal(); toast(e.message, 'error'); return; }
+    const say = t => { const el = $('#suStage'); if (el) el.textContent = t; };
+    say('正在备份并切换到新版本…');
+    for (;;) {
+      await new Promise(r => setTimeout(r, 2000));
+      let st = null;
+      try { const x = await fetch('/api/portal/update', { headers: { Authorization: 'Bearer ' + LS.get('token') }, cache: 'no-store' }); if (x.ok) st = await x.json(); } catch (e) {}
+      const l = st && st.last;
+      if (l && (!before || l.at !== before.at)) {
+        if (l.ok) { say('更新完成，正在重新载入…'); setTimeout(() => location.reload(), 800); return; }
+        locked(false);
+        openModal(`${modalHead('更新没有成功')}<div class="m-body"><div class="tip-line" style="color:var(--red)">${esc(l.error || '')}</div><p class="sub-t" style="margin-top:10px">已退回 v${esc(l.from)}，资料已还原到更新前。</p></div><div class="m-foot"><button class="btn primary" id="suReload">重新载入</button></div>`);
+        $('#suReload').onclick = () => location.reload();
+        return;
+      }
+      if (Date.now() - started > 180000) say('更新时间比预期长，仍在等待服务器…');
+    }
+  } });
 }
 async function updateCheck() {
   const b = $('#updCheck'), box = $('#updBox'); if (!box) return;
   if (b) { b.disabled = true; b.innerHTML = ic('refresh') + '检查中…'; }
   box.innerHTML = '<p class="sub-t">正在连接更新服务器…</p>';
-  try { updateRender(await api('GET', '/api/update/check')); }
+  try {
+    const r = await api('GET', '/api/update/check');
+    // Fork: where the service can replace itself, offer that first; the ways above stay available.
+    if (PORTAL && r.ok) { try { r.self = await api('GET', '/api/portal/update?check=1'); } catch (e) { r.self = null; } }
+    updateRender(r);
+  }
   catch (e) { box.innerHTML = `<div class="tip-line" style="color:var(--red)">${esc(e.message)}</div>`; }
   finally { if (b) { b.disabled = false; b.innerHTML = ic('refresh') + '检查更新'; } }
 }
@@ -21439,7 +21480,7 @@ function pageSettings() {
       ${NATIVE ? (typeof isHarmonyClient === 'function' && isHarmonyClient()
         ? `<div class="setting-row"><div class="sr-group"><b>鸿蒙客户端</b><small>当前 v${esc(NATIVE.version ? NATIVE.version() : '')} · 独立配置隔离，请通过华为应用市场或内测渠道更新</small></div><button class="btn" data-act="apkUpdate">${ic('refresh')}更新说明</button></div>`
         : `<div class="setting-row"><div class="sr-group"><b>安卓客户端</b><small>当前 v${esc(NATIVE.version ? NATIVE.version() : '')} · 下载后由系统确认安装</small></div><button class="btn" data-act="apkUpdate">${ic('download')}检查客户端更新</button></div>`) : ''}
-      <div id="updBox"><p class="sub-t">只检查版本、下载安装包，不会自动安装。下载前会再次向你确认，安装仍由你在应用中心或安装程序里完成。</p></div>
+      <div id="updBox"><p class="sub-t">按「检查更新」查看新版本。更新一律由管理员确认后才会进行，不会自动安装。</p></div>
     </div></div>
     <div class="card" data-set-scope="instance" style="margin-top:16px"><div class="card-head"><h3>网络与公网 IPv6 访问</h3></div><div class="card-body">
       <p class="sub-t" style="margin-bottom:10px">默认仅监听 IPv4（0.0.0.0），满足局域网、本机与反向代理访问需求，默认关闭公网 IPv6 监听以降低服务直接暴露风险。如确有通过公网 IPv6 直连的业务需要，可在此手动开启。</p>
@@ -25733,6 +25774,7 @@ const A = {
   payRedo: val => { const [kind, oid, fid] = split(val), f = byId(db.finance, fid); confirmBox(`确定撤销这笔 ${f ? money(f.amount, financeCurrency(f)) : ''} 收款，并重新选择账户收款吗？`, async () => { await api('DELETE', `/api/orders/${kind}/${oid}/pays/${fid}`); await reload(); render(); orderAct('pay', kind, oid); toast('原收款已撤销，请选择新账户重新收款'); }); },
   saveCostMethod: () => mutate('PUT', '/api/settings', {costMethod:$('#costMethod').value}, '成本核算口径已保存'),
   updateCheck: () => updateCheck(),
+  selfUpdate: v => selfUpdate(v),
   apkUpdate: () => {
     if (typeof isHarmonyClient === 'function' && isHarmonyClient()) {
       if (NATIVE && typeof NATIVE.checkAppUpdate === 'function') NATIVE.checkAppUpdate();
