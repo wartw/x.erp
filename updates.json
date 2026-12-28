@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.1.0.2",
-  "publishedAt": "2026-12-28T14:45:27+08:00",
+  "publishedAt": "2026-12-28T14:46:00+08:00",
   "notes": [
     "新增一鍵更新: 管理員在系統設定確認後, 自動備份, 更換程式並重新啟動, 失敗會還原並退回原版",
     "線上報價與報修頁不再改動公司, 客戶與商品名稱",
@@ -41,6 +41,24 @@
       "file": "xerp-scanner-3.1.0.2-android.apk",
       "kind": "apk",
       "versionCode": 3010002
+    },
+    "app": {
+      "version": "3.1.0.2",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.1.0.2/xerp-app-3.1.0.2.json.gz",
+      "sha256": "89edc4d2e1abb0d864f9c6bcb429ccd6a6ab1f375a0ca89d9fdc194b643e53cd",
+      "size": 4151358,
+      "file": "xerp-app-3.1.0.2.json.gz",
+      "kind": "app"
+    },
+    "docker": {
+      "version": "3.1.0.2",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:3.1.0.2",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v3.1.0.2/xerp-3.1.0.2-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v3.1.0.2/xerp-3.1.0.2-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
     }
   }
 }
