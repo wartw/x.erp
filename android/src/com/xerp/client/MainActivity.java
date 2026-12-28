@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
     private static final String UPDATE_PKG_PREFIX = "https://github.com/" + UPDATE_REPO + "/releases/download/";
 
     private WebView web;
+    private PunchSensors punch;  // fork: clock-in GPS / Wi-Fi / NFC
     private FrameLayout root;
     private SharedPreferences prefs;
     private String server = "";
@@ -231,6 +232,7 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
         s.setAllowFileAccess(false);
         s.setUserAgentString(s.getUserAgentString() + " XerpAndroid/" + VERSION);
+        punch = new PunchSensors(this, web);
         web.addJavascriptInterface(new Bridge(), "XerpApp");
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -319,6 +321,7 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int req, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(req, permissions, results);
+        if (req == PunchSensors.REQ_PERMISSION) { if (punch != null) punch.onPermissionResult(); return; }
         if (req == REQ_CAMERA_PERMISSION) {
             if (results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED) launchDocumentCamera();
             else { finishFileSelection(null); toast("未授权拍照，可改用选择图片"); }
@@ -1050,6 +1053,10 @@ public class MainActivity extends Activity {
             return b.build();
         }
 
+        // Fork: clock-in verification; read only when the user presses the punch button.
+        @JavascriptInterface public int punchBridgeVersion() { return 1; }
+        @JavascriptInterface public void punchContext(String reqId, String json) { if (punch != null) punch.start(reqId, json); }
+        @JavascriptInterface public void cancelPunch(String reqId) { if (punch != null) punch.cancel(reqId); }
         @JavascriptInterface public void toast(String msg) { ui.post(() -> MainActivity.this.toast(msg)); }
     }
 
@@ -1207,8 +1214,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (punch != null) punch.onPause();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         invalidateAllNativeScans();
+        if (punch != null) punch.destroy();
         releasePrintView(printView);
         if (pendingSave != null) pendingSave.delete();
         if (web != null) web.destroy();
