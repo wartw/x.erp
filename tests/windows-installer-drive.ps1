@@ -23,6 +23,8 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, ref R l);
+  public static int ItemMiddle(IntPtr h, int i) { var r = new R(); SendMessage(h, 0x0198, (IntPtr)i, ref r); return (r.T + r.B) / 2; }
   static Ctl Info(IntPtr h) {
     var c = new StringBuilder(256); GetClassName(h, c, 256); var t = new StringBuilder(8192); IntPtr r;
     SendMessageTimeout(h, 0x000D, (IntPtr)8192, t, 2, 2000, out r); uint pid; GetWindowThreadProcessId(h, out pid);
@@ -44,12 +46,12 @@ function Snap($h, [string]$tag) {
   [W]::GetWindowRect($h, [ref]$r) | Out-Null
   $w = $r.Rt - $r.L; $t = $r.B - $r.T; if ($w -lt 20 -or $t -lt 20) { return }
   $b = New-Object Drawing.Bitmap $w, $t; $g = [Drawing.Graphics]::FromImage($b)
-  try { $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size); $b.Save((Join-Path $Out ('{0:00}-{1}.png' -f $script:n, $tag))) } catch { Write-Host "screenshot failed: $_" } finally { $g.Dispose(); $b.Dispose() }
+  try { $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size); $b.Save((Join-Path $Out ('{0:00}-{1}.png' -f $script:n, $tag))); if ($tag -match '^[35]') { $m = New-Object IO.MemoryStream; $b.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "IMG $($script:n)-$tag $([Convert]::ToBase64String($m.ToArray()))" } } catch { Write-Host "screenshot failed: $_" } finally { $g.Dispose(); $b.Dispose() }
 }
 # 操作一次精靈（或解除安裝），直到程式結束。$mode：upgrade 正常升級、recover 重設密碼
 function Drive([string]$exe, [string]$procRx, [string]$tag, [string]$mode, [string]$pass, [bool]$twCheck) {
   Write-Host "== $tag"
-  Start-Process $exe | Out-Null; $seen = @{}; $texts = @(); $idle = 0; $end = (Get-Date).AddMinutes(6)
+  Start-Process $exe | Out-Null; $seen = @{}; $texts = @(); $idle = 0; $end = (Get-Date).AddMinutes(3)
   while ((Get-Date) -lt $end) {
     Start-Sleep -Milliseconds 700
     $ps = @(Get-Process | Where-Object { $_.ProcessName -match $procRx }); if (-not $ps) { $idle++; if ($idle -ge 5) { break }; continue }; $idle = 0
@@ -63,11 +65,14 @@ function Drive([string]$exe, [string]$procRx, [string]$tag, [string]$mode, [stri
     if (-not $seen[$key]) {
       $seen[$key] = 1; if ($seen.Count -le 25) { Snap $win.H $tag; $texts += "--- $($script:n)"; $texts += $txt }
     }
-    $pw = @($kids | Where-Object { $_.Class -eq 'TPasswordEdit' -and $_.Enabled })
-    if ($pw.Count -eq 2 -and ($mode -eq 'new' -or ($mode -eq 'recover' -and -not ($txt -match '^8686$')))) { foreach ($p in $pw) { [W]::SetText($p.H, $pass) } }
+    # every input on the settings page is a TPasswordEdit, the port (8686) too
+    $all = @($kids | Where-Object { $_.Class -eq 'TPasswordEdit' -and $_.Enabled }); $pw = @($all | Where-Object { $_.Text -ne '8686' }); $cfg = $pw.Count -ne $all.Count
+    if ($pw.Count -eq 2 -and ($mode -eq 'new' -or ($mode -eq 'recover' -and -not $cfg))) { foreach ($p in $pw) { [W]::SetText($p.H, $pass) } }
     if ($mode -eq 'recover' -and -not $seen['mode'] -and ($txt -match '現有資料的位置')) {
       $lb = $kids | Where-Object { $_.Class -eq 'TNewCheckListBox' } | Select-Object -First 1
       [W]::PostMessage($lb.H, 0x0100, [IntPtr]0x28, [IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 300
+      $y = [W]::ItemMiddle($lb.H, 1); $at = [IntPtr](($y -shl 16) -bor 40)
+      [W]::PostMessage($lb.H, 0x0201, [IntPtr]1, $at) | Out-Null; [W]::PostMessage($lb.H, 0x0202, [IntPtr]0, $at) | Out-Null; Start-Sleep -Milliseconds 300
       [W]::PostMessage($lb.H, 0x0100, [IntPtr]0x20, [IntPtr]0) | Out-Null; [W]::PostMessage($lb.H, 0x0101, [IntPtr]0x20, [IntPtr]0) | Out-Null
       Start-Sleep -Milliseconds 500; $seen['mode'] = 1; Snap $win.H "$tag-choice"
     }
@@ -79,6 +84,7 @@ function Drive([string]$exe, [string]$procRx, [string]$tag, [string]$mode, [stri
   Get-Process | Where-Object { $_.ProcessName -match 'msedge|iexplore' } | Stop-Process -Force -ErrorAction SilentlyContinue
   $file = Join-Path $Out "$tag.txt"; [IO.File]::WriteAllLines($file, [string[]]$texts, (New-Object Text.UTF8Encoding $true)); $texts | ForEach-Object { Write-Host "    $_" }
   Check "$tag 有結束" ((Get-Date) -lt $end)
+  if ((Get-Date) -ge $end) { Write-Host '精靈停在上面最後一頁，後面不再測'; exit 1 }
   if ($twCheck) { $bad = @($texts | Where-Object { $_ -match $cn }); Check "$tag 沒有簡體字 $($bad -join ' | ')" ($bad.Count -eq 0) }
   return
 }
