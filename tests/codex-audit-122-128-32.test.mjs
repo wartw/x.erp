@@ -676,7 +676,7 @@ test('Final Re-check (F02/F03/F04/F05/F06/F07/F08/F09/F10/F11): 全量业务行�
     dir: 'in', type: '采购入库', wh: whB.id, date: '2026-12-21', srcOrderKind: 'purchase', srcOrderId: poA.id,
     items: [{ productId: p.id, qty: 3, price: 10, sourceLineId: poA.items[0].lineId }],
   }, token);
-  assert.equal(crossPoIn.status, 403, 'F02: A店计划转PO向B店仓库收货必须 403');
+  assert.ok([403, 409].includes(crossPoIn.status), 'F02: A店计划转PO向B店仓库收货必须拒绝');  // the order now carries its demand warehouse, which answers 409 first
 
   // F03: 其他入库填写有效 planNo 必须 400 拒绝，不能消耗采购计划
   const otherWithPlan = await req('POST', '/api/stockdocs', {

@@ -12,7 +12,7 @@ test('no paid or telemetry endpoints, keys or vendor URLs in the shipped source'
   for (const [name, re] of [
     ['cloud API', /\/api\/cloud\//], ['tunnel client', /cloudTunnelStart|tunnelForward/],
     ['cloud backup crypto', /cloudEncrypt|cloudDecrypt|CLOUD_MAGIC/], ['activation route', /\/api\/settings\/redeem/],
-    ['feature-unlock public key', /FEATURE_PUBKEY/], ['encrypted template vault', /ENCRYPTED_TPL_VAULT|decryptVaultPreset/],
+    ['feature-unlock public key', /FEATURE_PUBKEY/], ['activation wording', /激活码|XP-XXXX|mod_inventory_lite|hasFeature/], ['AI relay', /\/api\/ai-helper|AI_RELAY/], ['encrypted template vault', /ENCRYPTED_TPL_VAULT|decryptVaultPreset/],
     ['telemetry', /statsTick|STATS_URL|101\.201\.141\.121/], ['upstream cloud/redeem/ping URLs', /zhaoyoucai\.xyz\/(xerp-cloud|xerp\/api\/(redeem|ping))/],
   ]) { assert.doesNotMatch(server, re, 'server.js: ' + name); assert.doesNotMatch(html, re, 'index.html: ' + name); }
   assert.doesNotMatch(html, /data-act="cloud|pageCloud|redeemCode|sRedeemCode/, 'no cloud page or activation UI');
@@ -59,12 +59,13 @@ test('distribution stays on this fork\'s GitHub: GHCR only, own releases, own Fn
   for (const r of Object.values(src.apps.xerp.releases)) assert.ok(r.packages.all.download_url.startsWith('https://github.com/wartw/x.erp/releases/download/'));
 });
 
-test('paid endpoints are gone at runtime and pre-printed templates are refused', async t => {
+test('paid endpoints are gone at runtime, and what upstream sells works without a code', async t => {
   const h = await start(); t.after(() => h.close());
   for (const [m, u] of [['GET', '/api/cloud/status'], ['POST', '/api/cloud/activate'], ['POST', '/api/settings/redeem']])
     assert.equal((await h.admin(m, u, m === 'POST' ? { code: 'XP-AAAA-BBBB-CCCC' } : undefined)).status, 404, u);
   const d = await h.ok('GET', '/api/data');
   assert.equal('features' in d.settings, false); assert.equal('featureDetails' in d.settings, false); assert.equal('deviceCode' in d.settings, false);
   const r = await h.admin('PUT', '/api/settings/print', { kind: 'sales', tpl: { preprint: true } });
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 200, 'pre-printed templates are built in');
+  assert.deepEqual(d.settings.workspaceProfile.available.map(x => x.id), ['inventory_lite'], 'the slim workspace is built in');
 });
