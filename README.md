@@ -187,7 +187,7 @@ node --test tests/api.test.mjs
 
 1. 以本機 Windows 管理員身分重新執行 `xerp-<版本>-windows-x64-setup.exe`。
 2. 偵測到既有資料（單一公司的 `erp.db`，或多公司的 `registry.db` 與 `companies\`）後，精靈預設選 **「正常升級（保留原使用者名稱和密碼）」**。正常升級或取消安裝都不會動到密碼。
-3. 確定要重設時，自己選 **「保留資料並重設管理員密碼」**，核對精靈列出的管理員帳號、涉及的公司、停用帳號與登入狀態失效的提示，勾選本機管理員確認後設定新密碼（至少 12 碼）。安裝精靈目前以簡體中文顯示。
+3. 確定要重設時，自己選 **「保留資料並重設管理員密碼」**，核對精靈列出的管理員帳號、涉及的公司、停用帳號與登入狀態失效的提示，勾選本機管理員確認後設定新密碼（至少 12 碼）。
 4. 系統沒有任何遠端免登入的恢復介面。執行時會先停止服務，新密碼不會出現在命令列參數或日誌裡；重設前自動備份到 `C:\ProgramData\XERP\backups\admin-recovery-*`；只改所選管理員的密碼並讓舊的登入失效，其他帳號、單據、庫存與附件都不動；停用的管理員不會被重新啟用，隱藏的維護帳號不在可選名單；多公司中途失敗會全部還原。帳號已設定的兩步驟驗證與通行金鑰仍然有效。
 
 建置：`powershell -ExecutionPolicy Bypass -File windows\build-windows.ps1`（需要 x64 Node.js 22.13+ 和 Inno Setup 6：`winget install JRSoftware.InnoSetup`），產物為 `dist\xerp-<版本>-windows-x64-setup.exe`。

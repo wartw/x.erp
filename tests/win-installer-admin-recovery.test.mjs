@@ -192,7 +192,7 @@ test('2. 单账套旧版数据库：正常升级不改密；保留数据恢复�
   assert.equal(wpMeta.licenseCode, 'LIC-KEEP-MOCK');
   const auditText = JSON.stringify(dbAfter.prepare('SELECT * FROM audit').all());
   assert.equal(auditText.includes(newPwd), false, 'audit must not contain plaintext password');
-  assert.match(auditText, /安装器重置管理员密码/);
+  assert.match(auditText, /安裝程式重設管理員密碼/);
   dbAfter.close();
   assert.equal(fs.readFileSync(sentinelBackup, 'utf8'), '{"keep":true}');
 
@@ -545,8 +545,8 @@ test('7. 安装器脚本、PowerShell、构建清单、README 契约核查 & 无
   assert.match(iss, /PrivilegesRequired=admin/);
   assert.match(iss, /registry\.db/);
   assert.match(iss, /companies/);
-  assert.match(iss, /正常升级（保留原用户名和密码）/);
-  assert.match(iss, /保留数据并重置管理员密码/);
+  assert.match(iss, /正常升級（保留原使用者名稱和密碼）/);
+  assert.match(iss, /保留資料並重設管理員密碼/);
   assert.match(iss, /ModePage\.SelectedValueIndex := 0/);
   assert.match(iss, /ShouldSkipPage/);
   assert.match(iss, /TPasswordEdit/);
@@ -558,7 +558,7 @@ test('7. 安装器脚本、PowerShell、构建清单、README 契约核查 & 无
 
   const buildPs1 = fs.readFileSync(path.join(root, 'windows', 'build-windows.ps1'), 'utf8');
   assert.match(buildPs1, /win-admin-recovery\.js/);
-  assert.match(buildPs1, /保留数据并重置管理员密码/);
+  assert.match(buildPs1, /保留資料並重設管理員密碼/);
   assert.match(buildPs1, /admin-recovery-/);
 
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
