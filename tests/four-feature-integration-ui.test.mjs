@@ -15,7 +15,7 @@ function context(extra={}){
  const nodes={},messages=[],storage=new Map();
  const node=()=>({value:'',innerHTML:'',dataset:{},style:{},querySelectorAll:()=>[],addEventListener(){},focus(){}});
  const c=vm.createContext({db:{settings:{currency:structuredClone(fx)},products:[],customers:[],suppliers:[]},CATS:[],prefs:{language:'zh-CN',side:'dark'},ME:{name:'业务用户',username:'tester'},PORTAL:null,PORTAL_ADMIN:false,CLIENT_MODE:false,SERVER_ADDR:'test',NATIVE:null,
-  $:s=>nodes[s]??(nodes[s]=node()),esc,ic:()=>'',can:()=>true,isAdmin:()=>true,medOn:()=>false,shipOn:()=>false,notifyCard:()=>'',pageHead:()=>'',tabs:()=>'',META:{modules:{}},ui:{setTab:'general'},FEAT_NAMES:{},A:{},
+  $:s=>nodes[s]??(nodes[s]=node()),esc,ic:()=>'',can:()=>true,isAdmin:()=>true,medOn:()=>false,badge:()=>'',cnOn:()=>true,uiDefault:v=>v,shipOn:()=>false,notifyCard:()=>'',pageHead:()=>'',tabs:()=>'',META:{modules:{}},ui:{setTab:'general'},FEAT_NAMES:{},A:{},
   toast:(message,type)=>messages.push({message,type}),render(){},current:()=>'',restoreDirtySettingsSnapshot(){},applyTheme(){},LS:{get:(k,d)=>storage.has(k)?structuredClone(storage.get(k)):d,set:(k,v)=>storage.set(k,structuredClone(v))},...extra});
  installCurrencyUI(c);vm.runInContext(slice('const catBase =','const units ='),c);
  return {c,nodes,messages,storage};
@@ -43,7 +43,10 @@ for(const lang of ['zh-CN','en'])test(`merged real product picker: ${lang}, pare
  c.db.products=[{id:'phone',name:'销售单',sku:'P1',category:path,stock:10,unit:'台',price:1234.56},{id:'case',name:'手机壳商品',sku:'P2',category:'电子产品/手机壳/配件',stock:20,unit:'个',price:20}];
  c.XerpI18n.setBusinessValues(c.db.products.map(p=>p.name));const before=structuredClone(c.db.products);
  run(c,slice('function productPicker(','// 新商品编码建议'));let picked;c.productPicker({onPick:ids=>picked=ids});
- assert.match(nodes['#pkRows'].innerHTML,/<b data-i18n-user>销售单<\/b>/);assert.match(nodes['#pkRows'].innerHTML,/₱1,234\.56/);assert.match(nodes['#pkCats'].innerHTML,/data-cat="电子产品\/手机"/);
+ assert.match(nodes['#pkRows'].innerHTML,/<b data-i18n-user>销售单<\/b>/);assert.match(nodes['#pkRows'].innerHTML,/₱1,234\.56/);
+ assert.match(nodes['#pkCats'].innerHTML,/data-pk-toggle="电子产品"/);assert.doesNotMatch(nodes['#pkCats'].innerHTML,/data-cat="电子产品\/手机"/);
+ events.click({target:{id:'',closest:s=>s==='[data-pk-toggle]'?{dataset:{pkToggle:'电子产品'}}:null}});
+ assert.match(nodes['#pkCats'].innerHTML,/data-cat="电子产品\/手机"/);
  events.click({target:{id:'',closest:s=>s==='[data-cat]'?{dataset:{cat:'电子产品/手机'}}:null}});
  assert.match(nodes['#pkRows'].innerHTML,/data-pid="phone"/);assert.doesNotMatch(nodes['#pkRows'].innerHTML,/data-pid="case"/);
  events.click({target:{id:'',closest:s=>s==='[data-pid]'?{dataset:{pid:'phone'}}:null}});nodes['#pkOk'].onclick();assert.deepEqual(Array.from(picked),['phone']);assert.deepEqual(c.db.products,before);assert.equal(c.XerpI18n.text('销售单'),'销售单');

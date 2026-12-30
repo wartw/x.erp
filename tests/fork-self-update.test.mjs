@@ -114,7 +114,8 @@ test('changed, incomplete or foreign packages are refused before anything is sto
   for (const name of ['../evil.js', '/etc/x', 'a/../../x', 'app.json', 'C:\\x', 'a//b', '.hidden']) assert.throws(() => readPackage(remake(q => { q.files.push({ path: name, sha256: sha(Buffer.from('x')), data: Buffer.from('x').toString('base64') }); }), next(4)), undefined, name);
   assert.throws(() => readPackage(remake(q => { q.files[0].data = 'eA=='; }), next(4))); assert.throws(() => readPackage(good, next(5)));
   assert.throws(() => readPackage(remake(q => { q.minNode = '99.0.0'; }), next(4)), /Node/); assert.throws(() => readPackage(remake(q => { q.files = q.files.filter(f => f.path !== 'portal.js'); }), next(4)));
-  offer(next(4), pack(next(4) , { 'gap-features.js': () => 'syntax error here' })); const r = await go(); assert.equal(r.status, 409); assert.match(r.d.error, /没有做任何更改/);
+  offer(next(4), pack(next(4) , { 'gap-features.js': () => 'syntax error here' })); await wait(200);  // packing blocks this process past the keep-alive time; let the closed connection be noticed
+  const r = await go(); assert.equal(r.status, 409); assert.match(r.d.error, /没有做任何更改/);
   assert.equal(await ping(), own); assert.equal((await call(t, 'GET', '/api/portal/update')).d.stage, ''); await stop();
 });
 

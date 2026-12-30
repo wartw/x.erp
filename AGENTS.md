@@ -106,6 +106,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | v3.1.0 同步時與上游不同、之後同步要保留的地方：發票、報價分享、維修退款的幣別一律退回本位幣（`invoiceCurrencyOf`、`repairMoneyText` 用 `FX.format`、`bsFloorPrice` 以本位幣成本換算）；公開頁（線上報價、自助報修）經 `twPage` 轉繁體；`reload()` 走 `loadData()`（協定 2），帳號切換時清掉 `dataStore`；訂單檢視的附件放在「發票與附件」分頁的 `#ovAttach`（不用上游 `agDocFilesOf` 區塊）；工具列在 ≤1180px 不改直排；快遞鳥面單取消／列印／物流查詢歸 `CN_ROUTES`；行動版 App（`android-mobile/`）更新只認本 fork、四段 versionCode、建置時轉繁體；沒設本位幣時銷售幣別可選任何外幣（上游 3.x 行為） | `src/server.js`、`src/index.html`、`src/currency.js`、`android-mobile/`、`tools/zh-tw-android.mjs`；`tests/fork-version.test.mjs`、`tests/fork-no-paid.test.mjs`、`tests/dot-final-wave2-session-isolation.test.mjs` |
 | 公開頁的文字（v3.1.0.1）：`twPage(html, [名稱…])` 用 `zhTwKeep` 只翻固定文字、保留使用者輸入的名稱；`/api/public/`、`/r/`、`/q/` 的錯誤訊息轉繁體，瀏覽器開啟時顯示提示頁。新增公開頁時要把使用者輸入的欄位列進去 | `src/server.js`、`tests/fork-v3101-public-pages.test.mjs` |
 | v3.1.1 同步時與上游不同、之後同步要保留的地方：`receivePurchaseOrder` 仍用 fork 版（只補上 `checkPoReceivable`、整數／序號／四位小數檢查）；報銷沖抵拆分按幣別最小單位（`FX.stepCents`，台幣整數元）；手動抹零與糧食退貨的備註用 `twT`／`twD`、金額符號用 `baseSym()`；日報月報的成本幣別用 `baseCurrency()` 不寫死 CNY；商品匯入的繁體表頭用 `headForms` 認編碼欄；糧食退貨統計含台斤 0.6、公噸 1000；不收 `tools/verify-release-manifest.mjs` 與行動版 CI 發佈 | `src/server.js`、`src/index.html`；`tests/fork-v311-twd.test.mjs` |
+| v3.2.0 同步時與上游不同、之後同步要保留的地方：`portal.js` 遇到某家公司的資料庫遺失時只跳過那家、不擋全部、不建空庫（`COMPANY_DB_MISSING`）；`receivePurchaseOrder` 仍用 fork 版（可用 `lineId`／`lineIndex`／商品辨識）；使用者填的正規表示式一律走 `runUserRegex`（逾時 200 ms）；客戶電話可帶分機、`tw_mobile` 模式；`special-materials.js` 由 `twD`、`roundBase` 注入文字與取整；中國手機號規則只在 `cnOn()` 顯示；工資、外包金額依幣別取整；批次停用商品要先問 `archive.references`；App 換到歷史網址前先詢問；`win-admin-recovery.js` 用 `IsInRole` 判斷管理員並排除 `__maintenance__`；不收鴻蒙相關程式與測試 | `src/server.js`、`src/portal.js`、`src/special-materials.js`、`windows/win-admin-recovery.js`；`tests/fork-v320-sync.test.mjs` |
 | 本機使用說明：`src/help-tw.json`（只有繁體，`translate="no"`）、`GET /api/help`、`pageHelp`／`helpSearch`；取代上游的雲端 AI 助手，不連外。介面按鈕改名時要一起改說明，測試會檢查「」裡的名稱是否存在；新增功能請補一則 | `src/help-tw.json`、`src/index.html`、`src/server.js`；`tests/fork-local-help.test.mjs` |
 | 員工個人行事曆：`empEvents`、`/api/emp-events`、頁面 `myCalendar` 與「人事管理 → 員工行事曆」。員工只看自己的（以員工檔案的登入帳號對應，`data.myEmployee`）；人事看全部並可代排，代排的行程員工唯讀；私人行程對人事與管理員只露出時間（`empEventView`），操作紀錄也不寫標題 | `src/server.js`、`src/index.html`；`tests/fork-employee-calendar.test.mjs` |
 | 分段運費以本位幣入帳（匯率為「1 外幣 = ? 本位幣」，原幣寫在備註）、工資幣別依匯率表、台灣版國籍預設台灣、到貨核銷可填上架儲位 | `src/server.js` 的 `freight-legs` 路由、`payCurrencies`、`saveEntity` 的員工檢查、`receivePurchaseOrder`；`tests/fork-bins-freight-payroll-twd.test.mjs` |
@@ -143,8 +144,14 @@ This file governs every AI assistant working on this fork. Read it before making
 - 前端「雲服務」頁（`pageCloud`、`cloudLoad`、`cloudDraw`、`data-act="cloud*"` 處理器、導覽列 `id:'cloud'`）。
 - 整個 `cloud/` 目錄（中繼伺服器）及其測試（`audit-v2180-cloud`、`audit-v2182-tunnel`）。
 - 匿名使用統計／遙測（`statsTick`、`STATS_URL`、設定頁「匿名使用统计」、`tools/stats-server/`）。`tests/api.test.mjs` 有一支測試確認啟動後**不會**送出遙測，不可刪除或改回。
-- 功能啟用碼與付費模板：`/api/settings/redeem`、`XP-`／`PT-` 碼、`FEATURE_PUBKEY`、`parseFeatureCert`／`verifyFeatureCert`、`hasFeature`、`unlockedFeatures`、`featureDetails`、`ENCRYPTED_TPL_VAULT`／`decryptVaultPreset`、`ensureInstallId`／`deviceCode`、設定頁「功能激活」卡片與 `redeemCode` 處理器。
-- 套打模板（preprint）隨啟用機制一併停用：伺服器拒收 `preprint:true` 的模板（403），前端 `hasFeat('preprint')` 永遠為 false。**不可以把它改成免費解鎖**，那等於繞過原作者的付費機制。前端套打的渲染程式碼保留（既有列印測試會用到），但沒有任何開啟途徑。
+- 功能啟用碼機制：`/api/settings/redeem`、`XP-`／`PT-` 碼、`FEATURE_PUBKEY`、`parseFeatureCert`／`verifyFeatureCert`、`hasFeature`、`unlockedFeatures`、`featureDetails`、`ENCRYPTED_TPL_VAULT`／`decryptVaultPreset`、`ensureInstallId`／`deviceCode`、設定頁「功能激活」卡片與 `redeemCode` 處理器。
+- 原作者加密隨附的現成範本（`ENCRYPTED_TPL_VAULT`）：不解密、不收錄。
+
+**啟用碼所開通的功能改為免費內建**（使用者 2026-12-30 決定）。程式是 AGPL-3.0，可以修改；做法是拿掉啟用碼檢查、直接提供功能，不連到作者伺服器，權限檢查至少和原本一樣嚴：
+
+- 套打（`preprint`）：伺服器直接接受，前端 `canPreprint` 為 true；起始版型 `PP_STARTERS` 是本 fork 自己設計的。
+- 精簡工作區（原 `mod_inventory_lite`）：`WORKSPACE_PROFILES`、`PUT /api/settings/workspace-profile {profileId}`（限管理員，空字串＝完整工作區），預設完整。fork 自己新增的路由要記得加進 `blockedPrefixes`；`slimSupplierEdit` 讓原本就有往來單位權限的人在精簡工作區仍可新增供應商。
+- 之後原作者再把新功能放到啟用碼後面，照同一做法處理，測試在 `tests/workspace-profile-activation.test.mjs`、`tests/fork-no-paid.test.mjs`。
 
 - 收款助手 App（`payrelay/`，作者用來監聽微信／支付寶到帳以發授權碼）。
 - 雲端 AI 助手與知識庫（`src/ai-helper.js`、`src/help-kb.json`）、鴻蒙原型（`harmony-mobile/`，台灣用不到且無法在 CI 建置）。
@@ -158,7 +165,7 @@ This file governs every AI assistant working on this fork. Read it before making
 
 ### 版本號規則（四段）
 
-- 本 fork 的版本號是 `原作者版本.修訂號`，例如以原作者 2.21.5 為基礎的第一個修訂版是 `2.21.5.1`。同步到原作者新版（例如 2.21.6）時，直接用三段的 `2.21.6`；之後 fork 自己再改，就是 `2.21.6.1`、`2.21.6.2`。
+- 本 fork 的版本號是 `原作者版本.修訂號`，例如以原作者 2.21.5 為基礎的第一個修訂版是 `2.21.5.1`。同步到原作者新版（例如 2.21.6）時，直接用三段的 `2.21.6`；之後 fork 自己再改，就是 `2.21.6.1`、`2.21.6.2`。同步的同時就加入 fork 自己的功能時，直接從 `.1` 開始（例如 `3.2.0.1`）。
 - 版本要同時改：`src/server.js` 的 `VERSION`、`src/index.html` 的 `sideVer`、`fnos/pkg/manifest` 的 `version`、兩個 `AndroidManifest.xml` 的 `versionName`／`versionCode`。發版標籤是 `v<版本>`。
 - Android versionCode 公式：`a*1000000 + b*10000 + c*100 + d`（`android/build-android.ps1`、`android-scanner/build-scanner.ps1`、`tools/updates.mjs` 一致）。版本比較支援四段：`src/server.js` 的 `cmpVer`、`tools/fnpack.mjs`、Android `MainActivity.compareVersion`。**同步 upstream 時不可改回三段公式**，否則手機收不到修訂版更新。
 

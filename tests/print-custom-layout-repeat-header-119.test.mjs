@@ -124,12 +124,12 @@ test('#119 服务端 printTpl 持久化与校验：支持 repeatHeader / headerA
     tpl: { title: '非法参数测试', repeatHeader: true, headerAlign: 'evil', metaCols: 99, normalPageRows: 999, preprint: false },
   }, token);
   assert.equal(s2.status, 200);
-  // 未激活套打功能时开启 preprint 应被 403 拦截
+  // fork：套打直接内建，不需要激活码
   const s3 = await req('PUT', '/api/settings/print', {
     kind: 'sales',
     tpl: { title: '套打模式测试', repeatHeader: true, pageRows: 9, normalPageRows: 12, preprint: true },
   }, token);
-  assert.equal(s3.status, 403);
+  assert.equal(s3.status, 200);
 
   const data = await req('GET', '/api/data', undefined, token);
   assert.equal(data.status, 200);

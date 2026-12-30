@@ -189,7 +189,7 @@
     if(!Number.isSafeInteger(cents))throw Error('Amount exceeds the supported range');
     return (n<0?'minus ':'')+words(Math.floor(cents/100))+' yuan'+(cents%100?' and '+words(cents%100)+' cent(s)':' only');
   }
-  return {text,source,known,translateRoot,translateHTML,translateChart,amountWords,setLanguage,setBusinessValues,getLanguage:()=>language,
+  return {text,source,known,translateRoot,translateHTML,translateChart,amountWords,setLanguage,setBusinessValues,getLanguage:()=>language,getLocale:()=>({en:'en-US',es:'es-ES','zh-TW':'zh-TW'})[language]||'zh-CN',
     languages:()=>({'zh-CN':{label:'简体中文'},...LANGUAGES}),
     async init(){await setLanguage(language,{persist:false});return language;},disconnect(){observer?.disconnect();observer=null;}};
 });
