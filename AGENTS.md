@@ -48,6 +48,7 @@ This file governs every AI assistant working on this fork. Read it before making
 | 設定頁語言選單 | `src/index.html`（`#sLanguage`，由註冊表動態產生） |
 | 多語系測試 | `tests/i18n-zh-tw.test.mjs`、`tests/i18n-en.test.mjs` |
 | 回應壓縮（gzip／brotli） | `src/server.js` 的 `sendBody`、`COMPRESSIBLE` |
+| 商品分類用上下層記錄存（`{id,name,parentId}`，meta `categoryTree`；商品 `categoryId`；名稱不含「/」）；`product.category`／`settings.categories` 的斜線路徑只是自動產生的相容副本，原作者的路徑程式照常可用，由 `put('products')`／`setMeta('settings')` 掛勾同步回分類記錄；升級時備份 `pre-category-tree-*.db` 再轉換，不改寫商品原文字；分類管理改為名稱＋上級（新增子分類、改名、移動、合併）；畫面顯示「A > B」 | `src/category-tree.js`；`src/server.js` 的 `catTree`、`put`／`setMeta` 掛勾、`writeAll` 的 `afterRestore`、`backup()` 的 `categoryTree`、`saveEntity` 的 `categoryId`、`publicSettings` 的 `categoryTree`、`/api/category-tree*`；`src/index.html` 的 `catTreeNodes`／`catTreeIndex`／`catText`／`catShown`、`nlManage` 的 `catTreeRowsHtml`、`nlTree*`；`docs/categories.md`；`tests/fork-category-tree.test.mjs`。同步原作者的分類程式時：新寫入商品分類的地方照常寫路徑即可（掛勾會關聯），但不要讓名稱含「/」的資料繞過 `categoryName` |
 | `/api/data` 資料雜湊與快取（沒變就不重傳） | `src/server.js` 的 `apiDataFor`、`dbRevision`、`apiDataHead`；`src/index.html` 的 `reload()`、`api()` 的 `opts` |
 | 資料量擴充測試 | `tests/fork-db-scaling.test.mjs` |
 | `/api/data` 只傳變更（協定 2：`X-Data-Proto: 2`、`X-Data-Base`；回 `delta` 或 `dataFull`，完整資料走 `/api/data/full` 並快取壓縮結果） | `src/server.js` 的 `apiDataBuild`、`apiDataDelta`、`apiDataJson`、`/api/data/full`；`src/index.html` 的 `loadData`、`dataStore*`；`tests/data-delta.test.mjs` |

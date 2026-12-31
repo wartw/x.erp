@@ -238,6 +238,7 @@ const S = {
   adminCount: db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0")
 };
 let invOverview = null;
+let catTree = null;  // Fork: category tree (src/category-tree.js), set up after fail() below
 const list = col => S.list.all(col).map(r => JSON.parse(r.data));
 const get = (col, id) => { const r = S.get.get(col, String(id)); return r ? JSON.parse(r.data) : null; };
 // Read cache of parsed documents (fork addition, see AGENTS.md). /api/data reads every visible document;
@@ -322,6 +323,7 @@ const put = (col, obj, opts = null) => {
       if(!(Number(obj.exchangeRate)>0))obj.exchangeRate=settings.currency.cnyToPhp;
     }
   }
+  if (col === 'products' && !pmRestoring) catTree?.onProduct(obj, old || get(col, obj.id));  // Fork: keep categoryId and the path copy in step
   if (pmReady && !pmRestoring) pmBeforeWrite(col, obj, old);
   if (col === 'sales') openApi?.saleChanged(obj);
   const result = S.put.run(col, String(obj.id), JSON.stringify(obj), new Date().toISOString());
@@ -345,7 +347,7 @@ const del = (col, id) => {
   return result;
 };
 const getMeta = (k, d) => { const r = S.metaGet.get(k); return r ? JSON.parse(r.value) : d; };
-const setMeta = (k, v) => { const r = S.metaSet.run(k, JSON.stringify(v)); invOverview?.clearCache?.(); return r; };
+const setMeta = (k, v) => { const r = S.metaSet.run(k, JSON.stringify(v)); if (k === 'settings') catTree?.onSettings(v); invOverview?.clearCache?.(); return r; };
 function tx(fn) {
   db.exec('BEGIN IMMEDIATE');
   try { const r = fn(); db.exec('COMMIT'); return r; }
@@ -393,6 +395,10 @@ const isDate = s => typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.i
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 class HttpError extends Error { constructor(msg, status = 400, extra = null) { super(msg); this.status = status; if (extra) this.extra = extra; } }
 const fail = (msg, status, extra) => { throw new HttpError(msg, status, extra); };
+// Fork: product categories are records with a parent; products point at one with categoryId (see category-tree.js).
+const CategoryTree = require('./category-tree');
+catTree = CategoryTree.create({ db, getMeta, setMeta, list, put, uid: () => uid(), log: (...a) => log(...a), restoring: () => pmRestoring });
+const catTreeErr = fn => { try { return fn(); } catch (e) { if (e instanceof CategoryTree.TreeError) fail(e.message, e.status, e.extra); throw e; } };
 function safeScaled(n,scale,label) {
   if (!Number.isFinite(n) || !Number.isSafeInteger(Math.round(n*scale))) fail(label+'超出安全范围');
   return n;
@@ -1118,6 +1124,7 @@ function writeAll(data) {
   openApi?.restore(data.openApi);
   if (openApi) validateRestoredReservations();
   gap?.accounting?.validateRestore();
+  catTree?.afterRestore(data.categoryTree);  // Fork: the backup's category tree, or one rebuilt from the paths
   } finally { pmRestoring = false; openApi?.endRestore(); }
 }
 // 保证有默认仓库，且每个商品都有分仓库存 p.wh（{仓库id: 数量}，合计等于 p.stock；旧数据全部归入默认仓库）
@@ -2060,6 +2067,8 @@ function saveEntity(ctx, col, id, noTx = false) {
   const E = ENTITY[col] || fail('接口不存在', 404), v = clean(col, ctx.body);
   if (col === 'products') {
     if('category' in v)v.category=categoryName(v.category,true);
+    // Fork: a screen that picked a category record sends its id; the path copy follows from it.
+    if (ctx.body && typeof ctx.body.categoryId === 'string') { const cp = catTree?.pathOf(ctx.body.categoryId); if (cp) { v.categoryId = ctx.body.categoryId; v.category = cp; } }
     if (ctx.body && 'purchaseUrl' in ctx.body) {
       if (!canEditPurchaseUrl(ctx)) delete v.purchaseUrl;
       else v.purchaseUrl = cleanPurchaseUrl(ctx.body.purchaseUrl);
@@ -10867,6 +10876,7 @@ function backup() {
   data.projectManagement = pmBackup();
   data.openApi = openApi?.backup();
   data.ecommerceAnalytics = ecommerceAnalytics?.backup();
+  data.categoryTree = getMeta(CategoryTree.KEY, null);  // Fork: category records and their parents
   const roles = db.prepare('SELECT id, name, perms, created_at FROM roles').all();
   return { app: 'XERP', version: VERSION, schemaVersion: 2, ledgerId: getLedgerId(), sourceDeploymentId: getDeploymentId(), serverInstanceId: getLedgerId(), legacyCategories: [...new Set([...(getMeta('settings',{}).categories||[]),...data.products.map(p=>p.category)].filter(v=>{if(!v||typeof v!=='string'||v.length>500)return false;try{categoryName(v);return false;}catch{return true;}}))], exportedAt: new Date().toISOString(), settings: getMeta('settings', {}), counters: getMeta('counters', {}), usedDocNos: getMeta('usedDocNos', {}), roles, data };
 }
@@ -14460,6 +14470,10 @@ function relabelCurrencyIn(o, from, to) {
   } else setMeta('deptNames', 'zh-TW');
   try { archive.rewriteAll(o => unifyDeptNames(o) > 0); } catch (e) { log('归档单据改名失败：' + e.message); }
 })();
+// Fork: once, turn the slash paths into category records with a parent and link every product (backup first).
+try {
+  catTree.startup({ tx, backup: () => { fs.mkdirSync(BACKUP_DIR, { recursive: true }); const f = path.join(BACKUP_DIR, 'pre-category-tree-' + Date.now() + '.db'); db.prepare('VACUUM INTO ?').run(f); return f; } });
+} catch (e) { log('商品分类上下层迁移失败：' + e.message); }
 // Exchange rates from FinMind (Bank of Taiwan) for a TWD base: only when the administrator turned automatic
 // updates on, or asks for an update; only currency codes are sent.
 // FinMind retired the v3 API (it answers 404); v4 takes start_date. A token (XERP_FINMIND_TOKEN) is optional:
@@ -15147,6 +15161,7 @@ const publicSettings = ctx => {
   s.dataTw = DATA_TW;  // Fork: tell the UI this is a Taiwan (zh-TW data) deployment so it offers Taiwan payment methods, invoice types, etc.
   // Fork: only admins see the punch places, networks and tag ids; others get what the punch page needs.
   if (s.punchRules) { const pc = punchRulesConf(s.punchRules); s.punchRules = ctx.user.role === 'admin' ? { ...pc, active: punchActiveMethods(pc) } : { enabled: pc.enabled, methods: pc.methods, maxAccuracy: pc.maxAccuracy, active: punchActiveMethods(pc) }; }
+  s.categoryTree = catTree ? catTree.view() : [];  // Fork: category records { id, name, parentId }
   const { whAccessScopes, ...rest } = s;  // Fork: other accounts' warehouse grants are for admins only.
   const userWh = userWhScopeSummary(ctx);
   return ctx.user.role === 'admin' ? { ...s, userWhScope: userWh, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...rest, userWhScope: userWh, expenseFlow: expenseFlow || {}, kdn: pub };
@@ -17150,6 +17165,10 @@ function namedList(ctx, { key, col, field, label, unit, empty }) {
   return { [key]: names, changed };
 }
 route('PUT', '/api/categories', saveCategories, { perm: 'prod.edit' });
+// Fork: the category manager works on records: add a child under a parent, rename, move to another parent, delete.
+route('POST', '/api/category-tree', ctx => catTreeErr(() => tx(() => { const r = catTree.add(ctx.body); audit(ctx, '修改商品分类', `新增「${r.path}」`); return r; })), { perm: 'prod.edit' });
+route('PUT', '/api/category-tree/:id', ctx => catTreeErr(() => tx(() => { const r = catTree.update(ctx.params.id, ctx.body); audit(ctx, '修改商品分类', `「${r.from}」→「${r.path}」${r.merged ? '（合并）' : ''}；同步 ${r.changed} 个商品`); return r; })), { perm: 'prod.edit' });
+route('DELETE', '/api/category-tree/:id', ctx => catTreeErr(() => tx(() => { const r = catTree.remove(ctx.params.id); audit(ctx, '修改商品分类', `删除「${r.path}」，原商品改为未分类；同步 ${r.changed} 个商品`); return r; })), { perm: 'prod.edit' });
 route('POST', '/api/categories/seed-33', seedStandardCategories, { perm: 'prod.edit' });
 route('POST', '/api/categories/migrate-legacy', migrateLegacyCategories, { perm: 'prod.edit' });
 // Fork: #118 import + batch-delete only. seed-33/migrate-legacy belong to the 33-category-tree feature (#121), not yet ported — their functions don't exist here.
