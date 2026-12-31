@@ -89,6 +89,8 @@ function Drive([string]$exe, [string]$procRx, [string]$tag, [string]$mode, [stri
   return
 }
 $menu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\x.erp'; $app = Join-Path $env:ProgramFiles 'x.erp'; $data = 'C:\ProgramData\XERP'
+# x.erp 的背景工作名稱固定是 x.erp；只比對 'erp' 會連到 Windows 自己名稱含 erp 的工作（-match 不分大小寫）
+function Tasks { @(Get-ScheduledTask | Where-Object { $_.TaskName -match 'erp' } | ForEach-Object { $_.TaskPath + $_.TaskName }) }
 function Names { if (Test-Path $menu) { @(Get-ChildItem $menu | Sort-Object Name | ForEach-Object Name) } else { @() } }
 function Ping { for ($i = 0; $i -lt 40; $i++) { try { return Invoke-RestMethod 'http://127.0.0.1:8686/api/ping' -TimeoutSec 3 } catch { Start-Sleep 1 } }; return $null }
 function Login([string]$p) {
@@ -107,17 +109,19 @@ Drive $New $setupRx '2-upgrade' 'upgrade' '' $true
 $p = Ping; Check "升級後版本 $($p.version)" ($p.version -eq $newVer); Check '升級後原密碼可登入' (Login 'old-pass-123456')
 Check "升級後只剩繁體捷徑：$((Names) -join ', ')" (((Names) -join '|') -eq (($want) -join '|'))
 Check '使用說明只剩繁體檔名' ((Test-Path "$app\使用說明.txt") -and -not (Test-Path "$app\使用说明.txt"))
-Check '只有一個背景工作' (@(Get-ScheduledTask | Where-Object { $_.TaskName -match 'erp' }).Count -eq 1)
+Check "只有一個背景工作：$((Tasks) -join ', ')" (@(Get-ScheduledTask | Where-Object { $_.TaskName -eq 'x.erp' }).Count -eq 1)
 Check '只有一條防火牆規則' (@(Get-NetFirewallRule | Where-Object { $_.DisplayName -match 'erp' -or $_.Name -match 'xerp' }).Count -eq 1)
 Check '解除安裝清單只有一筆' (@(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -eq 'x.erp' }).Count -eq 1)
 
 Drive $New $setupRx '3-reset-password' 'recover' 'new-pass-654321' $true
 $p = Ping; Check '重設後服務正常' ([bool]$p); Check '新密碼可登入' (Login 'new-pass-654321'); Check '舊密碼不能登入' (-not (Login 'old-pass-123456'))
 Check '重設前有備份' (@(Get-ChildItem "$data\backups" -Filter 'admin-recovery-*' -ErrorAction SilentlyContinue).Count -ge 1)
+Write-Host '    install.log（重設密碼這一段，不含密碼）：'; Get-Content "$data\install.log" -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
+Write-Host "    資料夾裡的隱藏檔：$((@(Get-ChildItem $data -Force | Where-Object { $_.Name -like '.*' } | ForEach-Object Name)) -join ', ')"
 Check '沒有留下暫存密碼' (@(Get-ChildItem $data -Force | Where-Object { $_.Name -match '^\.recovery-tmp|admin-password|recovery-state' }).Count -eq 0)
 
 Drive "$app\unins000.exe" $uninRx '4-uninstall' 'upgrade' '' $true
-Check "解除安裝後沒有捷徑：$((Names) -join ', ')" ((Names).Count -eq 0); Check '解除安裝後沒有背景工作' (@(Get-ScheduledTask | Where-Object { $_.TaskName -match 'erp' }).Count -eq 0)
+Check "解除安裝後沒有捷徑：$((Names) -join ', ')" ((Names).Count -eq 0); Check "解除安裝後沒有背景工作：$((Tasks) -join ', ')" (@(Get-ScheduledTask | Where-Object { $_.TaskName -eq 'x.erp' }).Count -eq 0)
 Check '解除安裝後資料保留' (@(Get-ChildItem $data -Filter '*.db').Count -ge 1)
 
 # 這台是用完即丟的測試機：移開資料，測全新安裝
