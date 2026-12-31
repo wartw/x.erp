@@ -71,7 +71,9 @@ function validatePathWithinRoot(candidatePath, realRoot, lexicalRoot = '') {
 function fsyncFile(filePath) {
   let fd;
   try {
-    fd = fs.openSync(filePath, 'r');
+    // 本 fork：Windows 的 FlushFileBuffers 需要寫入權限，用唯讀開檔再 fsync 會得到 EPERM，
+    // 讓重設管理員密碼在備份時就失敗（原作者 v3.2.0 也是這樣）。Windows 改用讀寫開檔，不會截斷內容。
+    fd = fs.openSync(filePath, process.platform === 'win32' ? 'r+' : 'r');
     fs.fsyncSync(fd);
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch {}
