@@ -23,6 +23,7 @@
 
 **版本與發佈**
 - 應用內檢查更新只看本儲存庫的 `updates.json` 與 Release；由管理員輸入密碼確認後可**一鍵更新**（Docker、飛牛、Windows），不會自動安裝
+- **自動檢查更新**：伺服器啟動時和之後每天讀一次本儲存庫的 `updates.json`，有新版會提醒全域管理員（可在版本更新關閉）；盤點助手 App 和主程式一樣每天檢查一次；瀏覽器擴充功能會提示伺服器上有新版。安裝一律由人確認
 - **使用說明**：系統內建可搜尋的操作說明，全部在本機，不連外、不使用 AI。
 - **安全設定**（v3.1.1 起）：可用環境變數設定密碼最短長度、登入天數與允許的跨來源網站，見 [docs/SECURITY_HARDENING.md](docs/SECURITY_HARDENING.md)。
 - Docker 映像（`ghcr.io/wartw/xerp`）、飛牛 fnOS、Windows、Android 安裝包都由本儲存庫的 GitHub Actions 建置發佈

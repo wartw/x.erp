@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '3.2.0.3';
+const VERSION = '3.2.0.4';
 // Fork: shared secret the portal passes to its company children, so only the portal (acting for the
 // maintenance admin) can set a company's module cap. Empty when run standalone (no portal, no maint admin).
 const PORTAL_SECRET = process.env.XERP_PORTAL_SECRET || '';
@@ -26542,6 +26542,14 @@ route('DELETE', '/api/plugin-tokens/:id', ctx => tx(() => {
 }), { perm: pluginTokenManagePerm });
 // Fork: the browser extension ships in the install packages (extensions/xerp-order-importer) and is handed out
 // here as a zip for Chrome / Edge "Load unpacked".
+// Fork: the extension compares this with its own version and tells the user when the server carries a newer one.
+let extVersionMemo;
+function bundledExtensionVersion() {
+  if (extVersionMemo !== undefined) return extVersionMemo;
+  try { const d = ZIP.extensionDir(__dirname); const v = d && JSON.parse(fs.readFileSync(path.join(d, 'manifest.json'), 'utf8')).version; extVersionMemo = /^\d+(\.\d+){0,3}$/.test(String(v || '')) ? String(v) : ''; }
+  catch { extVersionMemo = ''; }
+  return extVersionMemo;
+}
 route('GET', '/api/plugin-extension.zip', () => {
   const dir = ZIP.extensionDir(__dirname) || fail('安装包里没有浏览器插件', 404);
   const body = ZIP.zipDir(dir);
@@ -26549,7 +26557,7 @@ route('GET', '/api/plugin-extension.zip', () => {
 }, { perm: pluginTokenManagePerm });
 route('GET', '/api/ecommerce/plugin-ping', ctx => {
   const { user } = authPluginToken(ctx, ['sales', 'prod.view', 'prod.edit']);
-  return { ok: true, version: VERSION, company: getMeta('settings', {}).company || 'x.erp', user: user.name, platforms: ['taobao', 'pdd'], priceSyncPlatforms: ['1688'] };
+  return { ok: true, version: VERSION, extensionVersion: bundledExtensionVersion(), company: getMeta('settings', {}).company || 'x.erp', user: user.name, platforms: ['taobao', 'pdd'], priceSyncPlatforms: ['1688'] };
 }, { auth: false });
 route('GET', '/api/plugin/price-monitors', ctx => {
   authPluginToken(ctx, ['prod.view', 'prod.edit']);

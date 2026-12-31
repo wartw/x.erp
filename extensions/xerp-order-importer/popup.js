@@ -28,11 +28,33 @@ function refreshMonitorCount() {
   });
 }
 
+// Fork: the x.erp server ships the newest extension; tell the user when theirs is older (they reload it themselves).
+function cmpVer(a, b) {
+  const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
+  for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+}
+function showExtUpdate(serverVer) {
+  const el = $('#extUpdate'), own = chrome.runtime.getManifest().version;
+  if (!el) return;
+  if (!serverVer || cmpVer(serverVer, own) <= 0) { el.style.display = 'none'; return; }
+  el.textContent = `x.erp 服务器上有新版浏览器插件 v${serverVer}（当前 v${own}）。请到 x.erp 系统设置下载新的插件 zip，解压覆盖原文件夹后，在浏览器的扩展程序页面按「重新加载」。`;
+  el.style.display = '';
+}
+function checkExtUpdate() {
+  const { serverUrl, token } = cfgNow();
+  if (!serverUrl || !token) return;
+  chrome.runtime.sendMessage({ type: 'TEST_CONNECTION', serverUrl, token }, resp => {
+    if (resp && resp.ok) showExtUpdate(resp.data && resp.data.extensionVersion);
+  });
+}
+
 chrome.storage.local.get(['serverUrl', 'token', 'autoSync1688'], res => {
   if (res.serverUrl) $('#serverUrl').value = res.serverUrl;
   if (res.token) $('#token').value = res.token;
   $('#autoSync1688').checked = res.autoSync1688 !== false;
   refreshMonitorCount();
+  checkExtUpdate();
 });
 
 $('#autoSync1688').onchange = e => {
@@ -46,6 +68,7 @@ $('#saveBtn').onclick = () => {
   chrome.runtime.sendMessage({ type: 'TEST_CONNECTION', serverUrl, token }, resp => {
     if (resp && resp.ok) {
       setStatus('#connStatus', `连接成功：${resp.data.company}（${resp.data.user}，v${resp.data.version}）`, 'ok');
+      showExtUpdate(resp.data.extensionVersion);
       refreshMonitorCount();
     } else {
       setStatus('#connStatus', resp?.error || '连接失败', 'err');

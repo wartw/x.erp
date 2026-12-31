@@ -198,11 +198,13 @@ public class MainActivity extends Activity {
         syncWarehouseBadge();
         switchToTab(0);
         refreshData(null);
+        UpdateChecker.autoCheck(this);  // fork: same update check as the main app (once a day, asks before installing)
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        UpdateChecker.resumePendingInstall(this);  // fork: back from "install unknown apps"
         if (cameraOpen) {
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                 scanner.startCamera();
