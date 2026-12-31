@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.2.0.1",
-  "publishedAt": "2026-12-31T09:33:38+08:00",
+  "publishedAt": "2026-12-31T09:33:58+08:00",
   "notes": [
     "同步原作者 v3.2.0",
     "精簡工作區與套印範本直接內建, 不需要激活碼也不連外",
@@ -10,6 +10,22 @@
     "台幣金額一律取整數."
   ],
   "packages": {
+    "fnos": {
+      "version": "3.2.0.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-3.2.0.1.fpk",
+      "sha256": "8e87242b067555d296523bac9a12726a4d7456ca2d9aa82682e99835fd14d5de",
+      "size": 3178729,
+      "file": "xerp-3.2.0.1.fpk",
+      "kind": "fpk"
+    },
+    "windows": {
+      "version": "3.2.0.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-3.2.0.1-windows-x64-setup.exe",
+      "sha256": "51cdaf48402930d43bad0a5d90a1c95be5ea4c97ea71358348dbd1b6c7f680d3",
+      "size": 25377604,
+      "file": "xerp-3.2.0.1-windows-x64-setup.exe",
+      "kind": "exe"
+    },
     "android": {
       "version": "3.2.0.1",
       "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-3.2.0.1-android.apk",
@@ -33,7 +49,8 @@
       "kind": "docker",
       "image": "ghcr.io/wartw/xerp:3.2.0.1",
       "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-3.2.0.1-docker-amd64.tar.gz"
+        "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-3.2.0.1-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-3.2.0.1-docker-arm64.tar.gz"
       ],
       "note": "也可以下载离线包 docker load"
     }
