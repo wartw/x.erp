@@ -20889,5 +20889,17 @@
   "切换后，这个公司的所有账号都只会看到精简工作区的模块；数据不会删除，随时可以切换回来。确定切换吗？": "After switching, every account of this company sees only the modules of the slim workspace. No data is deleted and you can switch back at any time. Switch now?",
   "编码列在 Excel 里变成了数字，请把该列设为文本格式后重新填写": "Excel turned the code column into numbers. Set the column to text and fill it in again.",
   "该公司账套的数据库文件不存在，请联系管理员从备份恢复": "The database file of this company does not exist. Please ask an administrator to restore it from a backup.",
-  "保留工作台（含数据看板）、基础资料（商品管理、计量单位、仓库管理、人员、分类）、采购管理（含采购申请与计划看板）、库存管理（入库、出库、盘点、进销存明细、库存总览）与统计报表，隐藏财务、生产、销售等其余模块": "Keeps the dashboard, master data (products, units, warehouses, staff, categories), purchasing (with requests and the plan board), inventory (receipts, issues, counts, stock ledger, stock overview) and reports; hides finance, production, sales and the other modules"
+  "保留工作台（含数据看板）、基础资料（商品管理、计量单位、仓库管理、人员、分类）、采购管理（含采购申请与计划看板）、库存管理（入库、出库、盘点、进销存明细、库存总览）与统计报表，隐藏财务、生产、销售等其余模块": "Keeps the dashboard, master data (products, units, warehouses, staff, categories), purchasing (with requests and the plan board), inventory (receipts, issues, counts, stock ledger, stock overview) and reports; hides finance, production, sales and the other modules",
+  "银行与": "bank and",
+  "公司表头": "Company letterhead",
+  "不显示": "Hide",
+  "尚未设置公司": "No company",
+  "可上传": "can be uploaded",
+  "打印合同表头用": "for the printed contract letterhead",
+  "图片格式不正确或超过": "The image format is incorrect or larger than",
+  "开票、银行与 LOGO": "Billing, bank and logo",
+  "公司表头（LOGO、公司名称、地址、电话、税号）": "Company letterhead (logo, company name, address, phone, tax ID)",
+  "尚未设置公司 LOGO：系统设置 → 开票、银行与 LOGO 可上传": "No company logo yet. Upload one under Settings → Billing, bank and logo.",
+  "公司 LOGO（打印合同表头用，PNG / JPG / WebP，最大 120 KB）": "Company logo (for the printed contract letterhead; PNG / JPG / WebP, up to 120 KB)",
+  "LOGO 图片格式不正确或超过 120 KB": "The logo must be a PNG, JPG or WebP image of at most 120 KB"
 }
