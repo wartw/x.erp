@@ -20901,5 +20901,20 @@
   "公司表头（LOGO、公司名称、地址、电话、税号）": "Company letterhead (logo, company name, address, phone, tax ID)",
   "尚未设置公司 LOGO：系统设置 → 开票、银行与 LOGO 可上传": "No company logo yet. Upload one under Settings → Billing, bank and logo.",
   "公司 LOGO（打印合同表头用，PNG / JPG / WebP，最大 120 KB）": "Company logo (for the printed contract letterhead; PNG / JPG / WebP, up to 120 KB)",
-  "LOGO 图片格式不正确或超过 120 KB": "The logo must be a PNG, JPG or WebP image of at most 120 KB"
+  "LOGO 图片格式不正确或超过 120 KB": "The logo must be a PNG, JPG or WebP image of at most 120 KB",
+  "上次检查": "Last checked",
+  "已是最新版本": "already up to date",
+  "尚未检查": "Not checked yet",
+  "自动检查更新": "Check for updates automatically",
+  "每天检查一次": "Checks once a day",
+  "有新版本时通知全局管理员": "tells global administrators when a new version is out",
+  "已开启自动检查更新": "Automatic update check turned on",
+  "已关闭自动检查更新": "Automatic update check turned off",
+  "确认后才会更新": "nothing is updated until you confirm",
+  "查看更新": "View update",
+  "今天不再提醒": "Not today",
+  "目前": "current",
+  "全局管理员可在系统设置": "global administrators can confirm it in Settings",
+  "版本更新确认是否更新": "Software update",
+  "这个环境已关闭自动检查更新": "Automatic update checks are turned off in this environment"
 }

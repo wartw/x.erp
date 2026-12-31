@@ -316,6 +316,12 @@ public class SettingsTab implements TabPage {
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2);
         vlp.topMargin = Ui.dp(act, 6);
         draft.addView(Ui.tv(act, "x.erp 盘点助手 v" + ver + " · 数据实时同步自服务端", 12, Ui.MUTED, false), vlp);
+        // Fork: check for a new version of this app (download and install still need the user's confirmation).
+        Button bUpd = Ui.outlineBtn(act, "检查更新", Ui.ACCENT_BORDER, Ui.ACCENT);
+        bUpd.setOnClickListener(v -> UpdateChecker.check(act, true));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 40));
+        ulp.topMargin = Ui.dp(act, 8);
+        draft.addView(bUpd, ulp);
         col.addView(draft);
     }
 

@@ -451,6 +451,44 @@ const selfUpdate = SELFUP.createSelfUpdate({ appDir: __dirname, dataDir: DATA_DI
   catch (e) { return { code: c.code, ok: false }; }
 })) });
 
+// Fork: automatic update check. The list is read from this fork's own repository at start and then once a day; global
+// administrators see a notice and decide themselves. Nothing is downloaded or installed here.
+const AUTO_CHECK_EVERY = 24 * 3600e3;
+const autoCheckAllowed = () => process.env.XERP_DEMO !== '1' && process.env.XERP_UPDATE_AUTO_CHECK !== '0';
+const autoCheckOn = () => autoCheckAllowed() && getPortalMeta('updateAutoCheck', '1') === '1';
+const readUpdateNotice = () => { try { return JSON.parse(getPortalMeta('updateNotice', '') || 'null'); } catch { return null; } };
+let autoChecking = null;
+function autoCheckUpdate(force = false) {
+  if (autoChecking) return autoChecking;
+  if (!autoCheckOn() || selfUpdate.held()) return Promise.resolve(null);
+  const prev = readUpdateNotice();
+  if (!force && prev && Date.now() - Date.parse(prev.checkedAt || 0) < AUTO_CHECK_EVERY - 60e3) return Promise.resolve(prev);
+  autoChecking = (async () => {
+    let n;
+    try {
+      const r = await selfUpdate.check();
+      n = { checkedAt: new Date().toISOString(), latest: r.latest, from: selfUpdate.version };
+      if (r.hasUpdate && (!prev || prev.latest !== r.latest)) log('发现新版本 v' + r.latest + '（目前 v' + selfUpdate.version + '），全局管理员可在系统设置 → 版本更新确认是否更新');
+    } catch (e) { n = { ...(prev || {}), checkedAt: new Date().toISOString(), error: String(e && e.message || e).slice(0, 200) }; }
+    setPortalMeta('updateNotice', JSON.stringify(n));
+    return n;
+  })().finally(() => { autoChecking = null; });
+  return autoChecking;
+}
+function autoCheckStatus() {
+  const n = readUpdateNotice() || {};
+  return {
+    enabled: autoCheckOn(), allowed: autoCheckAllowed(), checkedAt: n.checkedAt || '', latest: n.latest || '', error: n.error || '',
+    hasUpdate: !!n.latest && SELFUP.cmpVer(n.latest, selfUpdate.version) > 0,
+  };
+}
+function startAutoCheck() {
+  if (!autoCheckAllowed() || selfUpdate.held()) return;
+  const d = Number(process.env.XERP_UPDATE_AUTO_DELAY_MS), delay = process.env.XERP_UPDATE_AUTO_DELAY_MS && d >= 0 ? d : 30e3;
+  setTimeout(() => autoCheckUpdate().catch(() => {}), delay).unref();
+  setInterval(() => autoCheckUpdate().catch(() => {}), Math.min(AUTO_CHECK_EVERY, 3600e3)).unref();
+}
+
 function isUserDisabledInCompany(c, username) {
   if (!c || !username || !fs.existsSync(path.join(c.dir, 'erp.db'))) return false;
   const db = companyDb(c);
@@ -1169,6 +1207,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET') {
         const st = selfUpdate.status();
         if (url.searchParams.get('check') === '1' && st.supported) { try { Object.assign(st, await selfUpdate.check()); } catch (e) { st.checkError = e.message; } }
+        st.auto = autoCheckStatus();
         return json(res, 200, st);
       }
       // Replacing the program is asked for with the password again, so an unattended or stolen session cannot do it.
@@ -1179,6 +1218,18 @@ const server = http.createServer(async (req, res) => {
       loginFails.delete(key);
       try { return json(res, 200, await selfUpdate.install(String(b.version || ''), me.username)); }
       catch (e) { log('一键更新未执行：' + e.message); return json(res, 409, { error: e.message }); }
+    }
+    if (p === '/api/portal/update/auto' && req.method === 'PUT') {
+      const me = sess && reg.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id);
+      if (!me) return json(res, 401, { error: '登录已失效' });
+      if (!me.admin) return json(res, 403, { error: '需要全局管理员权限' });
+      if (!autoCheckAllowed()) return json(res, 403, { error: '这个环境已关闭自动检查更新' });
+      let b; try { b = await body(req); } catch (e) { return json(res, 400, { error: e.message }); }
+      if (!b || typeof b.enabled !== 'boolean') return json(res, 400, { error: 'enabled 必须是布尔值' });
+      setPortalMeta('updateAutoCheck', b.enabled ? '1' : '0');
+      log((b.enabled ? '开启' : '关闭') + '自动检查更新', me.username);
+      if (b.enabled) await autoCheckUpdate(true).catch(() => {});
+      return json(res, 200, autoCheckStatus());
     }
     if (p === '/api/portal/login-guard' && (req.method === 'GET' || req.method === 'PUT')) {
       if (!sess) return json(res, 401, { error: '登录已失效' });
@@ -1858,6 +1909,7 @@ function listenPortal(){
     log('x.erp 网关已启动（' + (listenHost === '::' ? 'IPv4/IPv6 双栈，公网 IPv6 已开启' : '仅 IPv4 ' + listenHost + '，公网 IPv6 已关闭') + '），端口 ' + PORT + '，账套端口从 ' + BASE_PORT + ' 起');
     // Fork: the company server that made the first password runs before its output is relayed, so show it here.
     selfUpdate.listening().catch(e => log('更新检查失败：' + e.message));
+    startAutoCheck();
     try { const pw = fs.readFileSync(path.join(DATA_DIR, 'initial-admin-password.txt'), 'utf8').trim(); if (pw) log('管理员初始密码：账号 admin，密码 ' + pw + '（首次登录后须修改，修改后自动删除）'); } catch { /* none */ }
   });
 }

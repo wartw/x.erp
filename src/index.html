@@ -2408,6 +2408,7 @@ async function enterApp() {
   applyTheme(); render();
   if (typeof syncScanFab === 'function') syncScanFab();
   if (ME && ME.mustChangePwd) openForceChangePwdModal();
+  if (typeof updateNoticeCheck === 'function') updateNoticeCheck();
 }
 function setupPortalUI(initial = false) {
   const btn = document.getElementById('portalCo');
@@ -24672,6 +24673,34 @@ async function updateCheck() {
   catch (e) { box.innerHTML = `<div class="tip-line" style="color:var(--red)">${esc(e.message)}</div>`; }
   finally { if (b) { b.disabled = false; b.innerHTML = ic('refresh') + '检查更新'; } }
 }
+// Fork: automatic update check (src/portal.js checks at start and once a day). Global administrators get a notice
+// and still decide themselves; nothing is installed without them.
+const updWhen = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString(undefined, { hour12: false }); };
+function updateAutoRender(a) {
+  const box = $('#updAutoBox'); if (!box || !a) return;
+  if (!a.allowed) { box.innerHTML = ''; return; }
+  const last = a.checkedAt ? '上次检查 ' + updWhen(a.checkedAt) + (a.error ? '（检查失败：' + a.error + '）' : a.hasUpdate ? '，发现新版本 v' + a.latest : '，已是最新版本') : '尚未检查';
+  box.innerHTML = `<div class="setting-row"><div class="sr-group"><b>自动检查更新</b><small>每天检查一次，有新版本时通知全局管理员，不会自动安装。${a.enabled ? esc(last) : ''}</small></div><label class="chk"><input type="checkbox" id="updAutoOn" ${a.enabled ? 'checked' : ''}>启用</label></div>`;
+  $('#updAutoOn').onchange = async e => {
+    const on = e.target.checked; e.target.disabled = true;
+    try { const r = await api('PUT', '/api/portal/update/auto', { enabled: on }); toast(on ? '已开启自动检查更新' : '已关闭自动检查更新'); updateAutoRender(r); updateNoticeShow(r); }
+    catch (err) { e.target.checked = !on; e.target.disabled = false; toast(err.message, 'error'); }
+  };
+}
+async function updateAutoLoad() {
+  try { updateAutoRender((await api('GET', '/api/portal/update')).auto); } catch (e) { const b = $('#updAutoBox'); if (b) b.innerHTML = ''; }
+}
+function updateNoticeShow(a) {
+  let el = $('#updNotice');
+  const hidden = LS.get('updNoticeHide', '') === (a && a.latest) + '|' + today();
+  if (!a || !a.enabled || !a.hasUpdate || hidden || !PORTAL_ADMIN) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'updNotice'; el.style.cssText = 'margin:10px 18px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap'; el.className = 'tip-line'; $('#view').before(el); }
+  el.innerHTML = `<span style="flex:1;min-width:180px"><b>发现新版本 v${esc(a.latest)}</b> · 当前 v${esc(db.settings?.version || '')}，确认后才会更新</span><button class="btn sm primary" data-act="updNoticeGo">查看更新</button><button class="btn sm" data-act="updNoticeHide" data-id="${esc(a.latest)}">今天不再提醒</button>`;
+}
+async function updateNoticeCheck() {
+  if (!PORTAL || !PORTAL_ADMIN) return updateNoticeShow(null);
+  try { updateNoticeShow((await api('GET', '/api/portal/update')).auto); } catch (e) {}
+}
 function notifyChatBody() {
   if (!$('#nfTgOn')) return {};
   return {
@@ -25261,6 +25290,7 @@ function pageSettings() {
       ${NATIVE ? (typeof isHarmonyClient === 'function' && isHarmonyClient()
         ? `<div class="setting-row"><div class="sr-group"><b>鸿蒙客户端</b><small>当前 v${esc(NATIVE.version ? NATIVE.version() : '')} · 独立配置隔离，请通过华为应用市场或内测渠道更新</small></div><button class="btn" data-act="apkUpdate">${ic('refresh')}更新说明</button></div>`
         : `<div class="setting-row"><div class="sr-group"><b>安卓客户端</b><small>当前 v${esc(NATIVE.version ? NATIVE.version() : '')} · 下载后由系统确认安装</small></div><button class="btn" data-act="apkUpdate">${ic('download')}检查客户端更新</button></div>`) : ''}
+      ${PORTAL && PORTAL_ADMIN ? '<div id="updAutoBox"></div>' : ''}
       <div id="updBox"><p class="sub-t">按「检查更新」查看新版本。更新一律由管理员确认后才会进行，不会自动安装。</p></div>
     </div></div>
     <div class="card" data-set-scope="instance" style="margin-top:16px"><div class="card-head"><h3>网络与公网 IPv6 访问</h3></div><div class="card-body">
@@ -25268,6 +25298,7 @@ function pageSettings() {
       <div id="netIpv6Box"><span class="sub-t">正在读取网络监听状态…</span></div>
     </div></div>` : ''}`;
     if ($('#netIpv6Box') && typeof loadNetworkIpv6Setting === 'function') loadNetworkIpv6Setting();
+    if ($('#updAutoBox') && typeof updateAutoLoad === 'function') updateAutoLoad();
     const splitCsv = v => String(v || '').split(/[,，、;；]/).map(s => s.trim()).filter(Boolean);
     if ($('#scSaveBtn')) $('#scSaveBtn').onclick = async () => {
       const payload = {
@@ -30344,6 +30375,8 @@ const A = {
   payRedo: val => { const [kind, oid, fid] = split(val), f = byId(db.finance, fid); confirmBox(`确定撤销这笔 ${f ? money(f.amount, financeCurrency(f)) : ''} 收款，并重新选择账户收款吗？`, async () => { await api('DELETE', `/api/orders/${kind}/${oid}/pays/${fid}`); await reload(); render(); orderAct('pay', kind, oid); toast('原收款已撤销，请选择新账户重新收款'); }); },
   saveCostMethod: () => mutate('PUT', '/api/settings', {costMethod:$('#costMethod').value}, '成本核算口径已保存'),
   updateCheck: () => updateCheck(),
+  updNoticeGo: () => { ui.setTab = 'general'; go('settings'); setTimeout(() => { const b = $('#updCheck'); if (b) { b.scrollIntoView({ behavior: 'smooth', block: 'center' }); updateCheck(); } }, 80); },
+  updNoticeHide: id => { LS.set('updNoticeHide', id + '|' + today()); updateNoticeShow(null); },
   selfUpdate: v => selfUpdate(v),
   apkUpdate: () => {
     if (typeof isHarmonyClient === 'function' && isHarmonyClient()) {

@@ -20898,5 +20898,20 @@
   "公司表头（LOGO、公司名称、地址、电话、税号）": "Membrete de la empresa (logotipo, nombre, dirección, teléfono, NIF)",
   "尚未设置公司 LOGO：系统设置 → 开票、银行与 LOGO 可上传": "Aún no hay logotipo de la empresa. Súbalo en Configuración → Facturación, banco y logotipo.",
   "公司 LOGO（打印合同表头用，PNG / JPG / WebP，最大 120 KB）": "Logotipo de la empresa (para el membrete del contrato impreso; PNG / JPG / WebP, máx. 120 KB)",
-  "LOGO 图片格式不正确或超过 120 KB": "El logotipo debe ser una imagen PNG, JPG o WebP de 120 KB como máximo"
+  "LOGO 图片格式不正确或超过 120 KB": "El logotipo debe ser una imagen PNG, JPG o WebP de 120 KB como máximo",
+  "上次检查": "Última comprobación",
+  "已是最新版本": "ya está actualizado",
+  "尚未检查": "Aún no comprobado",
+  "自动检查更新": "Buscar actualizaciones automáticamente",
+  "每天检查一次": "Comprueba una vez al día",
+  "有新版本时通知全局管理员": "avisa a los administradores globales cuando hay una versión nueva",
+  "已开启自动检查更新": "Búsqueda automática de actualizaciones activada",
+  "已关闭自动检查更新": "Búsqueda automática de actualizaciones desactivada",
+  "确认后才会更新": "no se actualiza nada hasta que lo confirmes",
+  "查看更新": "Ver actualización",
+  "今天不再提醒": "Hoy no",
+  "目前": "actual",
+  "全局管理员可在系统设置": "los administradores globales pueden confirmarlo en Configuración",
+  "版本更新确认是否更新": "Actualización del software",
+  "这个环境已关闭自动检查更新": "La búsqueda automática de actualizaciones está desactivada en este entorno"
 }
