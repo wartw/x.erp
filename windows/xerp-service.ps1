@@ -376,6 +376,9 @@ if ($Action -eq 'recover-admin') {
       Log ('admin password recovery succeeded for user ' + $Username)
     } else {
       Log ('admin password recovery failed for user ' + $Username + ' (exit ' + $proc.ExitCode + ')')
+      # Record why it failed (CODE/ERROR lines only; the password never appears in them) so install.log explains the failure
+      foreach ($ln in ($stdout -split "`n")) { if ($ln -match '^(CODE|ERROR|CLEANUP_OK|ROLLED_BACK)=') { Log ('recover-admin ' + $ln.Trim()) } }
+      if ($stderr) { Log ('recover-admin stderr: ' + (($stderr -replace '[\r\n]+', ' ').Trim() | ForEach-Object { if ($_.Length -gt 400) { $_.Substring(0, 400) } else { $_ } })) }
     }
     exit $proc.ExitCode
   } catch {

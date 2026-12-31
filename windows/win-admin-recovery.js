@@ -24,6 +24,18 @@ try {
 }
 
 const MAINT_USERNAME = '__maintenance__';
+// Fork: ledger-paths.js is shared with the server (whose pages translate at run time) and answers in Simplified Chinese.
+// Everything this script prints ends up in the installer, so its reasons are turned into Traditional here.
+const REASON_TW = [
+  ['\u76ee\u6807\u8def\u5f84\u4e3a\u7a7a', '路徑是空的'], ['\u6388\u6743\u6839\u76ee\u5f55\u4e3a\u7a7a', '資料夾是空的'],
+  ['\u771f\u5b9e\u8def\u5f84\u901a\u8fc7\u7b26\u53f7\u94fe\u63a5\u6216\u91cd\u89e3\u6790\u70b9\u8d85\u51fa\u6388\u6743\u6570\u636e\u76ee\u5f55\u6839\u76ee\u5f55', '實際位置經由連結指到 x.erp 的資料夾外'],
+  ['\u8def\u5f84\u8d85\u51fa\u6388\u6743\u6570\u636e\u76ee\u5f55\u6839\u76ee\u5f55', '路徑不在 x.erp 的資料夾內'], ['\u65e0\u6cd5\u89e3\u6790\u771f\u5b9e\u8def\u5f84', '無法確認實際位置'],
+  ['\u672a\u767b\u8bb0\u6570\u636e\u76ee\u5f55\uff0c\u62d2\u7edd\u4f7f\u7528\u9ed8\u8ba4\u8def\u5f84\u66ff\u4ee3', '沒有登記資料夾'], ['\u683c\u5f0f\u975e\u6cd5', '格式不正確'], ['\u7f16\u7801', '代碼'],
+  ['\u6570\u636e\u5e93\u6587\u4ef6\u7b26\u53f7\u94fe\u63a5\u6307\u5411\u6388\u6743\u76ee\u5f55\u4e4b\u5916', '資料庫檔案連結到 x.erp 的資料夾外'], ['\u4e0d\u662f\u666e\u901a\u6587\u4ef6', '不是一般檔案'],
+  ['\u6570\u636e\u5e93\u8def\u5f84\u6821\u9a8c\u5931\u8d25', '資料庫路徑檢查失敗'], ['\u6570\u636e\u5e93\u6587\u4ef6\u8bbf\u95ee\u5931\u8d25', '無法讀取資料庫檔案'], ['\u76ee\u5f55\u6821\u9a8c\u5931\u8d25', '資料夾檢查失敗'],
+  ['\u6307\u5411\u540c\u4e00\u6570\u636e\u5e93\u6587\u4ef6', '使用同一個資料庫檔案'], ['\u6570\u636e\u5e93\u6587\u4ef6\u7f3a\u5931', '資料庫檔案遺失'], ['\u5df2\u542f\u7528', '已啟用的'], ['\u4e0e', '與'], ['\u8d26\u5957', '公司'],
+];
+const reasonTw = v => REASON_TW.reduce((t, [a, b]) => t.split(a).join(b), String(v || ''));
 const RECOVERY_MIN_PWD_FLOOR = 12;
 const FORBIDDEN_ARGV_FLAGS = ['--password', '-p', '--new-password'];
 const RECOVERY_STATE_FILENAME = '.admin-recovery-state.json';
@@ -59,7 +71,9 @@ function validatePathWithinRoot(candidatePath, realRoot, lexicalRoot = '') {
 function fsyncFile(filePath) {
   let fd;
   try {
-    fd = fs.openSync(filePath, 'r');
+    // 本 fork：Windows 的 FlushFileBuffers 需要寫入權限，用唯讀開檔再 fsync 會得到 EPERM，
+    // 讓重設管理員密碼在備份時就失敗（原作者 v3.2.0 也是這樣）。Windows 改用讀寫開檔，不會截斷內容。
+    fd = fs.openSync(filePath, process.platform === 'win32' ? 'r+' : 'r');
     fs.fsyncSync(fd);
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch {}
@@ -132,7 +146,7 @@ function readRecoveryState(dataDir) {
     const parsed = JSON.parse(raw);
     return { path: statePath, valid: true, state: parsed };
   } catch (e) {
-    return { path: statePath, valid: false, error: `事务状态文件无法解析: ${e.message}`, state: null };
+    return { path: statePath, valid: false, error: `作業紀錄檔無法解析: ${e.message}`, state: null };
   }
 }
 
@@ -142,7 +156,7 @@ function secureDeleteAndVerify(filePath, opts = {}) {
   if (typeof opts.unlinkHook === 'function') {
     opts.unlinkHook(filePath);
     if (fs.existsSync(filePath)) {
-      throw new RecoveryError('CLEANUP_FAILED', `临时敏感文件未能确认删除: ${path.basename(filePath)}`);
+      throw new RecoveryError('CLEANUP_FAILED', `暫存密碼檔案無法確認刪除: ${path.basename(filePath)}`);
     }
     return true;
   }
@@ -162,10 +176,10 @@ function secureDeleteAndVerify(filePath, opts = {}) {
     try {
       fs.unlinkSync(fp);
     } catch (e) {
-      throw new RecoveryError('CLEANUP_FAILED', `临时敏感文件删除失败（${path.basename(fp)}）: ${e.message}`);
+      throw new RecoveryError('CLEANUP_FAILED', `暫存密碼檔案刪除失敗（${path.basename(fp)}）: ${e.message}`);
     }
     if (fs.existsSync(fp)) {
-      throw new RecoveryError('CLEANUP_FAILED', `临时敏感文件删除后仍存在（${path.basename(fp)}）`);
+      throw new RecoveryError('CLEANUP_FAILED', `暫存密碼檔案刪除後仍存在（${path.basename(fp)}）`);
     }
   };
   const stTop = fs.lstatSync(filePath);
@@ -178,10 +192,10 @@ function secureDeleteAndVerify(filePath, opts = {}) {
     try {
       fs.rmSync(filePath, { recursive: true, force: true });
     } catch (e) {
-      throw new RecoveryError('CLEANUP_FAILED', `临时敏感目录删除失败（${path.basename(filePath)}）: ${e.message}`);
+      throw new RecoveryError('CLEANUP_FAILED', `暫存密碼資料夾刪除失敗（${path.basename(filePath)}）: ${e.message}`);
     }
     if (fs.existsSync(filePath)) {
-      throw new RecoveryError('CLEANUP_FAILED', `临时敏感目录删除后仍存在（${path.basename(filePath)}）`);
+      throw new RecoveryError('CLEANUP_FAILED', `暫存密碼資料夾刪除後仍存在（${path.basename(filePath)}）`);
     }
     return true;
   }
@@ -194,7 +208,7 @@ function verifyPathAdminOnlyAcl(targetPath, { isDir = false, aclVerifyHook = nul
   if (typeof aclVerifyHook === 'function') {
     const res = aclVerifyHook(targetPath, { isDir });
     if (res === false) {
-      throw new RecoveryError('ACL_VERIFY_FAILED', `最终有效访问控制策略校验未通过: ${path.basename(targetPath)}`);
+      throw new RecoveryError('ACL_VERIFY_FAILED', `最終有效存取權限檢查未通過: ${path.basename(targetPath)}`);
     }
     return true;
   }
@@ -236,19 +250,19 @@ function verifyPathAdminOnlyAcl(targetPath, { isDir = false, aclVerifyHook = nul
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (e) {
-      throw new RecoveryError('ACL_VERIFY_FAILED', `NTFS 有效 ACL/所有者/后代继承校验失败（${path.basename(targetPath)}）: ${e.message}`);
+      throw new RecoveryError('ACL_VERIFY_FAILED', `NTFS 有效 ACL/擁有者/後代繼承檢查失敗（${path.basename(targetPath)}）: ${e.message}`);
     }
     return true;
   }
   const checkPosixOne = (fp) => {
     const lst = fs.lstatSync(fp);
-    if (lst.isSymbolicLink()) throw new Error(`目标路径不能为符号链接 (${path.basename(fp)})`);
+    if (lst.isSymbolicLink()) throw new Error(`目標路徑不能為符號連結 (${path.basename(fp)})`);
     if (typeof process.getuid === 'function' && lst.uid !== process.getuid()) {
-      throw new Error(`属主不匹配 (${path.basename(fp)}: ${lst.uid} !== ${process.getuid()})`);
+      throw new Error(`擁有者不相符 (${path.basename(fp)}: ${lst.uid} !== ${process.getuid()})`);
     }
     const actual = lst.mode & 0o777;
     if ((actual & 0o077) !== 0) {
-      throw new Error(`权限位仍对组/其他用户开放 (${path.basename(fp)}: ${actual.toString(8)})`);
+      throw new Error(`其他使用者仍有存取權限 (${path.basename(fp)}: ${actual.toString(8)})`);
     }
     if (lst.isDirectory()) {
       for (const ent of fs.readdirSync(fp, { withFileTypes: true })) {
@@ -259,7 +273,7 @@ function verifyPathAdminOnlyAcl(targetPath, { isDir = false, aclVerifyHook = nul
   try {
     checkPosixOne(targetPath);
   } catch (e) {
-    throw new RecoveryError('ACL_VERIFY_FAILED', `有效访问控制策略校验失败（${path.basename(targetPath)}）: ${e.message}`);
+    throw new RecoveryError('ACL_VERIFY_FAILED', `有效存取權限檢查失敗（${path.basename(targetPath)}）: ${e.message}`);
   }
   return true;
 }
@@ -269,7 +283,7 @@ function restrictPathToAdminOnly(targetPath, { isDir = false, aclHook = null, ac
   if (typeof aclHook === 'function') {
     const res = aclHook(targetPath, { isDir });
     if (res === false) {
-      throw new RecoveryError('ACL_PROTECT_FAILED', `无法收紧敏感路径访问权限: ${path.basename(targetPath)}`);
+      throw new RecoveryError('ACL_PROTECT_FAILED', `無法限制敏感路徑存取權限: ${path.basename(targetPath)}`);
     }
     return verifyPathAdminOnlyAcl(targetPath, { isDir, aclVerifyHook });
   }
@@ -286,7 +300,7 @@ function restrictPathToAdminOnly(targetPath, { isDir = false, aclHook = null, ac
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (e) {
-      throw new RecoveryError('ACL_PROTECT_FAILED', `icacls 收紧权限失败（${path.basename(targetPath)}）: ${e.message}`);
+      throw new RecoveryError('ACL_PROTECT_FAILED', `icacls 限制權限失敗（${path.basename(targetPath)}）: ${e.message}`);
     }
     return verifyPathAdminOnlyAcl(targetPath, { isDir, aclVerifyHook });
   }
@@ -294,7 +308,7 @@ function restrictPathToAdminOnly(targetPath, { isDir = false, aclHook = null, ac
     const wantMode = isDir ? 0o700 : 0o600;
     fs.chmodSync(targetPath, wantMode);
   } catch (e) {
-    throw new RecoveryError('ACL_PROTECT_FAILED', `收紧权限失败（${path.basename(targetPath)}）: ${e.message}`);
+    throw new RecoveryError('ACL_PROTECT_FAILED', `限制權限失敗（${path.basename(targetPath)}）: ${e.message}`);
   }
   return verifyPathAdminOnlyAcl(targetPath, { isDir, aclVerifyHook });
 }
@@ -362,7 +376,7 @@ function tableExists(db, name) {
 function checkIntegrity(db, quick = false) {
   const pragma = quick ? 'PRAGMA integrity_check(1)' : 'PRAGMA integrity_check';
   const rows = db.prepare(pragma).all();
-  if (!rows.length) return { ok: false, message: '空校验结果' };
+  if (!rows.length) return { ok: false, message: '沒有檢查結果' };
   const msgs = rows.map(r => String(Object.values(r)[0] || ''));
   const ok = msgs.length === 1 && msgs[0].toLowerCase() === 'ok';
   return { ok, message: ok ? 'ok' : msgs.slice(0, 3).join('; ') };
@@ -386,7 +400,7 @@ function discoverLedgerFiles(dataDir) {
           code: ent.name,
           dbPath: v.ok ? v.realResolved : path.resolve(p),
           pathViolation: !v.ok,
-          pathError: v.ok ? '' : v.reason,
+          pathError: v.ok ? '' : reasonTw(v.reason),
         });
       }
     } catch {
@@ -418,7 +432,7 @@ function readLedgerSnapshot(ledger) {
       missing: false,
       pathViolation: true,
       integrityOk: false,
-      error: ledger.pathError || '账套路径超出授权数据目录根目录',
+      error: ledger.pathError || '公司路徑不在 x.erp 的資料夾內',
       users: [],
       sessionsByUserId: {},
     };
@@ -447,7 +461,7 @@ function readLedgerSnapshot(ledger) {
     db.exec('PRAGMA busy_timeout = 3000;');
     const ic = checkIntegrity(db, false);
     info.integrityOk = ic.ok;
-    if (!ic.ok) info.error = `数据库完整性校验失败: ${ic.message}`;
+    if (!ic.ok) info.error = `資料庫完整性檢查失敗: ${ic.message}`;
 
     if (tableExists(db, 'meta')) {
       const sRow = db.prepare("SELECT value FROM meta WHERE key = 'settings'").get();
@@ -477,7 +491,7 @@ function readLedgerSnapshot(ledger) {
     }
   } catch (e) {
     info.integrityOk = false;
-    info.error = `读取账套数据库失败: ${e.message}`;
+    info.error = `讀取公司資料庫失敗: ${e.message}`;
   } finally {
     try { if (db) db.close(); } catch {}
   }
@@ -489,7 +503,7 @@ function scanRecoveryTmpPaths(dataDir) {
   try {
     entries = fs.readdirSync(dataDir, { withFileTypes: true });
   } catch (e) {
-    throw new RecoveryError('CLEANUP_SCAN_FAILED', `无法扫描数据目录遗留临时凭据（.recovery-tmp-*）: ${e.message}`);
+    throw new RecoveryError('CLEANUP_SCAN_FAILED', `無法掃描資料夾遺留暫存密碼（.recovery-tmp-*）: ${e.message}`);
   }
   return entries
     .filter(ent => ent.name.startsWith(RECOVERY_TMP_PREFIX))
@@ -513,14 +527,14 @@ function inspectDataDir(dataDir, opts = {}) {
     const errors = [];
     if (pendingStateInfo) {
       errors.push(pendingStateInfo.valid
-        ? `检测到未完成的管理员密码恢复事务状态（${RECOVERY_STATE_FILENAME}: ${pendingStateInfo.state?.status || 'unknown'}），已禁止继续启动或恢复`
+        ? `偵測到未完成的管理員密碼重設作業（${RECOVERY_STATE_FILENAME}: ${pendingStateInfo.state?.status || 'unknown'}），已禁止繼續啟動或重設`
         : pendingStateInfo.error);
     }
     if (migrationStateExists) {
-      errors.push(`检测到未完成的部署身份迁移事务状态（${MIGRATION_STATE_FILENAME}），已禁止继续启动或恢复`);
+      errors.push(`偵測到未完成的系統搬移作業（${MIGRATION_STATE_FILENAME}），已禁止繼續啟動或重設`);
     }
     if (leftoverTmpDirs.length) {
-      errors.push(`检测到未清理的临时凭据目录（${leftoverTmpDirs.join(', ')}），已禁止继续启动或恢复`);
+      errors.push(`偵測到未清理的暫存密碼資料夾（${leftoverTmpDirs.join(', ')}），已禁止繼續啟動或重設`);
     }
     if (tmpScanError) errors.push(tmpScanError);
     return {
@@ -544,14 +558,14 @@ function inspectDataDir(dataDir, opts = {}) {
   const errors = [];
   if (pendingStateInfo) {
     errors.push(pendingStateInfo.valid
-      ? `检测到未完成的管理员密码恢复事务状态（${RECOVERY_STATE_FILENAME}: ${pendingStateInfo.state?.status || 'unknown'}），请先执行 rollback 恢复备份后再操作`
+      ? `偵測到未完成的管理員密碼重設作業（${RECOVERY_STATE_FILENAME}: ${pendingStateInfo.state?.status || 'unknown'}），請先執行 rollback 還原備份後再操作`
       : pendingStateInfo.error);
   }
   if (migrationStateExists) {
-    errors.push(`检测到未完成的部署身份迁移事务状态（${MIGRATION_STATE_FILENAME}），已禁止启动或继续恢复`);
+    errors.push(`偵測到未完成的系統搬移作業（${MIGRATION_STATE_FILENAME}），已禁止啟動或繼續重設`);
   }
   if (leftoverTmpDirs.length) {
-    errors.push(`检测到未清理的临时凭据目录（${leftoverTmpDirs.join(', ')}），已禁止启动或继续恢复`);
+    errors.push(`偵測到未清理的暫存密碼資料夾（${leftoverTmpDirs.join(', ')}），已禁止啟動或繼續重設`);
   }
   if (tmpScanError) errors.push(tmpScanError);
   let registryInfo = null;
@@ -564,7 +578,7 @@ function inspectDataDir(dataDir, opts = {}) {
       reg = new DatabaseSync(disc.registryPath, { readOnly: true });
       reg.exec('PRAGMA busy_timeout = 3000;');
       const ic = checkIntegrity(reg, false);
-      if (!ic.ok) errors.push(`registry.db 完整性校验失败: ${ic.message}`);
+      if (!ic.ok) errors.push(`registry.db 完整性檢查失敗: ${ic.message}`);
       const companies = tableExists(reg, 'companies')
         ? reg.prepare('SELECT id, code, name, dir, enabled FROM companies ORDER BY created, rowid').all()
         : [];
@@ -580,7 +594,7 @@ function inspectDataDir(dataDir, opts = {}) {
       registryInfo = {
         dbPath: disc.registryPath,
         integrityOk: ic.ok,
-        error: ic.ok ? '' : `registry.db 完整性校验失败: ${ic.message}`,
+        error: ic.ok ? '' : `registry.db 完整性檢查失敗: ${ic.message}`,
         users: regUsers.map(u => ({
           id: String(u.id),
           username: String(u.username),
@@ -614,7 +628,7 @@ function inspectDataDir(dataDir, opts = {}) {
             legacy: false,
             orphan: false,
             pathViolation: true,
-            pathError: violation.reason,
+            pathError: reasonTw(violation.reason),
           });
           continue;
         }
@@ -633,7 +647,7 @@ function inspectDataDir(dataDir, opts = {}) {
         });
       }
     } catch (e) {
-      const msg = `读取 registry.db 失败: ${e.message}`;
+      const msg = `讀取 registry.db 失敗: ${e.message}`;
       errors.push(msg);
       registryInfo = {
         dbPath: disc.registryPath,
@@ -649,7 +663,7 @@ function inspectDataDir(dataDir, opts = {}) {
     seenDbPaths.add(path.resolve(disc.rootDbPath));
     rawLedgers.push({
       code: 'default',
-      name: '默认公司',
+      name: '預設公司',
       dir: disc.dataDir,
       dbPath: path.resolve(disc.rootDbPath),
       enabled: true,
@@ -671,21 +685,21 @@ function inspectDataDir(dataDir, opts = {}) {
       legacy: false,
       orphan: true,
       pathViolation: !!dc.pathViolation,
-      pathError: dc.pathError ? `账套目录 [${dc.code}] 路径校验失败: ${dc.pathError}` : '',
+      pathError: dc.pathError ? `公司資料夾 [${dc.code}] 路徑檢查失敗: ${dc.pathError}` : '',
     });
   }
 
   const ledgers = rawLedgers.map(readLedgerSnapshot);
   for (const l of ledgers) {
     if (l.pathViolation) {
-      errors.push(l.error || `[${l.code}] 账套路径超出授权数据目录根目录`);
+      errors.push(l.error || `[${l.code}] 公司路徑不在 x.erp 的資料夾內`);
       continue;
     }
     // W2: 已启用的公司数据库缺失时，预检绝不得报告完整
     if (l.enabled && !l.orphan && !l.exists) {
       l.missing = true;
       l.integrityOk = false;
-      l.error = `已启用账套 [${l.code}] 数据库文件缺失`;
+      l.error = `已啟用的公司 [${l.code}] 資料庫檔案遺失`;
       errors.push(l.error);
       continue;
     }
@@ -859,19 +873,19 @@ function isServiceRunning(opts = {}) {
 
 function verifyServiceAndPermissions(inspection, opts = {}) {
   if (isServiceRunning(opts)) {
-    throw new RecoveryError('SERVICE_RUNNING', '检测到 x.erp 服务仍在运行，请先停止服务后再执行管理员密码恢复');
+    throw new RecoveryError('SERVICE_RUNNING', '偵測到 x.erp 服務仍在執行，請先停止服務後再執行管理員密碼重設');
   }
   const dataDir = inspection.dataDir;
   const checkRW = (target, label) => {
     try {
       fs.accessSync(target, fs.constants.R_OK | fs.constants.W_OK);
     } catch (e) {
-      throw new RecoveryError('PERMISSION_DENIED', `缺少读写权限（${label}）: ${e.message}`);
+      throw new RecoveryError('PERMISSION_DENIED', `缺少讀寫權限（${label}）: ${e.message}`);
     }
   };
-  checkRW(dataDir, '数据目录');
+  checkRW(dataDir, '資料夾');
   const backupRoot = path.join(dataDir, 'backups');
-  if (fs.existsSync(backupRoot)) checkRW(backupRoot, '备份目录');
+  if (fs.existsSync(backupRoot)) checkRW(backupRoot, '備份資料夾');
 
   const dbTargets = [];
   if (inspection._internal.registryPath) {
@@ -880,39 +894,39 @@ function verifyServiceAndPermissions(inspection, opts = {}) {
   const realDataDir = inspection._internal.realDataDir || getRealRoot(dataDir);
   for (const l of inspection._internal.fullLedgers) {
     if (l.pathViolation) {
-      throw new RecoveryError('LEDGER_PATH_OUTSIDE_ROOT', l.error || `账套 [${l.code}] 路径超出授权数据目录根目录`);
+      throw new RecoveryError('LEDGER_PATH_OUTSIDE_ROOT', l.error || `公司 [${l.code}] 路徑不在 x.erp 的資料夾內`);
     }
     if (l.enabled && !l.orphan && !l.exists) {
-      throw new RecoveryError('LEDGER_DB_MISSING', l.error || `已启用账套 [${l.code}] 数据库文件缺失`);
+      throw new RecoveryError('LEDGER_DB_MISSING', l.error || `已啟用的公司 [${l.code}] 資料庫檔案遺失`);
     }
     if (l.exists) {
       const checkDb = validatePathWithinRoot(l.dbPath, realDataDir, dataDir);
       if (!checkDb.ok) {
-        throw new RecoveryError('LEDGER_PATH_OUTSIDE_ROOT', `账套 [${l.code}] 路径超出授权数据目录根目录: ${checkDb.reason}`);
+        throw new RecoveryError('LEDGER_PATH_OUTSIDE_ROOT', `公司 [${l.code}] 路徑不在 x.erp 的資料夾內: ${reasonTw(checkDb.reason)}`);
       }
       dbTargets.push({ key: `company-${l.code}`, code: l.code, livePath: checkDb.realResolved });
     }
   }
 
   for (const t of dbTargets) {
-    checkRW(path.dirname(t.livePath), `${t.code} 目录`);
-    checkRW(t.livePath, `${t.code} 数据库`);
+    checkRW(path.dirname(t.livePath), `${t.code} 資料夾`);
+    checkRW(t.livePath, `${t.code} 資料庫`);
     let db;
     try {
       db = new DatabaseSync(t.livePath);
       db.exec('PRAGMA busy_timeout = 1500;');
       const ic = checkIntegrity(db, false);
       if (!ic.ok) {
-        throw new RecoveryError('DB_CORRUPT', `数据库 [${t.code}] 完整性校验失败: ${ic.message}`);
+        throw new RecoveryError('DB_CORRUPT', `資料庫 [${t.code}] 完整性檢查失敗: ${ic.message}`);
       }
       db.exec('BEGIN IMMEDIATE;');
       db.exec('ROLLBACK;');
     } catch (e) {
       if (e instanceof RecoveryError) throw e;
       if (/locked|busy/i.test(String(e.message || ''))) {
-        throw new RecoveryError('DB_LOCKED', `数据库 [${t.code}] 当前被占用锁定，请确认服务已完全停止: ${e.message}`);
+        throw new RecoveryError('DB_LOCKED', `資料庫 [${t.code}] 目前被佔用鎖定，請確認服務已完全停止: ${e.message}`);
       }
-      throw new RecoveryError('DB_CHECK_FAILED', `数据库 [${t.code}] 预检失败: ${e.message}`);
+      throw new RecoveryError('DB_CHECK_FAILED', `資料庫 [${t.code}] 預檢失敗: ${e.message}`);
     } finally {
       try { if (db) db.close(); } catch {}
     }
@@ -943,7 +957,7 @@ function createConsistentBackup(dbTargets, dataDir, meta, opts = {}) {
       db.exec('PRAGMA busy_timeout = 3000;');
       const cp = db.prepare('PRAGMA wal_checkpoint(TRUNCATE);').get();
       if (cp && Number(cp.busy) !== 0) {
-        throw new RecoveryError('DB_LOCKED', `数据库 [${t.code}] WAL 检查点被占用，请确认服务已完全停止`);
+        throw new RecoveryError('DB_LOCKED', `資料庫 [${t.code}] WAL 檢查點被佔用，請確認服務已完全停止`);
       }
       db.exec(`VACUUM INTO ${sqlQuote(backupPath)};`);
     } finally {
@@ -958,7 +972,7 @@ function createConsistentBackup(dbTargets, dataDir, meta, opts = {}) {
       verifyDb = new DatabaseSync(backupPath, { readOnly: true });
       const ic = checkIntegrity(verifyDb, false);
       if (!ic.ok) {
-        throw new RecoveryError('BACKUP_VERIFY_FAILED', `备份文件 [${t.code}] 完整性校验失败: ${ic.message}`);
+        throw new RecoveryError('BACKUP_VERIFY_FAILED', `備份檔案 [${t.code}] 完整性檢查失敗: ${ic.message}`);
       }
     } finally {
       try { if (verifyDb) verifyDb.close(); } catch {}
@@ -1079,65 +1093,65 @@ function applyAdminRecovery(options = {}) {
   const minPwdLen = getRecoveryMinPwdLen(env);
 
   if (!dataDir) {
-    throw new RecoveryError('INVALID_DATA_DIR', '未指定数据目录');
+    throw new RecoveryError('INVALID_DATA_DIR', '沒有指定資料夾');
   }
   if (!checkLocalAdminPrivilege(options)) {
-    throw new RecoveryError('NOT_LOCAL_ADMIN', '仅本机 Windows 管理员可执行保留数据恢复管理员密码', { exitCode: 5 });
+    throw new RecoveryError('NOT_LOCAL_ADMIN', '只有這台電腦的 Windows 管理員可以重設密碼', { exitCode: 5 });
   }
   if (options.confirmLocalAdmin !== true) {
-    throw new RecoveryError('CONFIRMATION_REQUIRED', '必须显式确认本机管理员身份及会话失效提示后才能执行恢复');
+    throw new RecoveryError('CONFIRMATION_REQUIRED', '必須先確認本機管理員身分及登入狀態失效提示後才能重設');
   }
   if (!targetUsername) {
-    throw new RecoveryError('TARGET_REQUIRED', '未指定要恢复的管理员账号');
+    throw new RecoveryError('TARGET_REQUIRED', '未指定要重設的管理員帳號');
   }
   if (password.trim().length === 0 || password.length < minPwdLen) {
-    throw new RecoveryError('WEAK_PASSWORD', `新管理员密码长度不足或全为空白（当前安全策略要求至少 ${minPwdLen} 位）`);
+    throw new RecoveryError('WEAK_PASSWORD', `新密碼太短或全是空白（目前設定要求至少 ${minPwdLen} 碼）`);
   }
 
   const inspection = inspectDataDir(dataDir, { env });
   if (inspection.pendingRecovery && inspection.pendingRecovery.exists) {
-    throw new RecoveryError('RECOVERY_IN_PROGRESS', `检测到未完成的管理员密码恢复事务（${inspection.pendingRecovery.status}），请先执行 rollback 恢复备份后再试`, { cleanupOk: true, startupBlocked: true });
+    throw new RecoveryError('RECOVERY_IN_PROGRESS', `偵測到未完成的管理員密碼重設作業（${inspection.pendingRecovery.status}），請先執行 rollback 還原備份後再試`, { cleanupOk: true, startupBlocked: true });
   }
   if (inspection.migrationStateExists) {
-    throw new RecoveryError('MIGRATION_IN_PROGRESS', `检测到未完成的部署身份迁移事务（${MIGRATION_STATE_FILENAME}），已禁止执行密码恢复`, { cleanupOk: true, startupBlocked: true });
+    throw new RecoveryError('MIGRATION_IN_PROGRESS', `偵測到未完成的系統搬移作業（${MIGRATION_STATE_FILENAME}），已禁止執行密碼重設`, { cleanupOk: true, startupBlocked: true });
   }
   if (inspection.tmpScanError) {
     throw new RecoveryError('CLEANUP_SCAN_FAILED', inspection.tmpScanError, { cleanupOk: false, startupBlocked: true });
   }
   if (!inspection.hasExistingData) {
-    throw new RecoveryError('NO_EXISTING_DATA', '未检测到已有业务数据，无需执行恢复');
+    throw new RecoveryError('NO_EXISTING_DATA', '沒有偵測到現有資料，不需要重設');
   }
   if (inspection.ledgers.some(l => l.pathViolation)) {
     const pv = inspection.ledgers.find(l => l.pathViolation);
-    throw new RecoveryError('LEDGER_PATH_OUTSIDE_ROOT', pv.error || `账套 [${pv.code}] 路径超出授权数据目录根目录`);
+    throw new RecoveryError('LEDGER_PATH_OUTSIDE_ROOT', pv.error || `公司 [${pv.code}] 路徑不在 x.erp 的資料夾內`);
   }
   if (inspection.ledgers.some(l => l.enabled && !l.orphan && !l.exists)) {
     const miss = inspection.ledgers.find(l => l.enabled && !l.orphan && !l.exists);
-    throw new RecoveryError('LEDGER_DB_MISSING', miss.error || `已启用账套 [${miss.code}] 数据库文件缺失`);
+    throw new RecoveryError('LEDGER_DB_MISSING', miss.error || `已啟用的公司 [${miss.code}] 資料庫檔案遺失`);
   }
   // 遗留 .recovery-tmp-* 目录由 inspectDataDir 标记 integrityOk=false 以阻止正常启动；applyAdminRecovery 在第 4 步负责统一清理并在失败时 fail-closed 保留 cleanup_failed 状态
-  const nonTmpErrors = inspection.errors.filter(e => !e.includes('未清理的临时凭据目录'));
+  const nonTmpErrors = inspection.errors.filter(e => !e.includes('未清理的暫存密碼資料夾'));
   if (nonTmpErrors.length > 0) {
-    throw new RecoveryError('DB_CORRUPT', `现有数据库完整性异常：${nonTmpErrors.join('；')}`);
+    throw new RecoveryError('DB_CORRUPT', `現有資料庫完整性異常：${nonTmpErrors.join('；')}`);
   }
 
   // 校验目标管理员资格与禁用规则（绝不隐式重新启用禁用账号）
-  if (targetUsername === MAINT_USERNAME) throw new RecoveryError('TARGET_NOT_FOUND', '未找到管理员账号');
+  if (targetUsername === MAINT_USERNAME) throw new RecoveryError('TARGET_NOT_FOUND', '找不到管理員帳號');
   if (inspection.mode === 'legacy') {
     const mainLedger = inspection._internal.fullLedgers.find(l => l.legacy) || inspection._internal.fullLedgers[0];
     const row = mainLedger ? mainLedger.users.find(u => u.username === targetUsername) : null;
-    if (!row) throw new RecoveryError('TARGET_NOT_FOUND', `未找到管理员账号: ${targetUsername}`);
-    if (row.role !== 'admin') throw new RecoveryError('TARGET_NOT_ADMIN', `账号 ${targetUsername} 不是管理员，不允许通过安装器重置`);
-    if (row.disabled) throw new RecoveryError('TARGET_DISABLED', `目标管理员账号 ${targetUsername} 已禁用，安装器不会隐式重新启用禁用账号`);
+    if (!row) throw new RecoveryError('TARGET_NOT_FOUND', `找不到管理員帳號: ${targetUsername}`);
+    if (row.role !== 'admin') throw new RecoveryError('TARGET_NOT_ADMIN', `帳號 ${targetUsername} 不是管理員，不允許透過安裝程式重設`);
+    if (row.disabled) throw new RecoveryError('TARGET_DISABLED', `管理員帳號 ${targetUsername} 已停用，安裝程式不會重新啟用已停用的帳號`);
   } else {
     const regInfo = inspection._internal.registryInfo;
     const gRow = regInfo ? regInfo.users.find(u => u.username === targetUsername) : null;
-    if (!gRow) throw new RecoveryError('TARGET_NOT_FOUND', `未在全局账号表中找到账号: ${targetUsername}`);
-    if (!gRow.admin) throw new RecoveryError('TARGET_NOT_ADMIN', `账号 ${targetUsername} 不是全局管理员，不允许通过安装器重置`);
+    if (!gRow) throw new RecoveryError('TARGET_NOT_FOUND', `在共用帳號清單中找不到帳號: ${targetUsername}`);
+    if (!gRow.admin) throw new RecoveryError('TARGET_NOT_ADMIN', `帳號 ${targetUsername} 不是系統管理員，不允許透過安裝程式重設`);
     const isDisabledAll = inspection.disabledAdmins.some(a => a.username === targetUsername)
       && !inspection.activeAdmins.some(a => a.username === targetUsername);
     if (isDisabledAll) {
-      throw new RecoveryError('TARGET_DISABLED', `目标管理员账号 ${targetUsername} 在所有账套中均已禁用，安装器不会隐式重新启用禁用账号`);
+      throw new RecoveryError('TARGET_DISABLED', `管理員帳號 ${targetUsername} 在所有公司中都已停用，安裝程式不會重新啟用已停用的帳號`);
     }
   }
 
@@ -1174,7 +1188,7 @@ function applyAdminRecovery(options = {}) {
 
   if (options.faultInjectAfterStateWrite) {
     // 模拟进程在中途被强杀：保留 .admin-recovery-state.json，不走正常回滚
-    throw new RecoveryError('SIMULATED_CRASH', '模拟恢复中途异常终止（保留事务状态文件）', { backupDir });
+    throw new RecoveryError('SIMULATED_CRASH', '模擬重設中途異常終止（保留作業紀錄檔）', { backupDir });
   }
 
   const { salt, hash } = hashPwd(password);
@@ -1192,7 +1206,7 @@ function applyAdminRecovery(options = {}) {
         reg.exec('BEGIN IMMEDIATE;');
         const uRow = reg.prepare('SELECT id, admin FROM users WHERE username = ?').get(targetUsername);
         if (!uRow || Number(uRow.admin) === 0) {
-          throw new RecoveryError('TARGET_NOT_ADMIN', `全局管理员账号状态异常: ${targetUsername}`);
+          throw new RecoveryError('TARGET_NOT_ADMIN', `系統管理員帳號狀態異常: ${targetUsername}`);
         }
         reg.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').run(salt, hash, uRow.id);
         if (tableExists(reg, 'sessions')) {
@@ -1247,7 +1261,7 @@ function applyAdminRecovery(options = {}) {
             revokedSessions += cleaned;
           }
           if (cleaned > 0) {
-            writeAuditEntry(db, targetUsername, '安装器重置管理员密码跳过禁用账号', `本机管理员(${actor})重置时保持禁用状态不变，已清理残留会话`);
+            writeAuditEntry(db, targetUsername, '安裝程式重設管理員密碼跳過停用帳號', `本機管理員(${actor})重設時保持停用狀態不變，已清理殘留的登入狀態`);
             db.exec('COMMIT;');
             wrote = true;
           } else {
@@ -1264,7 +1278,7 @@ function applyAdminRecovery(options = {}) {
             revokedSessions += Number(r.changes) || 0;
           }
           clearMustChangePwd(db, row.id);
-          writeAuditEntry(db, targetUsername, '安装器重置管理员密码', `本机管理员(${actor})通过安装器保留数据重置密码，已吊销旧会话`);
+          writeAuditEntry(db, targetUsername, '安裝程式重設管理員密碼', `本機管理員(${actor})透過安裝程式保留資料重設密碼，已撤銷舊的登入狀態`);
           db.exec('COMMIT;');
           wrote = true;
           affectedLedgers.push(ledger.code);
@@ -1304,12 +1318,12 @@ function applyAdminRecovery(options = {}) {
       const reg = new DatabaseSync(inspection._internal.registryPath, { readOnly: true });
       try {
         const ic = checkIntegrity(reg, false);
-        if (!ic.ok) throw new Error(`registry.db 写入后校验失败: ${ic.message}`);
+        if (!ic.ok) throw new Error(`registry.db 寫入後檢查失敗: ${ic.message}`);
         const uRow = reg.prepare('SELECT id, salt, hash FROM users WHERE username = ?').get(targetUsername);
-        if (!checkPwd(uRow, password)) throw new Error('registry.db 新密码校验失败');
+        if (!checkPwd(uRow, password)) throw new Error('registry.db 新密碼檢查失敗');
         if (tableExists(reg, 'sessions')) {
           const left = reg.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').get(uRow.id).n;
-          if (left !== 0) throw new Error('registry.db 旧会话未完全失效');
+          if (left !== 0) throw new Error('registry.db 舊的登入狀態未完全失效');
         }
       } finally {
         reg.close();
@@ -1320,14 +1334,14 @@ function applyAdminRecovery(options = {}) {
       const db = new DatabaseSync(ledger.dbPath, { readOnly: true });
       try {
         const ic = checkIntegrity(db, false);
-        if (!ic.ok) throw new Error(`账套 [${ledger.code}] 写入后校验失败: ${ic.message}`);
+        if (!ic.ok) throw new Error(`公司 [${ledger.code}] 寫入後檢查失敗: ${ic.message}`);
         const row = db.prepare('SELECT id, salt, hash, disabled FROM users WHERE username = ?').get(targetUsername);
         if (!row || Number(row.disabled) !== 0 || !checkPwd(row, password)) {
-          throw new Error(`账套 [${ledger.code}] 新密码校验失败`);
+          throw new Error(`公司 [${ledger.code}] 新密碼檢查失敗`);
         }
         if (tableExists(db, 'sessions')) {
           const left = db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').get(row.id).n;
-          if (left !== 0) throw new Error(`账套 [${ledger.code}] 旧会话未完全失效`);
+          if (left !== 0) throw new Error(`公司 [${ledger.code}] 舊的登入狀態未完全失效`);
         }
       } finally {
         db.close();
@@ -1340,10 +1354,10 @@ function applyAdminRecovery(options = {}) {
       const db = new DatabaseSync(ledger.dbPath, { readOnly: true });
       try {
         const row = db.prepare('SELECT id, disabled FROM users WHERE username = ?').get(targetUsername);
-        if (!row || Number(row.disabled) === 0) throw new Error(`账套 [${code}] 禁用账号状态异常变化`);
+        if (!row || Number(row.disabled) === 0) throw new Error(`公司 [${code}] 停用帳號狀態異常變化`);
         if (tableExists(db, 'sessions')) {
           const left = db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').get(row.id).n;
-          if (left !== 0) throw new Error(`账套 [${code}] 禁用账号残留会话未清理`);
+          if (left !== 0) throw new Error(`公司 [${code}] 停用帳號殘留的登入狀態未清理`);
         }
       } finally {
         db.close();
@@ -1368,7 +1382,7 @@ function applyAdminRecovery(options = {}) {
 
     // 5. 所有校验与临时敏感文件清理均已确认成功后，原子移除事务状态文件
     if (options.faultInjectStateUnlink) {
-      throw new RecoveryError('STATE_CLEANUP_FAILED', '模拟事务状态文件删除失败');
+      throw new RecoveryError('STATE_CLEANUP_FAILED', '模擬作業紀錄檔刪除失敗');
     }
     secureDeleteAndVerify(statePath, { unlinkHook: options.stateUnlinkHook });
 
@@ -1414,13 +1428,13 @@ function applyAdminRecovery(options = {}) {
     }
     const cleanupOk = !isCleanupErr && stateCleared;
     const startupBlocked = !(rolledBack && cleanupOk);
-    const msg = err instanceof RecoveryError ? err.message : `恢复过程中发生错误: ${err.message}`;
+    const msg = err instanceof RecoveryError ? err.message : `重設過程中發生錯誤: ${err.message}`;
     const code = err instanceof RecoveryError ? err.code : 'RECOVERY_FAILED';
     throw new RecoveryError(
       code,
       rolledBack && cleanupOk
-        ? `${msg}（已自动回滚全部数据库至恢复前备份）`
-        : `${msg}（警告：事务状态文件已保留以阻止启动，请执行 rollback 或核对备份目录: ${backupDir}）`,
+        ? `${msg}（已自動還原全部資料庫至重設前的備份）`
+        : `${msg}（警告：作業紀錄檔已保留以阻止啟動，請執行 rollback 或核對備份資料夾: ${backupDir}）`,
       { rolledBack: rolledBack && stateCleared, dbRolledBack: rolledBack, cleanupOk, startupBlocked, backupDir, exitCode: err.exitCode || 1 }
     );
   }
@@ -1429,27 +1443,27 @@ function applyAdminRecovery(options = {}) {
 // W4 + P1-W4: 针对中断/回滚失败残留的 .admin-recovery-state.json 执行离线全量回滚（含 manifest 完整性、辅助文件清理、数据摘要校验）
 function rollbackPendingRecovery(options = {}) {
   const dataDir = path.resolve(String(options.dataDir || ''));
-  if (!dataDir) throw new RecoveryError('INVALID_DATA_DIR', '未指定数据目录');
+  if (!dataDir) throw new RecoveryError('INVALID_DATA_DIR', '沒有指定資料夾');
   if (!checkLocalAdminPrivilege(options)) {
-    throw new RecoveryError('NOT_LOCAL_ADMIN', '仅本机 Windows 管理员可执行恢复事务回滚', { exitCode: 5 });
+    throw new RecoveryError('NOT_LOCAL_ADMIN', '僅本機 Windows 管理員可執行密碼重設的還原', { exitCode: 5 });
   }
   if (isServiceRunning(options)) {
-    throw new RecoveryError('SERVICE_RUNNING', '检测到 x.erp 服务仍在运行，请先停止服务后再执行回滚');
+    throw new RecoveryError('SERVICE_RUNNING', '偵測到 x.erp 服務仍在執行，請先停止服務後再執行還原');
   }
   const stateInfo = readRecoveryState(dataDir);
   if (!stateInfo) {
-    return { ok: true, rolledBack: false, backupDir: '', message: '未检测到未完成的恢复事务状态文件' };
+    return { ok: true, rolledBack: false, backupDir: '', message: '未偵測到未完成的重設作業紀錄檔' };
   }
   if (!stateInfo.valid || !stateInfo.state?.manifestPath) {
-    throw new RecoveryError('INVALID_RECOVERY_STATE', stateInfo.error || '恢复事务状态文件缺少有效备份清单路径');
+    throw new RecoveryError('INVALID_RECOVERY_STATE', stateInfo.error || '重設作業紀錄檔缺少有效備份清單路徑');
   }
   const realDataDir = getRealRoot(dataDir);
   const checkManifest = validatePathWithinRoot(stateInfo.state.manifestPath, realDataDir, dataDir);
   if (!checkManifest.ok || !fs.existsSync(checkManifest.realResolved)) {
-    throw new RecoveryError('MANIFEST_INVALID', '备份清单路径无效或超出授权数据目录');
+    throw new RecoveryError('MANIFEST_INVALID', '備份清單路徑無效或不在 x.erp 的資料夾內');
   }
   if (stateInfo.state.manifestSha256 && sha256File(checkManifest.realResolved) !== stateInfo.state.manifestSha256) {
-    throw new RecoveryError('MANIFEST_TAMPERED', '备份清单 SHA-256 校验失败，已保留事务状态文件并拒绝盲目回滚', { rolledBack: false, backupDir: stateInfo.state.backupDir || '' });
+    throw new RecoveryError('MANIFEST_TAMPERED', '備份清單 SHA-256 檢查失敗，已保留作業紀錄檔並拒絕還原', { rolledBack: false, backupDir: stateInfo.state.backupDir || '' });
   }
   const manifest = JSON.parse(fs.readFileSync(checkManifest.realResolved, 'utf8'));
   const rbRes = rollbackAll(manifest, { detailed: true });
@@ -1462,7 +1476,7 @@ function rollbackPendingRecovery(options = {}) {
         lastRollbackAttemptAt: new Date().toISOString(),
       }, 0o600);
     } catch {}
-    throw new RecoveryError('ROLLBACK_FAILED', `回滚备份失败（${rbRes.failedTargets.join(', ')}），已保留事务状态文件以阻止启动（备份目录: ${stateInfo.state.backupDir || ''}）`, { rolledBack: false, backupDir: stateInfo.state.backupDir || '' });
+    throw new RecoveryError('ROLLBACK_FAILED', `還原備份失敗（${rbRes.failedTargets.join(', ')}），已保留作業紀錄檔以阻止啟動（備份資料夾: ${stateInfo.state.backupDir || ''}）`, { rolledBack: false, backupDir: stateInfo.state.backupDir || '' });
   }
   // P1-W6: 回滚后仍须实际扫描并确认遗留敏感临时文件/目录全部清理成功，扫描或清理失败均保留事务状态文件并阻断启动
   const stalePaths = [path.join(dataDir, 'admin-password.txt')];
@@ -1481,7 +1495,7 @@ function rollbackPendingRecovery(options = {}) {
     } catch {}
     throw new RecoveryError(
       'CLEANUP_SCAN_FAILED',
-      `${scanErr.message}（数据库已回滚，但无法确认临时敏感目录已全部清理，仍保留事务状态文件并阻止启动）`,
+      `${scanErr.message}（資料庫已還原，但無法確認暫存密碼資料夾已全部清理，仍保留作業紀錄檔並阻止啟動）`,
       { rolledBack: false, dbRolledBack: true, cleanupOk: false, startupBlocked: true, backupDir: stateInfo.state.backupDir || '' }
     );
   }
@@ -1500,7 +1514,7 @@ function rollbackPendingRecovery(options = {}) {
         } catch {}
         throw new RecoveryError(
           'CLEANUP_FAILED',
-          `${cleanupErr.message}（数据库已回滚，但因临时敏感文件清理失败仍保留事务状态文件并阻止启动）`,
+          `${cleanupErr.message}（資料庫已還原，但因暫存密碼檔案清理失敗仍保留作業紀錄檔並阻止啟動）`,
           { rolledBack: false, dbRolledBack: true, cleanupOk: false, startupBlocked: true, backupDir: stateInfo.state.backupDir || '' }
         );
       }
@@ -1537,26 +1551,26 @@ function formatInspectKv(res) {
   ];
   const summary = [];
   if (!res.hasExistingData) {
-    summary.push('未检测到已有业务数据。');
+    summary.push('沒有偵測到現有資料。');
   } else {
-    summary.push(`数据模式：${res.mode === 'portal' ? '多账套网关' : '单账套旧版数据库'}`);
-    summary.push(`检测账套：${res.ledgers.map(l => `${l.name}(${l.code}${l.enabled ? '' : ',已停用'})`).join('、') || '无'}`);
+    summary.push(`資料模式：${res.mode === 'portal' ? '多家公司' : '單一公司'}`);
+    summary.push(`公司：${res.ledgers.map(l => `${l.name}(${l.code}${l.enabled ? '' : ',已停用'})`).join('、') || '無'}`);
     if (res.activeAdmins.length) {
-      summary.push('可恢复管理员：' + res.activeAdmins.map(a => `${a.username}(影响:${a.affectedLedgers.join('/')}, 旧会话:${a.sessionCount}条)`).join('；'));
+      summary.push('可重設的管理員：' + res.activeAdmins.map(a => `${a.username}（影響：${a.affectedLedgers.join('/')}，舊的登入狀態 ${a.sessionCount} 筆）`).join('；'));
     } else {
-      summary.push('可恢复管理员：无（所有管理员可能均已禁用或数据库异常）');
+      summary.push('可重設的管理員：無（所有管理員可能都已停用或資料庫異常）');
     }
     if (res.disabledAdmins.length) {
-      summary.push('已禁用管理员（不会隐式重新启用）：' + res.disabledAdmins.map(a => `${a.username}[${a.ledgers.join('/')}]`).join('；'));
+      summary.push('已停用管理員（不會自動重新啟用）：' + res.disabledAdmins.map(a => `${a.username}[${a.ledgers.join('/')}]`).join('；'));
     }
     if (res.activeAdmins.some(a => a.disabledLedgers && a.disabledLedgers.length)) {
       const notes = res.activeAdmins
         .filter(a => a.disabledLedgers.length)
-        .map(a => `${a.username} 在 ${a.disabledLedgers.join('/')} 中已禁用，恢复时将保持禁用`);
+        .map(a => `${a.username} 在 ${a.disabledLedgers.join('/')} 中已停用，重設時會保持停用`);
       summary.push('提示：' + notes.join('；'));
     }
-    summary.push('安全说明：重置前自动生成一致性备份；仅重置所选管理员密码并吊销旧会话，其他账号、角色、商品、单据、库存、附件、备份及授权状态完整保留。');
-    if (res.errors.length) summary.push('检测异常：' + res.errors.join('；'));
+    summary.push('安全說明：重設前會自動備份。只更改所選管理員的密碼並讓舊的登入失效，其他帳號、角色、商品、單據、庫存、附件和備份都會保留。');
+    if (res.errors.length) summary.push('檢查異常：' + res.errors.join('；'));
   }
   lines.push(`SUMMARY_COUNT=${summary.length}`);
   summary.forEach((s, i) => lines.push(`SUMMARY_${i + 1}=${sanitizeKvValue(s)}`));
@@ -1604,7 +1618,7 @@ function parseCliArgs(argv) {
 
 function runCli(argv = process.argv.slice(2)) {
   if (hasForbiddenPasswordArg(argv)) {
-    const errObj = { ok: false, code: 'PASSWORD_VIA_ARGV_FORBIDDEN', error: '禁止通过命令行参数传递密码，请使用 --password-stdin 安全输入', rolledBack: false, backupDir: '' };
+    const errObj = { ok: false, code: 'PASSWORD_VIA_ARGV_FORBIDDEN', error: '不可透過命令列參數傳遞密碼，請使用 --password-stdin 安全輸入', rolledBack: false, backupDir: '' };
     process.stdout.write(JSON.stringify(errObj) + '\n');
     process.exitCode = 2;
     return;
@@ -1621,7 +1635,7 @@ function runCli(argv = process.argv.slice(2)) {
 
   try {
     if (cmd === 'inspect') {
-      if (!opts.dataDir) throw new RecoveryError('INVALID_DATA_DIR', '请通过 --data 指定数据目录');
+      if (!opts.dataDir) throw new RecoveryError('INVALID_DATA_DIR', '請用 --data 指定資料夾');
       const full = inspectDataDir(opts.dataDir);
       const pub = publicInspectResult(full);
       writeOut(pub, true);
@@ -1630,7 +1644,7 @@ function runCli(argv = process.argv.slice(2)) {
     }
     if (cmd === 'apply') {
       if (!opts.passwordStdin) {
-        throw new RecoveryError('STDIN_REQUIRED', '必须使用 --password-stdin 通过标准输入安全传入新密码');
+        throw new RecoveryError('STDIN_REQUIRED', '必須使用 --password-stdin 透過標準輸入安全傳入新密碼');
       }
       const rawStdin = fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, '').replace(/[\r\n]+$/, '');
       const res = applyAdminRecovery({
@@ -1646,7 +1660,7 @@ function runCli(argv = process.argv.slice(2)) {
       return;
     }
     if (cmd === 'rollback') {
-      if (!opts.dataDir) throw new RecoveryError('INVALID_DATA_DIR', '请通过 --data 指定数据目录');
+      if (!opts.dataDir) throw new RecoveryError('INVALID_DATA_DIR', '請用 --data 指定資料夾');
       const res = rollbackPendingRecovery({ dataDir: opts.dataDir, appDir: opts.appDir || '' });
       writeOut(res, false);
       process.exitCode = 0;

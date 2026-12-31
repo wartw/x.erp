@@ -1,0 +1,39 @@
+# Windows 安裝檔的實機檢查（本 fork）：打包後在真的 Windows 上操作安裝精靈，
+# 走過舊版升級、重設管理員密碼、解除安裝、全新安裝，逐頁截圖。只測試，不發布任何東西。
+name: windows-installer
+on:
+  pull_request:
+    paths: ['windows/**', 'tests/windows-installer-drive.ps1', '.github/workflows/windows-installer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, architecture: x64 }
+      - name: 確認 Inno Setup 6
+        shell: powershell
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          (Get-Item $iscc).VersionInfo.ProductVersion
+      - name: 打包
+        shell: powershell
+        run: .\windows\build-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-installer-test, path: dist/xerp-*-windows-x64-setup.exe, if-no-files-found: error }
+      - name: 操作安裝精靈
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v3.1.1.1 -R wartw/x.erp -p '*-windows-x64-setup.exe' -D "$env:RUNNER_TEMP\old"
+          $old = (Get-ChildItem "$env:RUNNER_TEMP\old\*.exe").FullName; $new = (Get-ChildItem dist\xerp-*-windows-x64-setup.exe).FullName
+          .\tests\windows-installer-drive.ps1 -Old $old -New $new -Out "$env:RUNNER_TEMP\shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-installer-screens, path: "${{ runner.temp }}/shots" }

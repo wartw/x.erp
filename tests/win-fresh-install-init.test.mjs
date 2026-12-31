@@ -131,8 +131,8 @@ test('portal.js 全新空库带 --admin-password-file 与 XERP_REQUIRE_INIT_PASS
 
 test('windows/xerp.iss 服务未启动提示文案准确指向 install.log 与 logs 目录，不只提示端口被占用', () => {
   const iss = fs.readFileSync(path.join(root, 'windows', 'xerp.iss'), 'utf8');
-  assert.match(iss, /服务未能启动/);
+  assert.match(iss, /服務無法啟動/);
   assert.match(iss, /install\.log/);
   assert.match(iss, /\\logs/);
-  assert.doesNotMatch(iss, /请检查端口 .* 是否被占用/);
+  assert.doesNotMatch(iss, /請檢查連接埠 .* 是否被佔用/);
 });
