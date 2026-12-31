@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.2.0.1",
-  "publishedAt": "2026-12-31T09:33:58+08:00",
+  "publishedAt": "2026-12-31T09:34:14+08:00",
   "notes": [
     "同步原作者 v3.2.0",
     "精簡工作區與套印範本直接內建, 不需要激活碼也不連外",
@@ -43,6 +43,14 @@
       "file": "xerp-scanner-3.2.0.1-android.apk",
       "kind": "apk",
       "versionCode": 3020001
+    },
+    "app": {
+      "version": "3.2.0.1",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-app-3.2.0.1.json.gz",
+      "sha256": "7aaaf5fc72b3ad3bbe27cc8717e95203676fbdf94219d8f04d0656a0fb1ab683",
+      "size": 4723397,
+      "file": "xerp-app-3.2.0.1.json.gz",
+      "kind": "app"
     },
     "docker": {
       "version": "3.2.0.1",
