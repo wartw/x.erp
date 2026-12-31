@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "3.2.0.2": {
+          "changelog": "v3.2.0.2: 1) 合約範本編輯器的預設內容塊與新條款改為繁體; 2) 從單據生成合約時, 內建正文, 明細表頭與標題改為繁體.",
+          "updated_at": "2026-12-31T10:50:48+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.2/xerp-3.2.0.2.fpk",
+              "sha256": "9d8870a60e6a2ffd0cd6bb0308257f0cf703b4e9a68ce5b5b29f9b03f051e834",
+              "size": 3178485
+            }
+          }
+        },
         "3.2.0.1": {
           "changelog": "v3.2.0.1: 1) 同步原作者 v3.2.0; 2) 精簡工作區與套印範本直接內建, 不需要激活碼也不連外; 3) 新增單據編號規則, 批次小數數量, 商品更改編碼, 廢舊物料台帳, 庫齡預警與採購庫存概況; 4) 多倉庫權限隔離更嚴格, 並修正外包維修成本遮蔽, 採購退貨運費與費用分攤; 5) 台幣金額一律取整數.",
           "updated_at": "2026-12-31T09:33:58+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v3.1.1.1/xerp-3.1.1.1.fpk",
               "sha256": "ebde2f20d9e5f00041219d9e958c610fc51b751aba18286df38dda905f4451ca",
               "size": 2919251
-            }
-          }
-        },
-        "3.1.0.2": {
-          "changelog": "v3.1.0.2: 1) 新增一鍵更新: 管理員在系統設定確認後, 自動備份, 更換程式並重新啟動, 失敗會還原並退回原版; 2) 線上報價與報修頁不再改動公司, 客戶與商品名稱; 3) 客戶看到的錯誤訊息與自動備註改為繁體.",
-          "updated_at": "2026-12-28T14:45:27+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v3.1.0.2/xerp-3.1.0.2.fpk",
-              "sha256": "6be56a7678f1f384443505e7ae7fb8a7a196f898f141786a152a0a78b9822198",
-              "size": 2811015
             }
           }
         }
