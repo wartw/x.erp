@@ -163,6 +163,8 @@ function create(deps) {
     const idIntent = base.has(id) && (!old || id !== oldId), catIntent = old ? cat !== oldCat : cat.trim() !== '';
     if (idIntent) { obj.category = base.path(id); return; }
     if (!catIntent && base.has(id)) return;
+    const parts = splitPath(cat), hit = parts && base.byPath.get(parts.join('/'));
+    if (hit) { obj.categoryId = hit; return; }  // the usual case: no copy of the tree needed
     const t = base.clone(); let r;
     try { r = t.resolve(cat, newId); } catch { r = null; }
     if (!r || !r.id) { delete obj.categoryId; return; }

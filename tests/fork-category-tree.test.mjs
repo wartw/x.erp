@@ -117,3 +117,20 @@ test('backup and restore keep the tree and every product link',async t=>{
   assert.equal(q.categoryId,sub);assert.equal(q.category,'五金/螺絲');
   assert.equal((await tree(h)).find(n=>n.id===sub).name,'螺絲');
 });
+
+test('screen helpers read the tree and show paths as A > B',()=>{
+  const html=fs.readFileSync(new URL('../src/index.html',import.meta.url),'utf8');
+  const vm=require('node:vm');
+  const nodes=[{id:'a',name:'飲料',parentId:''},{id:'b',name:'茶類',parentId:'a'},{id:'c',name:'綠茶',parentId:'b'},{id:'d',name:'五金',parentId:''}];
+  const c=vm.createContext({db:{settings:{categoryTree:nodes},products:[]}});
+  vm.runInContext(html.slice(html.indexOf('const catTreeNodes ='),html.indexOf('function openCategoryTreePicker(')),c);
+  const run=s=>vm.runInContext(s,c);
+  assert.equal(run("catText('飲料/茶類')"),'飲料 > 茶類');
+  assert.equal(run("catShown({categoryId:'c',category:'舊文字'})"),'飲料 > 茶類 > 綠茶','the record wins over the stored text');
+  assert.equal(run("catShown({category:'飲料/茶類'})"),'飲料 > 茶類');
+  assert.deepEqual(Array.from(run('catTreeIndex().ordered.map(n=>n.id)')),['a','b','c','d']);
+  assert.equal(run("catTreeIndex().idOf(' 飲料 / 茶類 ')"),'b');
+  assert.equal(run("catTreeIndex().height('a')"),3);
+  assert.ok(run("catNameBad('a/b')"));assert.equal(run("catNameBad('Apple 配件')"),'');
+  assert.match(html,/data-act="nlAdd"/);assert.match(html,/nlTreeMove: v => nlTreeMove\(v\)/);
+});
