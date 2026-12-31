@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "3.2.0.3": {
+          "changelog": "v3.2.0.3: 1) 合約加上公司表頭: LOGO, 公司名稱, 地址, 電話, 統一編號; 2) 設定頁「開票, 銀行與 LOGO」可上傳公司 LOGO; 3) 可視化合約範本可選擇不顯示表頭.",
+          "updated_at": "2026-12-31T11:14:50+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3.fpk",
+              "sha256": "e99a004adc64622b8e3b960ca86de44dccd58800c7f4dccc8d1080ec3ac6f253",
+              "size": 3180581
+            }
+          }
+        },
         "3.2.0.2": {
           "changelog": "v3.2.0.2: 1) 合約範本編輯器的預設內容塊與新條款改為繁體; 2) 從單據生成合約時, 內建正文, 明細表頭與標題改為繁體.",
           "updated_at": "2026-12-31T10:50:48+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-3.2.0.1.fpk",
               "sha256": "8e87242b067555d296523bac9a12726a4d7456ca2d9aa82682e99835fd14d5de",
               "size": 3178729
-            }
-          }
-        },
-        "3.1.1.1": {
-          "changelog": "v3.1.1.1: 1) 新增使用說明: 可搜尋的操作說明, 全部在本機; 2) 新增員工個人行事曆: 行程, 請假, 加班, 打卡與待辦在同一個月曆, 人事可替員工安排. 並包含 v3.1.1: 1) 同步原作者 v3.1.1; 2) 商品匯入可選目標倉庫並先預覽, 工作台指標卡可自訂, 報銷單可暫存草稿並附 PDF, 糧食退貨支援正磅差, 尾款可手動抹零; 3) 退貨, 套裝批號, 採購計畫核銷, 報銷沖抵與日報匯率等審計修復; 4) 新增密碼長度, 登入天數與跨來源的安全設定.",
-          "updated_at": "2026-12-29T08:48:50+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v3.1.1.1/xerp-3.1.1.1.fpk",
-              "sha256": "ebde2f20d9e5f00041219d9e958c610fc51b751aba18286df38dda905f4451ca",
-              "size": 2919251
             }
           }
         }
