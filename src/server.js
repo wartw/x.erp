@@ -15556,6 +15556,11 @@ route('PUT', '/api/settings', ctx => {
   if ('company' in b) { s.company = str(b.company, 100) || fail('公司名称不能为空'); changes.push('公司名称：' + s.company); }
   if (b.companyInfo && typeof b.companyInfo === 'object') {  // own side of the contract signature block
     for (const k of ['invoiceTitle', 'taxId', 'legalRep', 'regAddress', 'regPhone', 'email', 'bankName', 'bankAccount']) if (k in b.companyInfo) s[k] = str(b.companyInfo[k], 200);
+    if ('logo' in b.companyInfo) {  // Fork: company logo for the contract letterhead (same limits as print-template logos)
+      const l = b.companyInfo.logo;
+      if (l && !(typeof l === 'string' && l.length <= 180000 && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(l))) fail('LOGO 图片格式不正确或超过 120 KB');
+      s.companyLogo = l || '';
+    }
     changes.push('公司开票与银行资料已更新');
   }
   if ('repairRequireSn' in b) { s.repairRequireSn = !!b.repairRequireSn; changes.push('维修序列号必填：' + (s.repairRequireSn ? '开启' : '关闭')); }
