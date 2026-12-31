@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.2.0.4",
-  "publishedAt": "2026-12-31T13:10:15+08:00",
+  "publishedAt": "2026-12-31T13:10:33+08:00",
   "notes": [
     "伺服器啟動後與每天自動檢查新版本, 有新版時提醒全域管理員, 可在版本更新關閉, 不會自動安裝",
     "盤點助手 App 每天自動檢查更新, 設定頁可手動檢查",
@@ -41,6 +41,24 @@
       "file": "xerp-scanner-3.2.0.4-android.apk",
       "kind": "apk",
       "versionCode": 3020004
+    },
+    "app": {
+      "version": "3.2.0.4",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.4/xerp-app-3.2.0.4.json.gz",
+      "sha256": "44bde170e19bd7c315807328620296eb58241f7fd5e72aafbafbc60da823ed11",
+      "size": 4732394,
+      "file": "xerp-app-3.2.0.4.json.gz",
+      "kind": "app"
+    },
+    "docker": {
+      "version": "3.2.0.4",
+      "kind": "docker",
+      "image": "ghcr.io/wartw/xerp:3.2.0.4",
+      "offline": [
+        "https://github.com/wartw/x.erp/releases/download/v3.2.0.4/xerp-3.2.0.4-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v3.2.0.4/xerp-3.2.0.4-docker-arm64.tar.gz"
+      ],
+      "note": "也可以下载离线包 docker load"
     }
   }
 }
