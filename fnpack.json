@@ -34,6 +34,17 @@
       "is_docker": false,
       "service_port": "8686",
       "releases": {
+        "3.2.0.4": {
+          "changelog": "v3.2.0.4: 1) 伺服器啟動後與每天自動檢查新版本, 有新版時提醒全域管理員, 可在版本更新關閉, 不會自動安裝; 2) 盤點助手 App 每天自動檢查更新, 設定頁可手動檢查; 3) 瀏覽器擴充功能會提示新版.",
+          "updated_at": "2026-12-31T13:10:15+08:00",
+          "packages": {
+            "all": {
+              "download_url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.4/xerp-3.2.0.4.fpk",
+              "sha256": "a07bc5647244a59180dfa96cdb8a8e7935a06a21582220df5e9ecef3d36cb7a0",
+              "size": 3183837
+            }
+          }
+        },
         "3.2.0.3": {
           "changelog": "v3.2.0.3: 1) 合約加上公司表頭: LOGO, 公司名稱, 地址, 電話, 統一編號; 2) 設定頁「開票, 銀行與 LOGO」可上傳公司 LOGO; 3) 可視化合約範本可選擇不顯示表頭.",
           "updated_at": "2026-12-31T11:14:50+08:00",
@@ -53,17 +64,6 @@
               "download_url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.2/xerp-3.2.0.2.fpk",
               "sha256": "9d8870a60e6a2ffd0cd6bb0308257f0cf703b4e9a68ce5b5b29f9b03f051e834",
               "size": 3178485
-            }
-          }
-        },
-        "3.2.0.1": {
-          "changelog": "v3.2.0.1: 1) 同步原作者 v3.2.0; 2) 精簡工作區與套印範本直接內建, 不需要激活碼也不連外; 3) 新增單據編號規則, 批次小數數量, 商品更改編碼, 廢舊物料台帳, 庫齡預警與採購庫存概況; 4) 多倉庫權限隔離更嚴格, 並修正外包維修成本遮蔽, 採購退貨運費與費用分攤; 5) 台幣金額一律取整數.",
-          "updated_at": "2026-12-31T09:33:58+08:00",
-          "packages": {
-            "all": {
-              "download_url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.1/xerp-3.2.0.1.fpk",
-              "sha256": "8e87242b067555d296523bac9a12726a4d7456ca2d9aa82682e99835fd14d5de",
-              "size": 3178729
             }
           }
         }

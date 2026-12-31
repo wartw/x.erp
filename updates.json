@@ -1,64 +1,46 @@
 {
   "schema": 1,
-  "latest": "3.2.0.3",
-  "publishedAt": "2026-12-31T11:15:30+08:00",
+  "latest": "3.2.0.4",
+  "publishedAt": "2026-12-31T13:10:15+08:00",
   "notes": [
-    "合約加上公司表頭: LOGO, 公司名稱, 地址, 電話, 統一編號",
-    "設定頁「開票, 銀行與 LOGO」可上傳公司 LOGO",
-    "可視化合約範本可選擇不顯示表頭."
+    "伺服器啟動後與每天自動檢查新版本, 有新版時提醒全域管理員, 可在版本更新關閉, 不會自動安裝",
+    "盤點助手 App 每天自動檢查更新, 設定頁可手動檢查",
+    "瀏覽器擴充功能會提示新版."
   ],
   "packages": {
     "fnos": {
-      "version": "3.2.0.3",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3.fpk",
-      "sha256": "e99a004adc64622b8e3b960ca86de44dccd58800c7f4dccc8d1080ec3ac6f253",
-      "size": 3180581,
-      "file": "xerp-3.2.0.3.fpk",
+      "version": "3.2.0.4",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.4/xerp-3.2.0.4.fpk",
+      "sha256": "a07bc5647244a59180dfa96cdb8a8e7935a06a21582220df5e9ecef3d36cb7a0",
+      "size": 3183837,
+      "file": "xerp-3.2.0.4.fpk",
       "kind": "fpk"
     },
     "windows": {
-      "version": "3.2.0.3",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3-windows-x64-setup.exe",
-      "sha256": "5fd1072b2630291e1b462423709494b8a4a612b3edfa47970dedeff47aa6cf0f",
-      "size": 25379025,
-      "file": "xerp-3.2.0.3-windows-x64-setup.exe",
+      "version": "3.2.0.4",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.4/xerp-3.2.0.4-windows-x64-setup.exe",
+      "sha256": "d94388a0b3e4fc84838a835a7f8482eeabea0e2b72a0678070de9ed8a7a8f8f2",
+      "size": 25381124,
+      "file": "xerp-3.2.0.4-windows-x64-setup.exe",
       "kind": "exe"
     },
     "android": {
-      "version": "3.2.0.3",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3-android.apk",
-      "sha256": "5f33ca15de1bc847df2026af3845746bb231e733880bf5378fc696003ff91a1c",
+      "version": "3.2.0.4",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.4/xerp-3.2.0.4-android.apk",
+      "sha256": "9f50dee03a9dc56c9fc374e3bd58984c32d13e4aeaadbea2ac1c94cc252c6d88",
       "size": 295713,
-      "file": "xerp-3.2.0.3-android.apk",
+      "file": "xerp-3.2.0.4-android.apk",
       "kind": "apk",
-      "versionCode": 3020003
+      "versionCode": 3020004
     },
     "scanner": {
-      "version": "3.2.0.3",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-scanner-3.2.0.3-android.apk",
-      "sha256": "1eca29827b0139f96ea104e60e1e264c10b35d62febe748d1832d848c1a031fb",
-      "size": 799592,
-      "file": "xerp-scanner-3.2.0.3-android.apk",
+      "version": "3.2.0.4",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.4/xerp-scanner-3.2.0.4-android.apk",
+      "sha256": "06ec119c8a6a8a6ee471de9837fa5af2b0e2e53c5eeb1a2704fbf5ad049013b0",
+      "size": 807784,
+      "file": "xerp-scanner-3.2.0.4-android.apk",
       "kind": "apk",
-      "versionCode": 3020003
-    },
-    "app": {
-      "version": "3.2.0.3",
-      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-app-3.2.0.3.json.gz",
-      "sha256": "913de7c6b53cc00e2b7efbfc384a67961b72a4f42781334c5dc1f059e7d8f166",
-      "size": 4727549,
-      "file": "xerp-app-3.2.0.3.json.gz",
-      "kind": "app"
-    },
-    "docker": {
-      "version": "3.2.0.3",
-      "kind": "docker",
-      "image": "ghcr.io/wartw/xerp:3.2.0.3",
-      "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3-docker-amd64.tar.gz",
-        "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3-docker-arm64.tar.gz"
-      ],
-      "note": "也可以下载离线包 docker load"
+      "versionCode": 3020004
     }
   }
 }
