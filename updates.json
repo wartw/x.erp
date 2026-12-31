@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "latest": "3.2.0.3",
-  "publishedAt": "2026-12-31T11:14:50+08:00",
+  "publishedAt": "2026-12-31T11:15:10+08:00",
   "notes": [
     "合約加上公司表頭: LOGO, 公司名稱, 地址, 電話, 統一編號",
     "設定頁「開票, 銀行與 LOGO」可上傳公司 LOGO",
@@ -42,12 +42,21 @@
       "kind": "apk",
       "versionCode": 3020003
     },
+    "app": {
+      "version": "3.2.0.3",
+      "url": "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-app-3.2.0.3.json.gz",
+      "sha256": "913de7c6b53cc00e2b7efbfc384a67961b72a4f42781334c5dc1f059e7d8f166",
+      "size": 4727549,
+      "file": "xerp-app-3.2.0.3.json.gz",
+      "kind": "app"
+    },
     "docker": {
       "version": "3.2.0.3",
       "kind": "docker",
       "image": "ghcr.io/wartw/xerp:3.2.0.3",
       "offline": [
-        "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3-docker-amd64.tar.gz"
+        "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3-docker-amd64.tar.gz",
+        "https://github.com/wartw/x.erp/releases/download/v3.2.0.3/xerp-3.2.0.3-docker-arm64.tar.gz"
       ],
       "note": "也可以下载离线包 docker load"
     }
